@@ -1,0 +1,358 @@
+import { env } from '../config/env.js';
+import { AppError } from '../middleware/errorHandler.js';
+
+export type AdaptionInputContentPart =
+  | { type: 'input_text'; text: string }
+  | { type: 'input_image'; image_url: string };
+
+export interface AdaptionInputMessage {
+  role: 'user' | 'assistant' | 'system';
+  content: AdaptionInputContentPart[];
+}
+
+export type AdaptionInput = string | AdaptionInputMessage[];
+
+export interface AdaptionTextRequest {
+  input: AdaptionInput;
+  systemInstruction: string;
+  model?: string;
+  temperature?: number;
+  reasoningEffort?: 'none' | 'low' | 'medium' | 'high';
+  textFormat?: { type: 'json_object' } | { type: 'text' };
+}
+
+export interface VisionOcrRunner {
+  extractTextFromImage(input: { buffer: Buffer; mimeType: string }): Promise<string>;
+}
+
+export interface StreamingTextRunner {
+  streamText(
+    request: AdaptionTextRequest,
+    onChunk: (delta: string) => void
+  ): Promise<string>;
+  generateText(request: AdaptionTextRequest): Promise<string>;
+}
+
+interface RawResponsesApiOutput {
+  output_text?: unknown;
+  output?: Array<{
+    type?: string;
+    content?: Array<{
+      type?: string;
+      text?: unknown;
+    }>;
+  }>;
+}
+
+function isAbortError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const name = 'name' in err ? String((err as { name: unknown }).name) : '';
+  const message = 'message' in err ? String((err as { message: unknown }).message) : '';
+  return name === 'AbortError' || message.toLowerCase().includes('abort');
+}
+
+export function extractOutputText(payload: RawResponsesApiOutput): string | null {
+  if (typeof payload.output_text === 'string' && payload.output_text.trim().length > 0) {
+    return payload.output_text;
+  }
+
+  if (Array.isArray(payload.output)) {
+    const chunks: string[] = [];
+    for (const item of payload.output) {
+      if (item.type === 'reasoning' || !Array.isArray(item.content)) continue;
+      for (const part of item.content) {
+        if (
+          part.type !== 'reasoning_text' &&
+          typeof part.text === 'string' &&
+          part.text.trim().length > 0
+        ) {
+          chunks.push(part.text);
+        }
+      }
+    }
+    if (chunks.length > 0) {
+      return chunks.join('\n');
+    }
+  }
+
+  return null;
+}
+
+export class AdaptionResponsesClient implements VisionOcrRunner, StreamingTextRunner {
+  private readonly apiKey: string;
+  private readonly baseUrl: string;
+  private readonly defaultModel: string;
+  private readonly visionModel: string;
+  private readonly timeoutMs: number;
+  private readonly fetchImpl: typeof fetch;
+
+  constructor(options?: {
+    apiKey?: string;
+    baseUrl?: string;
+    defaultModel?: string;
+    visionModel?: string;
+    timeoutMs?: number;
+    fetchImpl?: typeof fetch;
+  }) {
+    this.apiKey = options?.apiKey ?? env.ADAPTION_API_KEY;
+    this.baseUrl = (options?.baseUrl ?? env.ADAPTION_BASE_URL).replace(/\/+$/, '');
+    this.defaultModel = options?.defaultModel ?? env.ADAPTION_MODEL;
+    this.visionModel = options?.visionModel ?? env.ADAPTION_VISION_MODEL;
+    this.timeoutMs = options?.timeoutMs ?? env.ADAPTION_TIMEOUT_MS;
+    this.fetchImpl = options?.fetchImpl ?? fetch;
+  }
+
+  public async generateText(request: AdaptionTextRequest): Promise<string> {
+    if (!this.apiKey) {
+      throw new AppError(
+        502,
+        'ADAPTION_API_KEY_MISSING',
+        'ADAPTION_API_KEY is not configured on the server.'
+      );
+    }
+
+    const endpoint = `${this.baseUrl}/responses`;
+    const body: Record<string, unknown> = {
+      model: request.model ?? this.defaultModel,
+      instructions: request.systemInstruction,
+      input: request.input,
+      temperature: request.temperature ?? 0.1,
+      reasoning: {
+        effort: request.reasoningEffort ?? 'none'
+      }
+    };
+    if (request.textFormat) {
+      body.text = { format: request.textFormat };
+    }
+
+    let lastError: unknown = null;
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+
+      try {
+        const response = await this.fetchImpl(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${this.apiKey}`
+          },
+          body: JSON.stringify(body),
+          signal: controller.signal
+        });
+
+        if (!response.ok) {
+          const errBody = await response.text().catch(() => '');
+          throw new Error(
+            `Adaption API responded with HTTP ${response.status}: ${errBody.slice(0, 500)}`
+          );
+        }
+
+        const payload = (await response.json()) as RawResponsesApiOutput;
+        const outputText = extractOutputText(payload);
+        if (!outputText) {
+          throw new Error('Adaption Responses API returned an empty output_text.');
+        }
+
+        return outputText.trim();
+      } catch (error) {
+        lastError = error;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    if (isAbortError(lastError)) {
+      throw new AppError(
+        504,
+        'ADAPTION_TIMEOUT',
+        `Adaption API timed out after ${this.timeoutMs}ms (including retry).`
+      );
+    }
+
+    throw new AppError(
+      502,
+      'ADAPTION_UPSTREAM_ERROR',
+      'Failed to obtain response from Adaption API after retry.',
+      lastError instanceof Error ? lastError.message : null
+    );
+  }
+
+  public async streamText(
+    request: AdaptionTextRequest,
+    onChunk: (delta: string) => void
+  ): Promise<string> {
+    if (!this.apiKey) {
+      throw new AppError(
+        502,
+        'ADAPTION_API_KEY_MISSING',
+        'ADAPTION_API_KEY is not configured on the server.'
+      );
+    }
+
+    const endpoint = `${this.baseUrl}/responses`;
+    const body: Record<string, unknown> = {
+      model: request.model ?? this.defaultModel,
+      instructions: request.systemInstruction,
+      input: request.input,
+      temperature: request.temperature ?? 0.1,
+      reasoning: {
+        effort: request.reasoningEffort ?? 'none'
+      },
+      stream: true
+    };
+    if (request.textFormat) {
+      body.text = { format: request.textFormat };
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+
+    try {
+      const response = await this.fetchImpl(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${this.apiKey}`
+        },
+        body: JSON.stringify(body),
+        signal: controller.signal
+      });
+
+      if (!response.ok || !response.body) {
+        const errBody = await response.text().catch(() => '');
+        throw new AppError(
+          502,
+          'ADAPTION_UPSTREAM_ERROR',
+          `Adaption streaming API responded with HTTP ${response.status}.`,
+          errBody.slice(0, 500) || null
+        );
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let assembledText = '';
+      let completedFallbackText = '';
+
+      const processBlock = (block: string) => {
+        const lines = block.split(/\r?\n/);
+        const dataLines: string[] = [];
+        for (const line of lines) {
+          if (line.startsWith('data:')) {
+            dataLines.push(line.slice(5).trimStart());
+          }
+        }
+        if (dataLines.length === 0) return;
+        const dataStr = dataLines.join('\n').trim();
+        if (!dataStr || dataStr === '[DONE]') return;
+
+        let parsed: Record<string, unknown>;
+        try {
+          parsed = JSON.parse(dataStr) as Record<string, unknown>;
+        } catch {
+          return;
+        }
+
+        const eventType = typeof parsed.type === 'string' ? parsed.type : '';
+        if (eventType === 'response.output_text.delta' && typeof parsed.delta === 'string') {
+          assembledText += parsed.delta;
+          onChunk(parsed.delta);
+          return;
+        }
+        if (eventType === 'response.output_text.done' && typeof parsed.text === 'string') {
+          completedFallbackText = parsed.text;
+          return;
+        }
+        if (eventType === 'response.completed' && parsed.response) {
+          const extracted = extractOutputText(parsed.response as RawResponsesApiOutput);
+          if (extracted) {
+            completedFallbackText = extracted;
+          }
+        }
+      };
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        let sepMatch: RegExpExecArray | null;
+        while ((sepMatch = /\r?\n\r?\n/.exec(buffer)) !== null) {
+          const block = buffer.slice(0, sepMatch.index);
+          buffer = buffer.slice(sepMatch.index + sepMatch[0].length);
+          if (block.trim().length > 0) {
+            processBlock(block);
+          }
+        }
+      }
+
+      const tail = (buffer + decoder.decode()).trim();
+      if (tail.length > 0) {
+        processBlock(tail);
+      }
+
+      const finalOutput = (assembledText || completedFallbackText).trim();
+      if (!finalOutput) {
+        throw new AppError(
+          502,
+          'ADAPTION_EMPTY_STREAM',
+          'Adaption streaming API completed with empty output.'
+        );
+      }
+
+      return finalOutput;
+    } catch (error) {
+      if (error instanceof AppError) {
+        throw error;
+      }
+      if (isAbortError(error)) {
+        throw new AppError(
+          504,
+          'ADAPTION_TIMEOUT',
+          `Adaption streaming API timed out after ${this.timeoutMs}ms.`
+        );
+      }
+      throw new AppError(
+        502,
+        'ADAPTION_UPSTREAM_ERROR',
+        'Failed while streaming response from Adaption API.',
+        error instanceof Error ? error.message : null
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  public async extractTextFromImage(input: {
+    buffer: Buffer;
+    mimeType: string;
+  }): Promise<string> {
+    const base64 = input.buffer.toString('base64');
+    return this.generateText({
+      model: this.visionModel,
+      temperature: 0.0,
+      reasoningEffort: 'none',
+      systemInstruction:
+        'You are a verbatim OCR transcriber. Transcribe ALL visible text in the image word-for-word, preserving the exact original script and language (English, Tamil, Hindi, etc.), numbers, punctuation, and line breaks. Do NOT summarize, translate, interpret, or add missing details. Output ONLY the transcribed text.',
+      input: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'input_text',
+              text: 'Transcribe all text visible in this image verbatim.'
+            },
+            {
+              type: 'input_image',
+              image_url: `data:${input.mimeType};base64,${base64}`
+            }
+          ]
+        }
+      ]
+    });
+  }
+}
+
+export const defaultAdaptionClient = new AdaptionResponsesClient();
