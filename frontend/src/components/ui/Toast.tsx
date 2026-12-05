@@ -1,49 +1,108 @@
-import { CheckCircle2, X, AlertCircle } from 'lucide-react'
+'use client'
 
-export interface ToastMessage {
+import React, { createContext, useCallback, useContext, useState } from 'react'
+import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react'
+
+export type ToastVariant = 'success' | 'error' | 'warning' | 'info'
+
+export interface ToastItem {
   id: string
-  type: 'success' | 'error'
-  text: string
+  variant: ToastVariant
+  message: string
+  countdownSeconds?: number
 }
 
-interface ToastContainerProps {
-  toasts: ToastMessage[]
-  onDismiss: (id: string) => void
+interface ToastContextValue {
+  showToast: (message: string, variant?: ToastVariant, countdownSeconds?: number) => void
 }
 
-export function ToastContainer({ toasts, onDismiss }: ToastContainerProps) {
-  if (toasts.length === 0) return null
+const ToastContext = createContext<ToastContextValue | null>(null)
+
+export function ToastProvider({ children }: { children: React.ReactNode }) {
+  const [toasts, setToasts] = useState<ToastItem[]>([])
+
+  const dismiss = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((item) => item.id !== id))
+  }, [])
+
+  const showToast = useCallback(
+    (message: string, variant: ToastVariant = 'info', countdownSeconds?: number) => {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+      setToasts((prev) => [...prev, { id, variant, message, countdownSeconds }])
+
+      if (countdownSeconds && countdownSeconds > 0) {
+        let remaining = countdownSeconds
+        const interval = window.setInterval(() => {
+          remaining -= 1
+          if (remaining <= 0) {
+            window.clearInterval(interval)
+            dismiss(id)
+          } else {
+            setToasts((prev) =>
+              prev.map((item) =>
+                item.id === id ? { ...item, countdownSeconds: remaining } : item
+              )
+            )
+          }
+        }, 1000)
+      } else {
+        window.setTimeout(() => dismiss(id), 4500)
+      }
+    },
+    [dismiss]
+  )
 
   return (
-    <div
-      aria-live="polite"
-      className="fixed right-4 bottom-4 z-50 flex w-full max-w-sm flex-col gap-2.5 px-2 sm:px-0"
-    >
-      {toasts.map((toast) => (
-        <div
-          key={toast.id}
-          className={`flex items-start gap-2.5 rounded-xl border px-4 py-3 text-sm shadow-xl backdrop-blur-md ${
-            toast.type === 'success'
-              ? 'border-[#00D9FF]/45 bg-[#0D1330]/95 text-[#F5F7FF]'
-              : 'border-rose-400/45 bg-[#1D1226]/95 text-[#F5F7FF]'
-          }`}
-        >
-          {toast.type === 'success' ? (
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#00D9FF]" />
-          ) : (
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
-          )}
-          <span className="flex-1">{toast.text}</span>
-          <button
-            type="button"
-            onClick={() => onDismiss(toast.id)}
-            aria-label="Dismiss notification"
-            className="text-[#94A3C8] transition-colors hover:text-[#F5F7FF]"
+    <ToastContext.Provider value={{ showToast }}>
+      {children}
+      <div
+        aria-live="polite"
+        className="fixed right-4 bottom-4 z-50 flex w-full max-w-sm flex-col gap-2 px-2 sm:px-0"
+      >
+        {toasts.map((toast) => (
+          <div
+            key={toast.id}
+            role="status"
+            className="flex items-start gap-2.5 rounded-[12px] border border-[var(--border)] bg-[var(--bg-surface)] px-4 py-3 text-sm text-[var(--text-primary)] shadow-[0_4px_12px_rgba(15,23,42,0.14)]"
           >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      ))}
-    </div>
+            {toast.variant === 'success' ? (
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
+            ) : toast.variant === 'warning' ? (
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+            ) : toast.variant === 'error' ? (
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-500" />
+            ) : (
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand)]" />
+            )}
+
+            <div className="min-w-0 flex-1">
+              <p>{toast.message}</p>
+              {typeof toast.countdownSeconds === 'number' && (
+                <p className="mt-0.5 font-mono text-xs text-[var(--text-muted)]">
+                  Retry available in {toast.countdownSeconds}s
+                </p>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => dismiss(toast.id)}
+              aria-label="Dismiss notification"
+              className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        ))}
+      </div>
+    </ToastContext.Provider>
   )
+}
+
+export function useToast(): ToastContextValue {
+  const ctx = useContext(ToastContext)
+  if (!ctx) {
+    throw new Error('useToast must be used within a ToastProvider')
+  }
+  return ctx
 }

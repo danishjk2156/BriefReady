@@ -1,0 +1,84 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-app: #F8FAFC;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F1F5F9;
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --text-muted: #64748B;
+  --border: #E2E8F0;
+  --brand: #0D9488;
+  --brand-hover: #0F766E;
+  --brand-soft: #CCFBF1;
+
+  --tier-confirmed-bg: #DCFCE7;
+  --tier-confirmed-text: #166534;
+  --tier-confirmed-border: #86EFAC;
+
+  --tier-unclear-bg: #FEF3C7;
+  --tier-unclear-text: #92400E;
+  --tier-unclear-border: #FCD34D;
+
+  --tier-missing-bg: #FEE2E2;
+  --tier-missing-text: #991B1B;
+  --tier-missing-border: #FCA5A5;
+}
+
+.dark {
+  --bg-app: #0B1120;
+  --bg-surface: #111827;
+  --bg-subtle: #1E293B;
+  --text-primary: #F8FAFC;
+  --text-secondary: #CBD5E1;
+  --text-muted: #94A3B8;
+  --border: #1E293B;
+  --brand: #14B8A6;
+  --brand-hover: #2DD4BF;
+  --brand-soft: rgba(20, 184, 166, 0.15);
+
+  --tier-confirmed-bg: rgba(22, 163, 74, 0.18);
+  --tier-confirmed-text: #86EFAC;
+  --tier-confirmed-border: rgba(134, 239, 172, 0.35);
+
+  --tier-unclear-bg: rgba(217, 119, 6, 0.18);
+  --tier-unclear-text: #FCD34D;
+  --tier-unclear-border: rgba(252, 211, 77, 0.35);
+
+  --tier-missing-bg: rgba(220, 38, 38, 0.18);
+  --tier-missing-text: #FCA5A5;
+  --tier-missing-border: rgba(252, 165, 165, 0.35);
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--bg-app);
+    color: var(--text-primary);
+    font-family: var(--font-inter), system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+  }
+}
+
+.br-surface-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.br-quote-block {
+  font-family: var(--font-jetbrains-mono), ui-monospace, monospace;
+  background-color: var(--bg-subtle);
+  border-radius: 8px;
+}
