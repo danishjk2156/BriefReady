@@ -1,312 +1,350 @@
 'use client'
 
-import React, { useState } from 'react'
-import { useRouter } from 'next/navigation'
+import React from 'react'
+import Link from 'next/link'
 import {
+  AlertOctagon,
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
-  Eraser,
-  FileSearch,
+  FileText,
+  HelpCircle,
   Link2,
   Lock,
-  RefreshCw,
+  Quote,
+  ShieldAlert,
   ShieldCheck,
+  Sparkles,
 } from 'lucide-react'
+import { IntakeAuditForm } from '@/components/intake/IntakeAuditForm'
 import { AppHeader } from '@/components/ui/AppHeader'
-import { Button } from '@/components/ui/Button'
-import { Card } from '@/components/ui/Card'
-import { useToast } from '@/components/ui/Toast'
-import { LanguageSelector } from '@/components/intake/LanguageSelector'
-import { SamplePromptChips } from '@/components/intake/SamplePromptChips'
-import { VoiceInputButton } from '@/components/intake/VoiceInputButton'
-import { ApiClientError, apiClient, isApiConfigured } from '@/lib/apiClient'
-import { getSpeechLocale } from '@/lib/i18n'
-import { AuditInputSchema } from '@/types/brief'
+import { isApiConfigured } from '@/lib/apiClient'
 
-export default function IntakePage() {
-  const router = useRouter()
-  const { showToast } = useToast()
+const HOW_IT_WORKS = [
+  {
+    step: '01',
+    title: 'Paste or Dictate the Client Message',
+    desc: 'Drop raw emails, chats, or voice-dictated notes (supports 8 languages + RTL). Original wording stays pinned side-by-side.',
+    icon: FileText,
+  },
+  {
+    step: '02',
+    title: 'Run the Three-Tier Audit',
+    desc: 'Extracts Deliverables, Features, Constraints, Dates, and Responsibilities into Confirmed, Unclear, and Missing with exact quotes.',
+    icon: Sparkles,
+  },
+  {
+    step: '03',
+    title: 'Clarify, Lock & Defend Scope',
+    desc: 'Send a 60-second no-login Clarity Link, lock an immutable Baseline Snapshot, and run Scope Creep Guard on new asks.',
+    icon: Lock,
+  },
+]
 
-  const [rawMessage, setRawMessage] = useState('')
-  const [sourceLanguage, setSourceLanguage] = useState('auto')
-  const [outputLanguage, setOutputLanguage] = useState('en')
-  const [inputMethod, setInputMethod] = useState<'paste' | 'voice'>('paste')
-  const [isAuditing, setIsAuditing] = useState(false)
-  const [auditStepLabel, setAuditStepLabel] = useState('Extracting facts…')
-  const [inlineError, setInlineError] = useState<string | null>(null)
-  const [timeoutError, setTimeoutError] = useState<string | null>(null)
+const FEATURE_CARDS = [
+  {
+    title: 'Zero-Fabrication Three-Tier Audit',
+    desc: 'Never let AI invent hidden assumptions. Hovering any Confirmed or Unclear card highlights its exact character offset in the source message.',
+    icon: ShieldCheck,
+  },
+  {
+    title: 'Interactive Clarity Link (/c/:token)',
+    desc: 'Mobile-first, no-login micro-form with date pickers, option pills, binary toggles, and mandatory custom text fallback that updates your workspace live.',
+    icon: Link2,
+  },
+  {
+    title: 'Baseline Lock & Scope Creep Guard',
+    desc: 'Freeze confirmed requirements with timestamped provenance, then diff new client requests into In-Scope, Grey Area, or Out-of-Scope.',
+    icon: ShieldAlert,
+  },
+]
 
-  const handleVoiceTranscript = (text: string, isFinal: boolean) => {
-    if (!isFinal) return
-    setInputMethod('voice')
-    setInlineError(null)
-    setRawMessage((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text))
-  }
+const BENEFITS = [
+  'Eliminates unspoken assumptions before engineering or design starts',
+  'Tracks immutable provenance tags: [Original Request], [Clarity Link], [Manual Edit], [Change Order]',
+  'Computes live Scope Readiness: round(Confirmed / (Confirmed + Unclear + Missing) × 100)',
+  'Drafts polite, evidence-backed Change-Order replies without auto-sending',
+]
 
-  const runAudit = async () => {
-    const parsed = AuditInputSchema.safeParse({
-      rawMessage,
-      sourceLanguage,
-      outputLanguage,
-      inputMethod,
-    })
-
-    if (!parsed.success) {
-      setInlineError(parsed.error.issues[0]?.message ?? 'Invalid client message.')
-      return
-    }
-
-    setInlineError(null)
-    setTimeoutError(null)
-    setIsAuditing(true)
-    setAuditStepLabel('Extracting facts across 5 categories…')
-
-    const stepTimer = window.setTimeout(() => {
-      setAuditStepLabel('Verifying verbatim quotes against source wording…')
-    }, 1100)
-
-    try {
-      const brief = await apiClient.auditBrief(parsed.data)
-      showToast('Zero-Fabrication Audit completed.', 'success')
-      router.push(`/brief/${encodeURIComponent(brief.id)}`)
-    } catch (err) {
-      if (err instanceof ApiClientError) {
-        if (err.status === 400) {
-          setInlineError(err.message)
-        } else if (err.status === 429) {
-          showToast(err.message, 'warning', err.retryAfterSeconds ?? 15)
-        } else if (err.status === 502 || err.status === 504) {
-          setTimeoutError(err.message)
-        } else {
-          setTimeoutError(err.message)
-        }
-      } else {
-        setTimeoutError('Unexpected error while running the audit.')
-      }
-    } finally {
-      window.clearTimeout(stepTimer)
-      setIsAuditing(false)
-    }
-  }
-
+export default function LandingAndIntakePage() {
   return (
     <div className="min-h-screen bg-[var(--bg-app)] text-[var(--text-primary)]">
       <AppHeader
+        showLandingNav
         rightSlot={
-          <span className="hidden rounded-full border border-[var(--border)] bg-[var(--bg-subtle)] px-3 py-1 font-mono text-xs text-[var(--text-secondary)] sm:inline-flex">
-            Zero-Fabrication Firewall
-          </span>
+          <div className="hidden items-center gap-2 sm:flex">
+            <Link
+              href="/scope-guard"
+              className="rounded-[8px] border border-[var(--border)] bg-[var(--bg-subtle)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--brand)]"
+            >
+              Scope Guard
+            </Link>
+            <a
+              href="#intake"
+              className="rounded-[8px] bg-[var(--brand)] px-3.5 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-95 dark:bg-gradient-to-r dark:from-[#00D9FF] dark:to-[#386BFF] dark:text-[#060919]"
+            >
+              Get Started
+            </a>
+          </div>
         }
       />
 
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
+      <main>
         {!isApiConfigured() && (
-          <div className="mb-6 flex items-start gap-3 rounded-[12px] border border-[var(--tier-unclear-border)] bg-[var(--tier-unclear-bg)] px-4 py-3 text-xs text-[var(--tier-unclear-text)]">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            <div>
-              <strong>Backend API not configured:</strong> Set{' '}
-              <code className="font-mono font-semibold">NEXT_PUBLIC_API_BASE_URL</code> in{' '}
-              <code className="font-mono font-semibold">frontend/.env.local</code> once your backend
-              routes (<code className="font-mono">POST /api/briefs/audit</code>) are live.
+          <div className="mx-auto max-w-7xl px-4 pt-5 sm:px-6">
+            <div className="flex items-start gap-3 rounded-[12px] border border-[var(--tier-unclear-border)] bg-[var(--tier-unclear-bg)] px-4 py-3 text-xs text-[var(--tier-unclear-text)]">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <div>
+                <strong>Backend API not configured:</strong> Set{' '}
+                <code className="font-mono font-semibold">NEXT_PUBLIC_API_BASE_URL</code> in{' '}
+                <code className="font-mono font-semibold">frontend/.env.local</code> once your
+                backend server is running. Live API actions report unavailable routes cleanly without
+                fake mocks.
+              </div>
             </div>
           </div>
         )}
 
-        <div className="grid gap-8 lg:grid-cols-12">
-          {/* Left Hero & Value Summary */}
-          <div className="space-y-6 lg:col-span-5">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--brand-soft)] px-3 py-1 text-xs font-semibold text-[var(--brand)]">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              Evidence-First Project Scoping
-            </div>
+        {/* Hero + Live Intake */}
+        <section className="px-4 pt-12 pb-16 sm:px-6 lg:pt-16 lg:pb-20">
+          <div className="mx-auto grid max-w-7xl items-start gap-10 lg:grid-cols-12">
+            <div className="space-y-6 lg:col-span-6">
+              <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--brand-soft)] px-3.5 py-1.5 text-xs font-semibold text-[var(--brand)]">
+                <ShieldCheck className="h-3.5 w-3.5" />
+                Zero-Fabrication Scoping Firewall
+              </div>
 
-            <h1 className="text-[28px] font-bold leading-[1.2] tracking-tight text-[var(--text-primary)] sm:text-[32px]">
-              Turn vague client messages into verifiable project briefs.
-            </h1>
+              <h1 className="text-3xl leading-[1.12] font-extrabold tracking-tight text-[var(--text-primary)] sm:text-5xl">
+                Turn vague client messages into{' '}
+                <span className="text-[var(--brand)] dark:bg-gradient-to-r dark:from-[#00D9FF] dark:to-[#386BFF] dark:bg-clip-text dark:text-transparent">
+                  evidence-backed
+                </span>{' '}
+                project briefs.
+              </h1>
 
-            <p className="text-[15px] leading-[1.6] text-[var(--text-secondary)]">
-              BriefReady enforces a strict Zero-Fabrication Scoping Firewall: confirmed facts link
-              to exact client quotations, vague words are flagged, missing specs are marked{' '}
-              <code className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-xs">
-                To be confirmed
-              </code>
-              , and clients confirm gaps in ~60 seconds via a no-login Clarity Link.
-            </p>
+              <p className="max-w-xl text-base leading-relaxed text-[var(--text-secondary)]">
+                BriefReady audits messy client requests into Confirmed, Unclear, and Missing
+                requirements anchored to exact quotations — then collects 60-second client sign-offs
+                and blocks mid-project scope creep.
+              </p>
 
-            <div className="space-y-3 pt-2">
-              {[
-                {
-                  icon: FileSearch,
-                  title: '5-Category, 3-Tier Audit',
-                  desc: 'Deliverables, Features, Constraints, Dates, and Responsibilities audited into Confirmed, Unclear, or Missing.',
-                },
-                {
-                  icon: Link2,
-                  title: '60-Second Clarity Link (/c/:token)',
-                  desc: 'Zero-login mobile micro-form scoped strictly to open questions with live workspace polling.',
-                },
-                {
-                  icon: Lock,
-                  title: 'Baseline Lock & Scope Creep Guard',
-                  desc: 'Lock an immutable baseline snapshot and diff new client asks with dual-quote proof.',
-                },
-              ].map(({ icon: Icon, title, desc }) => (
-                <div key={title} className="br-surface-card flex items-start gap-3 p-4">
-                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-[var(--brand-soft)] text-[var(--brand)]">
-                    <Icon className="h-4 w-4" />
+              <div className="flex flex-wrap items-center gap-3">
+                <a
+                  href="#intake"
+                  className="inline-flex items-center gap-2 rounded-[10px] bg-[var(--brand)] px-5 py-3 text-sm font-semibold text-white transition-all hover:opacity-95 dark:bg-gradient-to-r dark:from-[#00D9FF] dark:to-[#386BFF] dark:text-[#060919] dark:shadow-[0_8px_24px_-8px_rgba(0,217,255,0.5)]"
+                >
+                  Get Started
+                  <ArrowRight className="h-4 w-4" />
+                </a>
+                <a
+                  href="#features"
+                  className="inline-flex items-center gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--bg-subtle)] px-5 py-3 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand)]"
+                >
+                  Explore Features
+                </a>
+              </div>
+
+              {/* Dashboard Preview Card */}
+              <div className="br-glow-card p-5">
+                <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
+                  <span className="font-mono text-xs text-[var(--text-muted)]">
+                    Audit Workspace Preview
                   </span>
-                  <div>
-                    <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">{title}</h2>
-                    <p className="mt-0.5 text-xs leading-relaxed text-[var(--text-secondary)]">
-                      {desc}
+                  <span className="rounded-full border border-[var(--border)] bg-[var(--brand-soft)] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--brand)]">
+                    Three-Tier Audit
+                  </span>
+                </div>
+
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-[8px] border border-[var(--border)] bg-[var(--bg-app)] p-3.5">
+                    <p className="font-mono text-[10px] font-semibold uppercase text-[var(--text-muted)]">
+                      Pinned Source Snippet
+                    </p>
+                    <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+                      “Need a modern portfolio site ASAP with Stripe billing and 5 pages.”
+                    </p>
+                    <p className="mt-2 flex items-center gap-1 text-[11px] text-[var(--brand)]">
+                      <Quote className="h-3 w-3" />
+                      Character-offset verified
                     </p>
                   </div>
+
+                  <div className="rounded-[8px] border border-[var(--border)] bg-[var(--bg-app)] p-3.5">
+                    <p className="font-mono text-[10px] font-semibold uppercase text-[var(--text-muted)]">
+                      Scope Readiness Formula
+                    </p>
+                    <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                      <div className="h-full w-2/3 rounded-full bg-[var(--brand)]" />
+                    </div>
+                    <div className="mt-2.5 grid grid-cols-3 gap-1.5 text-center font-mono text-[10px]">
+                      <span className="rounded border border-[var(--tier-confirmed-border)] bg-[var(--tier-confirmed-bg)] py-1 text-[var(--tier-confirmed-text)]">
+                        Confirmed
+                      </span>
+                      <span className="rounded border border-[var(--tier-unclear-border)] bg-[var(--tier-unclear-bg)] py-1 text-[var(--tier-unclear-text)]">
+                        Unclear
+                      </span>
+                      <span className="rounded border border-[var(--tier-missing-border)] bg-[var(--tier-missing-bg)] py-1 text-[var(--tier-missing-text)]">
+                        Missing
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-3 space-y-2 text-xs">
+                  <div className="flex items-center justify-between rounded-[8px] border border-[var(--tier-confirmed-border)] bg-[var(--bg-app)] px-3 py-2">
+                    <span className="inline-flex items-center gap-2 font-medium">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
+                      5-Page Portfolio + Stripe Billing
+                    </span>
+                    <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                      [Original Request]
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between rounded-[8px] border border-[var(--tier-unclear-border)] bg-[var(--bg-app)] px-3 py-2">
+                    <span className="inline-flex items-center gap-2 font-medium">
+                      <HelpCircle className="h-3.5 w-3.5 text-amber-500" />
+                      Flagged Vague: “modern”, “ASAP”
+                    </span>
+                    <span className="font-mono text-[10px] text-[var(--brand)]">Clarity Link</span>
+                  </div>
+                  <div className="flex items-center justify-between rounded-[8px] border border-[var(--tier-missing-border)] bg-[var(--bg-app)] px-3 py-2">
+                    <span className="inline-flex items-center gap-2 font-medium">
+                      <AlertOctagon className="h-3.5 w-3.5 text-rose-500" />
+                      Hosting Ownership & Copy Deadline
+                    </span>
+                    <span className="font-mono text-[10px] text-[var(--tier-missing-text)]">
+                      To be confirmed
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="lg:col-span-6">
+              <IntakeAuditForm id="intake" />
+            </div>
+          </div>
+        </section>
+
+        {/* How It Works */}
+        <section id="how-it-works" className="border-t border-[var(--border)] bg-[var(--bg-subtle)]/50 px-4 py-16 sm:px-6">
+          <div className="mx-auto max-w-7xl">
+            <p className="font-mono text-xs font-semibold uppercase tracking-wider text-[var(--brand)]">
+              How It Works
+            </p>
+            <h2 className="mt-2 text-2xl font-bold text-[var(--text-primary)] sm:text-3xl">
+              From ambiguous message to locked contract baseline
+            </h2>
+
+            <div className="mt-10 grid gap-6 md:grid-cols-3">
+              {HOW_IT_WORKS.map(({ step, title, desc, icon: Icon }) => (
+                <div key={step} className="br-surface-card p-6">
+                  <div className="flex items-center justify-between">
+                    <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[var(--brand-soft)] text-[var(--brand)]">
+                      <Icon className="h-5 w-5" />
+                    </span>
+                    <span className="font-mono text-sm font-bold text-[var(--brand)]">{step}</span>
+                  </div>
+                  <h3 className="mt-4 text-lg font-bold text-[var(--text-primary)]">{title}</h3>
+                  <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">{desc}</p>
                 </div>
               ))}
             </div>
           </div>
+        </section>
 
-          {/* Right Intake Form */}
-          <div className="lg:col-span-7">
-            <Card
-              title="Paste or Dictate Client Request"
-              badge={
-                <span className="inline-flex items-center gap-1 font-mono text-xs text-[var(--text-muted)]">
-                  <CheckCircle2 className="h-3.5 w-3.5 text-[var(--brand)]" />
-                  10–10,000 chars
-                </span>
-              }
-            >
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  void runAudit()
-                }}
-                className="space-y-4"
-              >
-                <LanguageSelector
-                  sourceLanguage={sourceLanguage}
-                  outputLanguage={outputLanguage}
-                  onSourceChange={setSourceLanguage}
-                  onOutputChange={setOutputLanguage}
-                />
+        {/* Three Main Feature Cards */}
+        <section id="features" className="px-4 py-16 sm:px-6">
+          <div className="mx-auto max-w-7xl">
+            <p className="font-mono text-xs font-semibold uppercase tracking-wider text-[var(--brand)]">
+              Core Capabilities
+            </p>
+            <h2 className="mt-2 text-2xl font-bold text-[var(--text-primary)] sm:text-3xl">
+              Built to enforce scoping discipline at every handoff
+            </h2>
 
-                <div>
-                  <div className="mb-1.5 flex items-center justify-between">
-                    <label
-                      htmlFor="client-raw-message"
-                      className="text-xs font-medium text-[var(--text-secondary)]"
-                    >
-                      Raw Client Message (verbatim wording preserved)
-                    </label>
-                    {rawMessage && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRawMessage('')
-                          setInlineError(null)
-                          setInputMethod('paste')
-                        }}
-                        className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                      >
-                        <Eraser className="h-3.5 w-3.5" />
-                        Clear
-                      </button>
-                    )}
-                  </div>
-
-                  <textarea
-                    id="client-raw-message"
-                    dir="auto"
-                    rows={9}
-                    value={rawMessage}
-                    onChange={(e) => {
-                      setRawMessage(e.target.value)
-                      if (inlineError) setInlineError(null)
-                    }}
-                    placeholder="Paste email, WhatsApp/Slack thread, or click Voice Dictate below…"
-                    className="w-full resize-y rounded-[8px] border border-[var(--border)] bg-[var(--bg-app)] p-3.5 text-[14px] leading-[1.6] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
-                  />
-
-                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                    <VoiceInputButton
-                      languageCode={getSpeechLocale(sourceLanguage)}
-                      disabled={isAuditing}
-                      onTranscript={handleVoiceTranscript}
-                      onError={(msg) => showToast(msg, 'warning')}
-                    />
-                    <span className="font-mono text-xs text-[var(--text-muted)]">
-                      {rawMessage.trim().length} / 10,000
+            <div className="mt-10 grid gap-6 lg:grid-cols-3">
+              {FEATURE_CARDS.map(({ title, desc, icon: Icon }) => (
+                <article key={title} className="br-glow-card flex flex-col justify-between p-6">
+                  <div>
+                    <span className="inline-flex h-11 w-11 items-center justify-center rounded-[10px] bg-[var(--brand-soft)] text-[var(--brand)]">
+                      <Icon className="h-5 w-5" />
                     </span>
+                    <h3 className="mt-4 text-lg font-bold text-[var(--text-primary)]">{title}</h3>
+                    <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">{desc}</p>
                   </div>
-                </div>
-
-                {inlineError && (
-                  <p
-                    role="alert"
-                    className="rounded-[8px] border border-[var(--tier-missing-border)] bg-[var(--tier-missing-bg)] px-3 py-2 text-xs font-medium text-[var(--tier-missing-text)]"
+                  <a
+                    href="#intake"
+                    className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--brand)] hover:underline"
                   >
-                    {inlineError}
-                  </p>
-                )}
+                    Try in BriefReady
+                    <ArrowRight className="h-4 w-4" />
+                  </a>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
 
-                {isAuditing && (
-                  <div
-                    role="status"
-                    aria-live="polite"
-                    className="space-y-2.5 rounded-[12px] border border-[var(--border)] bg-[var(--bg-subtle)] p-4"
-                  >
-                    <p className="text-xs font-semibold text-[var(--brand)]">{auditStepLabel}</p>
-                    <div className="h-3 w-3/4 animate-pulse rounded bg-[var(--border)]" />
-                    <div className="h-3 w-1/2 animate-pulse rounded bg-[var(--border)]" />
-                  </div>
-                )}
-
-                {timeoutError && !isAuditing && (
-                  <div
-                    role="alert"
-                    className="rounded-[12px] border border-[var(--tier-unclear-border)] bg-[var(--tier-unclear-bg)] p-4 text-xs text-[var(--tier-unclear-text)]"
-                  >
-                    <p className="font-semibold">Audit Unavailable / Timed Out</p>
-                    <p className="mt-1">{timeoutError}</p>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      className="mt-3"
-                      leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
-                      onClick={() => void runAudit()}
-                    >
-                      Retry Audit
-                    </Button>
-                  </div>
-                )}
-
-                <SamplePromptChips
-                  disabled={isAuditing}
-                  onSelect={(sample) => {
-                    setRawMessage(sample.text)
-                    setSourceLanguage(sample.language)
-                    setInputMethod('paste')
-                    setInlineError(null)
-                    setTimeoutError(null)
-                  }}
-                />
-
-                <Button
-                  type="submit"
-                  size="lg"
-                  isLoading={isAuditing}
-                  className="w-full"
-                  leftIcon={<ArrowRight className="h-4 w-4" />}
+        {/* Benefits */}
+        <section id="benefits" className="border-t border-[var(--border)] bg-[var(--bg-subtle)]/50 px-4 py-16 sm:px-6">
+          <div className="mx-auto max-w-7xl">
+            <div className="br-glow-card grid items-center gap-8 p-8 lg:grid-cols-12">
+              <div className="lg:col-span-7">
+                <p className="font-mono text-xs font-semibold uppercase tracking-wider text-[var(--brand)]">
+                  Why BriefReady
+                </p>
+                <h2 className="mt-2 text-2xl font-bold text-[var(--text-primary)] sm:text-3xl">
+                  Stop absorbing unquoted work as “included”
+                </h2>
+                <ul className="mt-5 space-y-3">
+                  {BENEFITS.map((item) => (
+                    <li key={item} className="flex items-start gap-2.5 text-sm text-[var(--text-secondary)]">
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand)]" />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div className="flex flex-col gap-3 lg:col-span-5 lg:items-end">
+                <a
+                  href="#intake"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-[10px] bg-[var(--brand)] px-6 py-3.5 text-sm font-semibold text-white transition-opacity hover:opacity-95 dark:bg-gradient-to-r dark:from-[#00D9FF] dark:to-[#386BFF] dark:text-[#060919] sm:w-auto"
                 >
-                  {isAuditing ? 'Running Zero-Fabrication Audit…' : 'Run Audit & Generate Brief'}
-                </Button>
-              </form>
-            </Card>
+                  Run Free Scoping Audit
+                  <ArrowRight className="h-4 w-4" />
+                </a>
+                <Link
+                  href="/workspace"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--bg-subtle)] px-6 py-3 text-sm font-medium text-[var(--text-primary)] hover:border-[var(--brand)] sm:w-auto"
+                >
+                  Open Workspace Hub
+                </Link>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer className="border-t border-[var(--border)] bg-[var(--bg-app)] px-4 py-8 sm:px-6">
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 text-xs text-[var(--text-muted)] sm:flex-row">
+          <p>
+            <strong className="text-[var(--text-primary)]">BriefReady</strong> — Zero-Fabrication
+            Scoping Firewall
+          </p>
+          <div className="flex flex-wrap items-center gap-5">
+            <a href="#intake" className="hover:text-[var(--brand)]">
+              Intake
+            </a>
+            <Link href="/workspace" className="hover:text-[var(--brand)]">
+              Workspace
+            </Link>
+            <Link href="/scope-guard" className="hover:text-[var(--brand)]">
+              Scope Guard
+            </Link>
           </div>
         </div>
-      </main>
+      </footer>
     </div>
   )
 }

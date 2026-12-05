@@ -12,9 +12,9 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 
 const VARIANT_CLASSES: Record<NonNullable<ButtonProps['variant']>, string> = {
   primary:
-    'bg-[var(--brand)] text-white hover:bg-[var(--brand-hover)] border border-transparent font-semibold',
+    'bg-[var(--brand)] text-white dark:bg-gradient-to-r dark:from-[#00D9FF] dark:to-[#386BFF] dark:text-[#060919] hover:opacity-95 border border-transparent font-semibold shadow-sm dark:shadow-[0_8px_22px_-8px_rgba(0,217,255,0.5)]',
   secondary:
-    'bg-[var(--bg-subtle)] text-[var(--text-primary)] hover:opacity-90 border border-[var(--border)] font-medium',
+    'bg-[var(--bg-subtle)] text-[var(--text-primary)] hover:border-[var(--brand)] border border-[var(--border)] font-medium',
   ghost:
     'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] border border-transparent font-medium',
   danger:
@@ -42,7 +42,7 @@ export function Button({
     <button
       type={type}
       disabled={disabled || isLoading}
-      className={`inline-flex items-center justify-center gap-2 transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 transition-all disabled:cursor-not-allowed disabled:opacity-50 ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`}
       {...props}
     >
       {isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : leftIcon}

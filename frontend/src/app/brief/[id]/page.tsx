@@ -1,10 +1,12 @@
 'use client'
 
-import React, { use, useState } from 'react'
+import React, { use, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
   AlertTriangle,
+  History,
+  LayoutDashboard,
   Link2,
   Lock,
   ShieldAlert,
@@ -15,9 +17,11 @@ import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { useToast } from '@/components/ui/Toast'
 import { AuditItemCard } from '@/components/workspace/AuditItemCard'
+import { BaselineReviewTab } from '@/components/workspace/BaselineReviewTab'
 import { ClarityLinkModal } from '@/components/workspace/ClarityLinkModal'
 import { DeliverablesChecklist } from '@/components/workspace/DeliverablesChecklist'
 import { PrioritizedQuestionsList } from '@/components/workspace/PrioritizedQuestionsList'
+import { ProvenanceTrailTab } from '@/components/workspace/ProvenanceTrailTab'
 import { ScopeReadinessMeter } from '@/components/workspace/ScopeReadinessMeter'
 import { SourceMessagePane } from '@/components/workspace/SourceMessagePane'
 import { UnsettledDecisionsPanel } from '@/components/workspace/UnsettledDecisionsPanel'
@@ -33,6 +37,7 @@ import { computeReadinessStats } from '@/lib/readiness'
 import type { AuditTier, ItemCategory } from '@/types/brief'
 
 type MobileTab = 'source' | 'audit' | 'questions'
+type WorkspaceSection = 'audit' | 'baseline' | 'provenance'
 
 const CATEGORIES: Array<'ALL' | ItemCategory> = [
   'ALL',
@@ -58,6 +63,7 @@ export default function BriefWorkspacePage({
   const { activeOffset, activeTier, onHoverStart, onHoverEnd } = useQuoteHighlight()
 
   const [mobileTab, setMobileTab] = useState<MobileTab>('audit')
+  const [activeSection, setActiveSection] = useState<WorkspaceSection>('audit')
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | ItemCategory>('ALL')
   const [tierFilter, setTierFilter] = useState<'ALL' | AuditTier>('ALL')
   const [clarityModalOpen, setClarityModalOpen] = useState(false)
@@ -65,6 +71,12 @@ export default function BriefWorkspacePage({
   const [isGeneratingLink, setIsGeneratingLink] = useState(false)
   const [isLocking, setIsLocking] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
+
+  useEffect(() => {
+    if (brief?.id && typeof window !== 'undefined') {
+      window.sessionStorage.setItem('briefready_last_brief_id', brief.id)
+    }
+  }, [brief?.id])
 
   const handleEditSave = async (itemId: string, newValue: string) => {
     if (!brief) return
@@ -207,6 +219,9 @@ export default function BriefWorkspacePage({
     setIsDeleting(true)
     try {
       await apiClient.deleteBrief(brief.id)
+      if (typeof window !== 'undefined') {
+        window.sessionStorage.removeItem('briefready_last_brief_id')
+      }
       showToast('Brief deleted and active Clarity Links revoked.', 'success')
       router.push('/')
     } catch (err) {
@@ -315,7 +330,7 @@ export default function BriefWorkspacePage({
             </div>
 
             {/* Mobile Sticky Tab Switcher (< 1024px) */}
-            <div className="sticky top-14 z-20 flex rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] p-1 lg:hidden">
+            <div className="sticky top-16 z-20 flex rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] p-1 lg:hidden">
               {(
                 [
                   ['source', 'Original Request'],
@@ -329,7 +344,7 @@ export default function BriefWorkspacePage({
                   onClick={() => setMobileTab(tabKey)}
                   className={`flex-1 rounded-[6px] px-2.5 py-2 text-xs font-semibold transition-colors ${
                     mobileTab === tabKey
-                      ? 'bg-[var(--brand)] text-white'
+                      ? 'bg-[var(--brand)] text-white dark:text-[#060919]'
                       : 'text-[var(--text-secondary)]'
                   }`}
                 >
@@ -359,79 +374,116 @@ export default function BriefWorkspacePage({
                     isPolling={isPolling}
                   />
 
-                  <UnsettledDecisionsPanel
-                    vagueTerms={brief.vagueTerms}
-                    decisions={brief.unsettledDecisions}
-                  />
+                  {/* Workspace Sub-Navigation Tabs */}
+                  <div className="flex flex-wrap gap-2 border-b border-[var(--border)] pb-3">
+                    {(
+                      [
+                        ['audit', 'Three-Tier Audit', LayoutDashboard],
+                        ['baseline', 'Baseline Lock Review', Lock],
+                        ['provenance', 'Provenance Trail', History],
+                      ] as const
+                    ).map(([sectionKey, label, Icon]) => (
+                      <button
+                        key={sectionKey}
+                        type="button"
+                        onClick={() => setActiveSection(sectionKey)}
+                        className={`inline-flex items-center gap-1.5 rounded-[8px] border px-3.5 py-2 text-xs font-semibold transition-colors ${
+                          activeSection === sectionKey
+                            ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)]'
+                            : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                        {label}
+                      </button>
+                    ))}
+                  </div>
 
-                  {/* Category & Tier Filters + Audit Items */}
-                  <section className="space-y-4">
-                    <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="flex flex-wrap gap-1.5">
-                        {CATEGORIES.map((cat) => (
-                          <button
-                            key={cat}
-                            type="button"
-                            onClick={() => setCategoryFilter(cat)}
-                            className={`rounded-full border px-2.5 py-1 font-mono text-[11px] font-medium transition-colors ${
-                              categoryFilter === cat
-                                ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)]'
-                                : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
-                            }`}
-                          >
-                            {cat}
-                          </button>
-                        ))}
-                      </div>
+                  {activeSection === 'baseline' ? (
+                    <BaselineReviewTab
+                      brief={brief}
+                      isLocking={isLocking}
+                      onLockBaseline={handleLockBaseline}
+                    />
+                  ) : activeSection === 'provenance' ? (
+                    <ProvenanceTrailTab items={brief.items} />
+                  ) : (
+                    <>
+                      <UnsettledDecisionsPanel
+                        vagueTerms={brief.vagueTerms}
+                        decisions={brief.unsettledDecisions}
+                      />
 
-                      <div className="flex flex-wrap gap-1.5">
-                        {TIERS.map((tier) => (
-                          <button
-                            key={tier}
-                            type="button"
-                            onClick={() => setTierFilter(tier)}
-                            className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                              tierFilter === tier
-                                ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)]'
-                                : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
-                            }`}
-                          >
-                            {tier}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
+                      {/* Category & Tier Filters + Audit Items */}
+                      <section className="space-y-4">
+                        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="flex flex-wrap gap-1.5">
+                            {CATEGORIES.map((cat) => (
+                              <button
+                                key={cat}
+                                type="button"
+                                onClick={() => setCategoryFilter(cat)}
+                                className={`rounded-full border px-2.5 py-1 font-mono text-[11px] font-medium transition-colors ${
+                                  categoryFilter === cat
+                                    ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)]'
+                                    : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                                }`}
+                              >
+                                {cat}
+                              </button>
+                            ))}
+                          </div>
 
-                    {filteredItems.length === 0 ? (
-                      <div className="br-surface-card p-6 text-center text-sm text-[var(--text-muted)]">
-                        No audit items match the selected category and tier filters.
-                      </div>
-                    ) : (
-                      <div className="space-y-3">
-                        {filteredItems.map((item) => (
-                          <AuditItemCard
-                            key={item.id}
-                            item={item}
-                            isEditable={!brief.isLocked}
-                            onHoverStart={onHoverStart}
-                            onHoverEnd={onHoverEnd}
-                            onEditSave={handleEditSave}
-                          />
-                        ))}
-                      </div>
-                    )}
-                  </section>
+                          <div className="flex flex-wrap gap-1.5">
+                            {TIERS.map((tier) => (
+                              <button
+                                key={tier}
+                                type="button"
+                                onClick={() => setTierFilter(tier)}
+                                className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                                  tierFilter === tier
+                                    ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)]'
+                                    : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                                }`}
+                              >
+                                {tier}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
 
-                  <DeliverablesChecklist
-                    items={brief.checklist}
-                    disabled={brief.isLocked}
-                    onToggle={(chkId) => void handleToggleChecklist(chkId)}
-                    onAdd={(text) => void handleAddChecklist(text)}
-                    onCopyBriefMarkdown={async () => {
-                      const ok = await copyTextToClipboard(formatBriefAsMarkdown(brief))
-                      if (ok) showToast('Fact-only brief copied as Markdown.', 'success')
-                    }}
-                  />
+                        {filteredItems.length === 0 ? (
+                          <div className="br-surface-card p-6 text-center text-sm text-[var(--text-muted)]">
+                            No audit items match the selected category and tier filters.
+                          </div>
+                        ) : (
+                          <div className="space-y-3">
+                            {filteredItems.map((item) => (
+                              <AuditItemCard
+                                key={item.id}
+                                item={item}
+                                isEditable={!brief.isLocked}
+                                onHoverStart={onHoverStart}
+                                onHoverEnd={onHoverEnd}
+                                onEditSave={handleEditSave}
+                              />
+                            ))}
+                          </div>
+                        )}
+                      </section>
+
+                      <DeliverablesChecklist
+                        items={brief.checklist}
+                        disabled={brief.isLocked}
+                        onToggle={(chkId) => void handleToggleChecklist(chkId)}
+                        onAdd={(text) => void handleAddChecklist(text)}
+                        onCopyBriefMarkdown={async () => {
+                          const ok = await copyTextToClipboard(formatBriefAsMarkdown(brief))
+                          if (ok) showToast('Fact-only brief copied as Markdown.', 'success')
+                        }}
+                      />
+                    </>
+                  )}
                 </div>
 
                 <div className={mobileTab === 'questions' ? 'block' : 'hidden lg:block'}>
