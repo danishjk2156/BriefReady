@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { env } from '../config/env.js';
 import { getPool, withTransaction } from '../db/pool.js';
@@ -14,6 +15,15 @@ import {
   type ProvenanceEntry,
   type SourceTag
 } from '../schemas/audit.schema.js';
+import type {
+  ClarityTranslationsMap,
+  NormalizedClarityAnswer
+} from '../schemas/clarity.schema.js';
+
+export interface ScopedClarityPayload {
+  questions: ClarifyingQuestion[];
+  translations: ClarityTranslationsMap;
+}
 
 export interface BriefRow {
   id: string;
@@ -31,10 +41,8 @@ export interface ClarityLinkRow {
   token: string;
   brief_id: string;
   status: 'ACTIVE' | 'SUBMITTED' | 'EXPIRED' | 'REVOKED';
-  scoped_questions: {
-    questions?: ClarifyingQuestion[];
-  } | ClarifyingQuestion[];
-  client_answers: unknown;
+  scoped_questions: ScopedClarityPayload | ClarifyingQuestion[];
+  client_answers: NormalizedClarityAnswer[] | null;
   expires_at: Date | string;
   submitted_at: Date | string | null;
   created_at: Date | string;
@@ -66,6 +74,37 @@ export interface BriefRecordWithOwner {
   detail: BriefDetail;
 }
 
+export interface ClarityReceiptEntry {
+  questionId: string;
+  itemId: string;
+  question: string;
+  value: string;
+  answer: string;
+  isCustom: boolean;
+  englishGloss: string | null;
+  answeredAt: string;
+}
+
+export interface ClarityGetResult {
+  token: string;
+  status: 'ACTIVE' | 'SUBMITTED';
+  briefTitle: string;
+  outputLanguage: ClarityLanguage;
+  expiresAt: string;
+  submittedAt: string | null;
+  questions: ClarifyingQuestion[];
+  translations: ClarityTranslationsMap | null;
+  receipt: ClarityReceiptEntry[] | null;
+}
+
+export interface ClaritySubmitResult {
+  status: 'SUBMITTED';
+  briefId: string;
+  submittedAt: string;
+  updatedItemCount: number;
+  receipt: ClarityReceiptEntry[];
+}
+
 export interface BriefRepository {
   createBrief(input: CreateBriefRecordInput): Promise<BriefDetail>;
   getBriefWithOwner(id: string): Promise<BriefRecordWithOwner | null>;
@@ -75,6 +114,27 @@ export interface BriefRepository {
     patch: PatchBriefRequest
   ): Promise<BriefDetail>;
   deleteBrief(id: string, sessionId: string): Promise<void>;
+  getUnresolvedQuestions(
+    briefId: string,
+    sessionId: string
+  ): Promise<{ briefTitle: string; questions: ClarifyingQuestion[] }>;
+  createClarityLink(
+    briefId: string,
+    sessionId: string,
+    ttlDays: number,
+    scopedPayload: ScopedClarityPayload
+  ): Promise<{
+    token: string;
+    url: string;
+    status: 'ACTIVE';
+    expiresAt: string;
+    questionCount: number;
+  }>;
+  getClarityLink(token: string): Promise<ClarityGetResult>;
+  submitClarityAnswers(
+    token: string,
+    answers: NormalizedClarityAnswer[]
+  ): Promise<ClaritySubmitResult>;
 }
 
 function toIso(val: Date | string): string {
@@ -86,10 +146,17 @@ export function buildClarityUrl(token: string): string {
   return `${base}/c/${token}`;
 }
 
-function countScopedQuestions(scoped: ClarityLinkRow['scoped_questions']): number {
-  if (Array.isArray(scoped)) return scoped.length;
-  if (scoped && Array.isArray(scoped.questions)) return scoped.questions.length;
-  return 0;
+export function unwrapScopedClarityPayload(raw: ClarityLinkRow['scoped_questions']): {
+  questions: ClarifyingQuestion[];
+  translations: ClarityTranslationsMap | null;
+} {
+  if (Array.isArray(raw)) {
+    return { questions: raw, translations: null };
+  }
+  return {
+    questions: raw?.questions ?? [],
+    translations: raw?.translations ?? null
+  };
 }
 
 function toActiveClaritySummary(link: ClarityLinkRow | null): ActiveClarityLinkSummary | null {
@@ -103,13 +170,15 @@ function toActiveClaritySummary(link: ClarityLinkRow | null): ActiveClarityLinkS
     return null;
   }
 
+  const { questions } = unwrapScopedClarityPayload(link.scoped_questions);
+
   return {
     token: link.token,
     url: buildClarityUrl(link.token),
     status: effectiveStatus,
     expiresAt: toIso(link.expires_at),
     submittedAt: link.submitted_at ? toIso(link.submitted_at) : null,
-    questionCount: countScopedQuestions(link.scoped_questions)
+    questionCount: questions.length
   };
 }
 
@@ -145,6 +214,38 @@ function assembleBriefDetail(
     createdAt: toIso(row.created_at),
     updatedAt: toIso(row.updated_at)
   };
+}
+
+function buildReceipt(
+  questions: ClarifyingQuestion[],
+  answers: NormalizedClarityAnswer[],
+  submittedAt: string
+): ClarityReceiptEntry[] {
+  const byQId = new Map(questions.map((q) => [q.id, q]));
+  const byItemId = new Map(questions.map((q) => [q.itemId, q]));
+  const receipt: ClarityReceiptEntry[] = [];
+
+  for (const ans of answers) {
+    const q = ans.questionId
+      ? byQId.get(ans.questionId)
+      : ans.itemId
+        ? byItemId.get(ans.itemId)
+        : undefined;
+    if (!q) continue;
+
+    receipt.push({
+      questionId: q.id,
+      itemId: q.itemId,
+      question: q.question,
+      value: ans.answer,
+      answer: ans.answer,
+      isCustom: ans.isCustom,
+      englishGloss: ans.englishGloss ?? null,
+      answeredAt: submittedAt
+    });
+  }
+
+  return receipt;
 }
 
 export class PostgresBriefRepository implements BriefRepository {
@@ -317,6 +418,325 @@ export class PostgresBriefRepository implements BriefRepository {
         throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this brief.');
       }
       await client.query('DELETE FROM briefs WHERE id = $1', [id]);
+    });
+  }
+
+  public async getUnresolvedQuestions(
+    briefId: string,
+    sessionId: string
+  ): Promise<{ briefTitle: string; questions: ClarifyingQuestion[] }> {
+    const pool = getPool();
+    const res = await pool.query<BriefRow>('SELECT * FROM briefs WHERE id = $1', [briefId]);
+    const brief = res.rows[0];
+    if (!brief) {
+      throw new AppError(404, 'BRIEF_NOT_FOUND', `Brief '${briefId}' not found.`);
+    }
+    if (brief.session_id !== sessionId) {
+      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this brief.');
+    }
+
+    const payload = auditPayloadSchema.parse(brief.audit_payload);
+    const unresolvedIds = new Set(
+      payload.items.filter((i) => i.tier !== 'CONFIRMED').map((i) => i.id)
+    );
+    const scopedQuestions = payload.questions.filter((q) => unresolvedIds.has(q.itemId));
+
+    if (scopedQuestions.length === 0) {
+      throw new AppError(
+        400,
+        'NO_OPEN_QUESTIONS',
+        'All scope items are already confirmed; no Clarity Link questions remain.'
+      );
+    }
+
+    return {
+      briefTitle: brief.title,
+      questions: scopedQuestions
+    };
+  }
+
+  public async createClarityLink(
+    briefId: string,
+    sessionId: string,
+    ttlDays: number,
+    scopedPayload: ScopedClarityPayload
+  ) {
+    return withTransaction(async (client) => {
+      const briefRes = await client.query<{ session_id: string }>(
+        'SELECT session_id FROM briefs WHERE id = $1 FOR UPDATE',
+        [briefId]
+      );
+      const brief = briefRes.rows[0];
+      if (!brief) {
+        throw new AppError(404, 'BRIEF_NOT_FOUND', `Brief '${briefId}' not found.`);
+      }
+      if (brief.session_id !== sessionId) {
+        throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this brief.');
+      }
+
+      await client.query(
+        `UPDATE clarity_links
+         SET status = 'REVOKED'
+         WHERE brief_id = $1 AND status = 'ACTIVE'`,
+        [briefId]
+      );
+
+      const token = crypto.randomBytes(32).toString('base64url');
+      const expiresAt = new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000);
+
+      await client.query(
+        `INSERT INTO clarity_links (
+          token, brief_id, status, scoped_questions, expires_at
+        ) VALUES ($1, $2, 'ACTIVE', $3::jsonb, $4)`,
+        [token, briefId, JSON.stringify(scopedPayload), expiresAt.toISOString()]
+      );
+
+      return {
+        token,
+        url: buildClarityUrl(token),
+        status: 'ACTIVE' as const,
+        expiresAt: expiresAt.toISOString(),
+        questionCount: scopedPayload.questions.length
+      };
+    });
+  }
+
+  public async getClarityLink(token: string): Promise<ClarityGetResult> {
+    const pool = getPool();
+    const res = await pool.query<
+      ClarityLinkRow & { brief_title: string; output_language: ClarityLanguage }
+    >(
+      `SELECT cl.*, b.title AS brief_title, b.output_language
+       FROM clarity_links cl
+       JOIN briefs b ON b.id = cl.brief_id
+       WHERE cl.token = $1`,
+      [token]
+    );
+    const link = res.rows[0];
+    if (!link) {
+      throw new AppError(404, 'CLARITY_LINK_NOT_FOUND', 'Clarity Link was not found.');
+    }
+
+    if (link.status === 'REVOKED') {
+      throw new AppError(
+        410,
+        'CLARITY_LINK_REVOKED',
+        'This Clarity Link has been revoked by the freelancer.'
+      );
+    }
+
+    const isExpired =
+      link.status === 'EXPIRED' ||
+      (link.status === 'ACTIVE' && Date.now() >= new Date(link.expires_at).getTime());
+
+    if (isExpired) {
+      if (link.status === 'ACTIVE') {
+        await pool.query("UPDATE clarity_links SET status = 'EXPIRED' WHERE token = $1", [
+          token
+        ]);
+      }
+      throw new AppError(
+        410,
+        'CLARITY_LINK_EXPIRED',
+        `This Clarity Link expired after ${env.CLARITY_LINK_TTL_DAYS} days. Please ask your freelancer for a new link.`
+      );
+    }
+
+    const { questions, translations } = unwrapScopedClarityPayload(link.scoped_questions);
+
+    if (link.status === 'SUBMITTED') {
+      const submittedAt = link.submitted_at ? toIso(link.submitted_at) : new Date().toISOString();
+      return {
+        token: link.token,
+        status: 'SUBMITTED',
+        briefTitle: link.brief_title,
+        outputLanguage: clarityLanguageSchema.parse(link.output_language),
+        expiresAt: toIso(link.expires_at),
+        submittedAt,
+        questions,
+        translations,
+        receipt: buildReceipt(questions, link.client_answers ?? [], submittedAt)
+      };
+    }
+
+    return {
+      token: link.token,
+      status: 'ACTIVE',
+      briefTitle: link.brief_title,
+      outputLanguage: clarityLanguageSchema.parse(link.output_language),
+      expiresAt: toIso(link.expires_at),
+      submittedAt: null,
+      questions,
+      translations,
+      receipt: null
+    };
+  }
+
+  public async submitClarityAnswers(
+    token: string,
+    answers: NormalizedClarityAnswer[]
+  ): Promise<ClaritySubmitResult> {
+    return withTransaction(async (client) => {
+      const linkRes = await client.query<ClarityLinkRow>(
+        'SELECT * FROM clarity_links WHERE token = $1 FOR UPDATE',
+        [token]
+      );
+      const link = linkRes.rows[0];
+      if (!link) {
+        throw new AppError(404, 'CLARITY_LINK_NOT_FOUND', 'Clarity Link was not found.');
+      }
+      if (link.status === 'REVOKED') {
+        throw new AppError(
+          410,
+          'CLARITY_LINK_REVOKED',
+          'This Clarity Link has been revoked by the freelancer.'
+        );
+      }
+      if (link.status === 'SUBMITTED') {
+        throw new AppError(
+          409,
+          'CLARITY_LINK_ALREADY_SUBMITTED',
+          'This Clarity Link has already been submitted and locked as a read-only receipt.'
+        );
+      }
+      if (
+        link.status === 'EXPIRED' ||
+        Date.now() >= new Date(link.expires_at).getTime()
+      ) {
+        if (link.status === 'ACTIVE') {
+          await client.query("UPDATE clarity_links SET status = 'EXPIRED' WHERE token = $1", [
+            token
+          ]);
+        }
+        throw new AppError(
+          410,
+          'CLARITY_LINK_EXPIRED',
+          `This Clarity Link expired after ${env.CLARITY_LINK_TTL_DAYS} days. Please ask your freelancer for a new link.`
+        );
+      }
+
+      const { questions } = unwrapScopedClarityPayload(link.scoped_questions);
+      const byQId = new Map(questions.map((q) => [q.id, q]));
+      const byItemId = new Map(questions.map((q) => [q.itemId, q]));
+
+      const matchedAnswers: Array<NormalizedClarityAnswer & { resolvedItemId: string }> = [];
+      for (const ans of answers) {
+        const q = ans.questionId
+          ? byQId.get(ans.questionId)
+          : ans.itemId
+            ? byItemId.get(ans.itemId)
+            : undefined;
+        if (q) {
+          matchedAnswers.push({
+            ...ans,
+            questionId: q.id,
+            itemId: q.itemId,
+            resolvedItemId: q.itemId
+          });
+        }
+      }
+
+      if (matchedAnswers.length === 0) {
+        throw new AppError(
+          400,
+          'INVALID_CLARITY_ANSWERS',
+          'None of the submitted answers match questions in this Clarity Link.'
+        );
+      }
+
+      const briefRes = await client.query<BriefRow>(
+        'SELECT * FROM briefs WHERE id = $1 FOR UPDATE',
+        [link.brief_id]
+      );
+      const brief = briefRes.rows[0];
+      if (!brief) {
+        throw new AppError(404, 'BRIEF_NOT_FOUND', 'Parent brief no longer exists.');
+      }
+
+      const payload = auditPayloadSchema.parse(brief.audit_payload);
+      const submittedAt = new Date().toISOString();
+      const updatesByItemId = new Map(
+        matchedAnswers.map((a) => [a.resolvedItemId, a])
+      );
+
+      let updatedItemCount = 0;
+      const updatedItems = payload.items.map((item) => {
+        const ans = updatesByItemId.get(item.id);
+        if (!ans) return item;
+        updatedItemCount += 1;
+        return {
+          ...item,
+          tier: 'CONFIRMED' as const,
+          value: ans.answer,
+          translatedGloss: ans.englishGloss ?? item.translatedGloss ?? null,
+          provenance: {
+            source: 'Clarity Link' as const,
+            timestamp: submittedAt
+          }
+        };
+      });
+
+      const updatedItemLabels = new Map(
+        updatedItems
+          .filter((i) => updatesByItemId.has(i.id))
+          .map((i) => [i.label.toLowerCase(), i])
+      );
+      const updatedChecklist = payload.checklist.map((chk) => {
+        if (chk.isConfirmed) return chk;
+        const lowerText = chk.text.toLowerCase();
+        for (const [label, item] of updatedItemLabels) {
+          if (lowerText.includes(label)) {
+            return {
+              ...chk,
+              isConfirmed: true,
+              text: `${item.label}: ${item.value}`
+            };
+          }
+        }
+        return chk;
+      });
+
+      const nextPayload: AuditPayload = {
+        ...payload,
+        items: updatedItems,
+        checklist: updatedChecklist
+      };
+
+      await client.query(
+        `UPDATE briefs
+         SET audit_payload = $2::jsonb,
+             updated_at = NOW()
+         WHERE id = $1`,
+        [brief.id, JSON.stringify(nextPayload)]
+      );
+
+      for (const item of payload.items) {
+        const ans = updatesByItemId.get(item.id);
+        if (!ans) continue;
+        await client.query(
+          `INSERT INTO provenance_logs (
+            brief_id, item_id, source_tag, previous_value, new_value, english_gloss
+          ) VALUES ($1, $2, 'Clarity Link', $3, $4, $5)`,
+          [brief.id, item.id, item.value, ans.answer, ans.englishGloss ?? null]
+        );
+      }
+
+      await client.query(
+        `UPDATE clarity_links
+         SET status = 'SUBMITTED',
+             client_answers = $2::jsonb,
+             submitted_at = $3
+         WHERE token = $1`,
+        [token, JSON.stringify(matchedAnswers), submittedAt]
+      );
+
+      return {
+        status: 'SUBMITTED',
+        briefId: brief.id,
+        submittedAt,
+        updatedItemCount,
+        receipt: buildReceipt(questions, matchedAnswers, submittedAt)
+      };
     });
   }
 }

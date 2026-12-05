@@ -21,6 +21,7 @@ export function createBriefsRouter(deps: {
   router.get('/:id', asyncHandler(controller.getById));
   router.patch('/:id', asyncHandler(controller.patchById));
   router.delete('/:id', asyncHandler(controller.deleteById));
+  router.post('/:id/clarity-link', asyncHandler(controller.createClarityLink));
 
   return router;
 }

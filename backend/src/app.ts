@@ -5,6 +5,7 @@ import { env } from './config/env.js';
 import { AppError, errorHandler } from './middleware/errorHandler.js';
 import { createAttachmentsRouter } from './routes/attachments.routes.js';
 import { createBriefsRouter } from './routes/briefs.routes.js';
+import { createClarityRouter } from './routes/clarity.routes.js';
 import { createSpeechRouter } from './routes/speech.routes.js';
 import {
   defaultAdaptionClient,
@@ -21,6 +22,7 @@ export interface AppDependencies {
   repo?: BriefRepository;
   streamingRunner?: StreamingTextRunner;
   auditRateLimiter?: RequestHandler;
+  claritySubmitRateLimiter?: RequestHandler;
   speechProvider?: SpeechProvider;
   attachmentParsers?: AttachmentParsers;
 }
@@ -47,7 +49,7 @@ export function createApp(deps: AppDependencies = {}): Express {
     res.status(200).json({
       status: 'ok',
       service: 'briefready-backend',
-      phase: 3
+      phase: 4
     });
   });
 
@@ -62,6 +64,14 @@ export function createApp(deps: AppDependencies = {}): Express {
       repo,
       streamingRunner,
       auditRateLimiter: deps.auditRateLimiter
+    })
+  );
+  app.use(
+    '/api/clarity',
+    createClarityRouter({
+      repo,
+      llmRunner: streamingRunner,
+      submitRateLimiter: deps.claritySubmitRateLimiter
     })
   );
 

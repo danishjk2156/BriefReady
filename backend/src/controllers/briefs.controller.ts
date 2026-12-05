@@ -10,6 +10,7 @@ import { auditRequestSchema, patchBriefSchema } from '../schemas/audit.schema.js
 import { type StreamingTextRunner } from '../services/adaptionClient.js';
 import { runStreamingAuditPipeline } from '../services/auditStream.service.js';
 import { type BriefRepository } from '../services/brief.repository.js';
+import { generateThreeLanguageClarityLink } from '../services/clarityLink.service.js';
 
 export interface BriefsControllerDeps {
   repo: BriefRepository;
@@ -99,6 +100,18 @@ export function createBriefsController(deps: BriefsControllerDeps) {
       const sessionId = getSessionIdFromRequest(req) ?? '';
       await deps.repo.deleteBrief(id, sessionId);
       res.status(204).send();
+    },
+
+    createClarityLink: async (req: Request, res: Response): Promise<void> => {
+      const id = String(req.params.id ?? '');
+      const sessionId = getSessionIdFromRequest(req) ?? '';
+      const result = await generateThreeLanguageClarityLink(
+        id,
+        sessionId,
+        deps.repo,
+        deps.streamingRunner
+      );
+      res.status(201).json(result);
     }
   };
 }
