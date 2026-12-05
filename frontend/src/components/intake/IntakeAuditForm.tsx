@@ -23,6 +23,7 @@ export function IntakeAuditForm({ id = 'intake' }: IntakeAuditFormProps) {
   const [rawMessage, setRawMessage] = useState('')
   const [sourceLanguage, setSourceLanguage] = useState('auto')
   const [outputLanguage, setOutputLanguage] = useState('en')
+  const [speechLanguage, setSpeechLanguage] = useState<'en' | 'ta' | 'hi'>('en')
   const [inputMethod, setInputMethod] = useState<'paste' | 'voice'>('paste')
   const [isAuditing, setIsAuditing] = useState(false)
   const [auditStepLabel, setAuditStepLabel] = useState('Extracting facts across 5 categories…')
@@ -105,8 +106,10 @@ export function IntakeAuditForm({ id = 'intake' }: IntakeAuditFormProps) {
         <LanguageSelector
           sourceLanguage={sourceLanguage}
           outputLanguage={outputLanguage}
+          speechLanguage={speechLanguage}
           onSourceChange={setSourceLanguage}
           onOutputChange={setOutputLanguage}
+          onSpeechLanguageChange={setSpeechLanguage}
         />
 
         <div>
@@ -148,7 +151,7 @@ export function IntakeAuditForm({ id = 'intake' }: IntakeAuditFormProps) {
 
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
             <VoiceInputButton
-              languageCode={getSpeechLocale(sourceLanguage)}
+              languageCode={getSpeechLocale(speechLanguage)}
               disabled={isAuditing}
               onTranscript={handleVoiceTranscript}
               onError={(msg) => showToast(msg, 'warning')}
@@ -204,6 +207,9 @@ export function IntakeAuditForm({ id = 'intake' }: IntakeAuditFormProps) {
           onSelect={(sample) => {
             setRawMessage(sample.text)
             setSourceLanguage(sample.language)
+            if (sample.language === 'ta' || sample.language === 'hi' || sample.language === 'en') {
+              setSpeechLanguage(sample.language)
+            }
             setInputMethod('paste')
             setInlineError(null)
             setTimeoutError(null)

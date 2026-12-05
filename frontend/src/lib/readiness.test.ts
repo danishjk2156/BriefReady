@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { getSpeechLocale, isRtlLanguage } from '@/lib/i18n'
+import {
+  getSpeechLocale,
+  isRtlLanguage,
+  OUTPUT_LANGUAGES,
+  SPEECH_LANGUAGES,
+} from '@/lib/i18n'
 import {
   computeReadinessStats,
   countProvenanceSources,
@@ -85,11 +90,14 @@ describe('countProvenanceSources & i18n helpers', () => {
     })
   })
 
-  it('identifies RTL languages and BCP-47 speech locales', () => {
+  it('identifies RTL languages and limits speech-to-text to Tamil, English, and Hindi', () => {
     expect(isRtlLanguage('ar')).toBe(true)
     expect(isRtlLanguage('ar-SA')).toBe(true)
     expect(isRtlLanguage('ta')).toBe(false)
+    expect(SPEECH_LANGUAGES.map((l) => l.code)).toEqual(['en', 'ta', 'hi'])
+    expect(OUTPUT_LANGUAGES.length).toBeGreaterThan(3)
     expect(getSpeechLocale('ta')).toBe('ta-IN')
-    expect(getSpeechLocale('ar')).toBe('ar-SA')
+    expect(getSpeechLocale('hi')).toBe('hi-IN')
+    expect(getSpeechLocale('en')).toBe('en-US')
   })
 })

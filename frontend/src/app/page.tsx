@@ -62,7 +62,7 @@ const FEATURE_CARDS = [
 const BENEFITS = [
   'Eliminates unspoken assumptions before engineering or design starts',
   'Tracks immutable provenance tags: [Original Request], [Clarity Link], [Manual Edit], [Change Order]',
-  'Computes live Scope Readiness: round(Confirmed / (Confirmed + Unclear + Missing) × 100)',
+  'Streams live project brief creation alongside a ChatGPT/Claude-style workspace',
   'Drafts polite, evidence-backed Change-Order replies without auto-sending',
 ]
 
@@ -171,11 +171,11 @@ export default function LandingAndIntakePage() {
 
                   <div className="rounded-[8px] border border-[var(--border)] bg-[var(--bg-app)] p-3.5">
                     <p className="font-mono text-[10px] font-semibold uppercase text-[var(--text-muted)]">
-                      Scope Readiness Formula
+                      Live Three-Tier Audit
                     </p>
-                    <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--bg-subtle)]">
-                      <div className="h-full w-2/3 rounded-full bg-[var(--brand)]" />
-                    </div>
+                    <p className="mt-1.5 text-xs text-[var(--text-secondary)]">
+                      Brief generated live on the right as you chat.
+                    </p>
                     <div className="mt-2.5 grid grid-cols-3 gap-1.5 text-center font-mono text-[10px]">
                       <span className="rounded border border-[var(--tier-confirmed-border)] bg-[var(--tier-confirmed-bg)] py-1 text-[var(--tier-confirmed-text)]">
                         Confirmed

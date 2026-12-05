@@ -2,25 +2,42 @@ export interface SupportedLanguage {
   code: string
   label: string
   nativeLabel: string
-  speechBcp47: string
+  speechBcp47?: string
   rtl?: boolean
 }
 
+/**
+ * Form creation / audit languages (multi-language supported).
+ */
 export const SUPPORTED_LANGUAGES: SupportedLanguage[] = [
-  { code: 'auto', label: 'Auto-Detect', nativeLabel: 'Auto', speechBcp47: 'en-US' },
+  { code: 'auto', label: 'Auto-Detect', nativeLabel: 'Auto' },
   { code: 'en', label: 'English', nativeLabel: 'English', speechBcp47: 'en-US' },
   { code: 'ta', label: 'Tamil', nativeLabel: 'தமிழ்', speechBcp47: 'ta-IN' },
   { code: 'hi', label: 'Hindi', nativeLabel: 'हिन्दी', speechBcp47: 'hi-IN' },
-  { code: 'es', label: 'Spanish', nativeLabel: 'Español', speechBcp47: 'es-ES' },
-  { code: 'fr', label: 'French', nativeLabel: 'Français', speechBcp47: 'fr-FR' },
-  { code: 'de', label: 'German', nativeLabel: 'Deutsch', speechBcp47: 'de-DE' },
-  { code: 'ar', label: 'Arabic', nativeLabel: 'العربية', speechBcp47: 'ar-SA', rtl: true },
+  { code: 'es', label: 'Spanish', nativeLabel: 'Español' },
+  { code: 'fr', label: 'French', nativeLabel: 'Français' },
+  { code: 'de', label: 'German', nativeLabel: 'Deutsch' },
+  { code: 'ar', label: 'Arabic', nativeLabel: 'العربية', rtl: true },
 ]
 
 export const OUTPUT_LANGUAGES = SUPPORTED_LANGUAGES.filter((l) => l.code !== 'auto')
 
+/**
+ * Speech-to-text initially supports Tamil, English, and Hindi only.
+ */
+export const SPEECH_LANGUAGES: Array<{
+  code: 'en' | 'ta' | 'hi'
+  label: string
+  nativeLabel: string
+  speechBcp47: string
+}> = [
+  { code: 'en', label: 'English', nativeLabel: 'English', speechBcp47: 'en-US' },
+  { code: 'ta', label: 'Tamil', nativeLabel: 'தமிழ்', speechBcp47: 'ta-IN' },
+  { code: 'hi', label: 'Hindi', nativeLabel: 'हिन्दी', speechBcp47: 'hi-IN' },
+]
+
 export function getSpeechLocale(code: string): string {
-  return SUPPORTED_LANGUAGES.find((l) => l.code === code)?.speechBcp47 ?? 'en-US'
+  return SPEECH_LANGUAGES.find((l) => l.code === code)?.speechBcp47 ?? 'en-US'
 }
 
 export function isRtlLanguage(code?: string | null): boolean {
@@ -36,10 +53,6 @@ export interface SamplePrompt {
   text: string
 }
 
-/**
- * 3 one-click sample messy client prompts (PRD.md Section 5):
- * English website, Tamil-English mix, Mobile MVP.
- */
 export const SAMPLE_CLIENT_PROMPTS: SamplePrompt[] = [
   {
     id: 'en-website',

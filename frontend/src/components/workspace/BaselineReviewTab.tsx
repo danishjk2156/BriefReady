@@ -5,7 +5,7 @@ import { CheckCircle2, CheckSquare, Lock, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { ProvenanceTag } from '@/components/ui/ProvenanceTag'
-import { computeReadinessStats, countProvenanceSources, formatIsoTimestamp } from '@/lib/readiness'
+import { countProvenanceSources, formatIsoTimestamp } from '@/lib/readiness'
 import type { BriefDetail } from '@/types/brief'
 
 interface BaselineReviewTabProps {
@@ -21,7 +21,6 @@ export function BaselineReviewTab({
 }: BaselineReviewTabProps) {
   const confirmedItems = brief.items.filter((i) => i.tier === 'CONFIRMED')
   const clarityConfirmed = brief.items.filter((i) => i.provenance.source === 'Clarity Link')
-  const readiness = computeReadinessStats(brief.items)
   const provenanceCounts = countProvenanceSources(brief.items)
 
   return (
@@ -60,9 +59,9 @@ export function BaselineReviewTab({
             </p>
           </div>
           <div className="rounded-[8px] border border-[var(--border)] bg-[var(--bg-app)] p-3.5">
-            <p className="text-xs text-[var(--text-muted)]">Readiness Score</p>
+            <p className="text-xs text-[var(--text-muted)]">Confirmed Scope Items</p>
             <p className="mt-1 font-mono text-xs font-semibold text-[var(--brand)]">
-              {readiness.score}% ({readiness.confirmedCount}/{readiness.totalCount})
+              {confirmedItems.length} confirmed / {brief.checklist.length} deliverables
             </p>
           </div>
         </div>
