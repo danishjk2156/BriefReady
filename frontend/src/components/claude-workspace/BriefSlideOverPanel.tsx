@@ -160,6 +160,11 @@ export function BriefSlideOverPanel({
   const openCount = project.briefData.items.filter((i) => i.tier !== 'CONFIRMED').length;
   const clarifyCount = Math.max(openCount, project.briefData.questions.length);
   const isLocked = project.status === 'locked' || Boolean(project.briefData.isLocked);
+  const bd = project.briefData.readinessBreakdown;
+  const readinessScore = bd?.finalScore ?? 0;
+  const totalItems = project.briefData.items.length;
+  const confirmedItems = project.briefData.items.filter((i) => i.tier === 'CONFIRMED').length;
+  const clarityPct = totalItems > 0 ? Math.round((confirmedItems / totalItems) * 100) : 0;
 
   return (
     <>
@@ -198,7 +203,7 @@ export function BriefSlideOverPanel({
               }
             : undefined
         }
-        className={`fixed inset-y-[48px] right-0 z-20 flex shrink-0 flex-col bg-[var(--bg-canvas)] lg:static lg:inset-auto ${
+        className={`fixed inset-y-[44px] right-0 z-20 flex shrink-0 flex-col bg-[var(--bg-canvas)] lg:static lg:inset-auto ${
           isDragging ? 'select-none transition-none' : 'transition-all duration-300 ease-in-out'
         } ${
           isOpen
@@ -257,6 +262,41 @@ export function BriefSlideOverPanel({
           >
             <X className="h-4 w-4" />
           </button>
+        </div>
+
+        {/* Top Summary Block: Scope Readiness Score + Efficiency Meter */}
+        <div className="shrink-0 border-b border-[var(--border)] bg-[var(--bg-canvas)] px-4 py-3">
+          <div className="flex items-baseline justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                Scope Readiness
+              </p>
+              <p className="mt-0.5 font-mono text-xl font-semibold text-[var(--text-primary)]">
+                {readinessScore}%
+              </p>
+            </div>
+            <div className="text-right">
+              <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                Clarity Resolved
+              </p>
+              <p className="mt-0.5 font-mono text-xs font-medium text-[var(--brand)]">
+                {totalItems > 0 ? `${confirmedItems}/${totalItems} (${clarityPct}%)` : '—'}
+              </p>
+            </div>
+          </div>
+          <div
+            role="progressbar"
+            aria-label="Scope clarity improvement meter"
+            aria-valuenow={clarityPct}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]"
+          >
+            <div
+              className="h-full rounded-full bg-[var(--brand)] transition-all duration-500"
+              style={{ width: `${clarityPct}%` }}
+            />
+          </div>
         </div>
 
         {/* 2 Clean Panel Tabs */}

@@ -23,13 +23,31 @@ export function AppHeader({ variant = 'workspace' }: AppHeaderProps) {
                 href="/"
                 className="hidden rounded-[8px] px-3 py-1.5 text-xs font-medium text-[#A7AFAB] transition-colors hover:bg-white/[0.06] hover:text-[#F1F2EE] md:inline-flex"
               >
-                Overview
+                Title
+              </Link>
+              <Link
+                href="/#how-it-works"
+                className="hidden rounded-[8px] px-3 py-1.5 text-xs font-medium text-[#A7AFAB] transition-colors hover:bg-white/[0.06] hover:text-[#F1F2EE] lg:inline-flex"
+              >
+                Details
               </Link>
               <Link
                 href="/workspace"
                 className="hidden rounded-[8px] px-3 py-1.5 text-xs font-medium text-[#E5EAE8] transition-colors hover:bg-white/[0.06] hover:text-[#2BC0AE] sm:inline-flex"
               >
-                Workspace
+                Main
+              </Link>
+              <Link
+                href="/workflow-3d"
+                className="hidden rounded-[8px] px-3 py-1.5 text-xs font-medium text-[#E5EAE8] transition-colors hover:bg-white/[0.06] hover:text-[#2BC0AE] sm:inline-flex"
+              >
+                3D Workflow
+              </Link>
+              <Link
+                href="/#trust"
+                className="hidden rounded-[8px] px-3 py-1.5 text-xs font-medium text-[#A7AFAB] transition-colors hover:bg-white/[0.06] hover:text-[#F1F2EE] lg:inline-flex"
+              >
+                Extra Details
               </Link>
               <Link
                 href="/workspace/new"

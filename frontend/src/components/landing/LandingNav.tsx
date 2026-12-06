@@ -47,12 +47,12 @@ export function LandingNav() {
           <ul className="hidden items-center gap-1 lg:flex">
             {LANDING_LINKS.map((link) => (
               <li key={link.href} className="shrink-0">
-                <a
+                <Link
                   href={link.href}
                   className="inline-flex whitespace-nowrap rounded-[8px] px-3 py-2 text-[13.5px] font-medium text-[#B8C1BE] transition-colors duration-200 hover:bg-white/[0.06] hover:text-[#F1F2EE]"
                 >
                   {link.label}
-                </a>
+                </Link>
               </li>
             ))}
           </ul>
@@ -88,13 +88,13 @@ export function LandingNav() {
           <ul className="min-h-0 overflow-hidden border-t border-[#262E30] px-2 py-1.5" inert={!isOpen}>
             {LANDING_LINKS.map((link) => (
               <li key={link.href}>
-                <a
+                <Link
                   href={link.href}
                   onClick={close}
                   className="flex min-h-[44px] items-center rounded-[8px] px-3 text-[15px] font-medium text-[#E5EAE8] hover:bg-white/[0.06]"
                 >
                   {link.label}
-                </a>
+                </Link>
               </li>
             ))}
             <li>

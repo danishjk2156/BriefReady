@@ -64,19 +64,6 @@ export function BriefDocxView({
 
   return (
     <div className="mx-auto max-w-3xl space-y-3">
-      <div className="flex items-center justify-between rounded-[9px] border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 shadow-subtle">
-        <div className="flex items-center gap-2">
-          <span className="h-2 w-2 rounded-full bg-[var(--success)]" aria-hidden="true" />
-          <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-            Live document
-          </span>
-          <span className="text-[10px] text-[var(--text-muted)]">Auto-saved · v{project.version}</span>
-        </div>
-        <span className="font-mono text-[10px] text-[var(--text-muted)]">
-          {isLocked ? 'Read only' : 'Click text to edit'}
-        </span>
-      </div>
-
       {/* Paper Sheet */}
       <article className="rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)] p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border)] pb-4">
