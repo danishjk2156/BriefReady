@@ -8,6 +8,7 @@ import { ExpiredLinkView } from '@/components/clarity/ExpiredLinkView';
 import { ReceiptSummary } from '@/components/clarity/ReceiptSummary';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { ProgressBar } from '@/components/ui/ProgressBar';
 import { useToast } from '@/components/ui/Toast';
 import { ApiError, apiClient } from '@/lib/apiClient';
 import type {
@@ -34,12 +35,20 @@ export default function ClarityLinkPage() {
   const [isExpired, setIsExpired] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [answers, setAnswers] = useState<Record<string, { value: string; isCustom: boolean }>>({});
+  const [answers, setAnswers] = useState<
+    Record<string, { value: string; isCustom: boolean; delegated?: boolean }>
+  >({});
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [clarificationHints, setClarificationHints] = useState<Record<string, string>>({});
+  const [signerName, setSignerName] = useState('');
+  const [signerRole, setSignerRole] = useState('');
+  const [acknowledged, setAcknowledged] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submittedReceipt, setSubmittedReceipt] = useState<{
     submittedAt: string;
     receipt: ClarityReceiptEntry[];
+    signerName?: string | null;
+    signerRole?: string | null;
   } | null>(null);
 
   useEffect(() => {
@@ -96,12 +105,35 @@ export default function ClarityLinkPage() {
     });
   }, [data, activeLang]);
 
-  const handleAnswerChange = (itemId: string, value: string, isCustom: boolean) => {
-    setAnswers((prev) => ({ ...prev, [itemId]: { value, isCustom } }));
+  const handleAnswerChange = (questionId: string, value: string, isCustom: boolean) => {
+    setAnswers((prev) => ({ ...prev, [questionId]: { value, isCustom, delegated: false } }));
     setFieldErrors((prev) => {
-      if (!prev[itemId]) return prev;
+      if (!prev[questionId]) return prev;
       const copy = { ...prev };
-      delete copy[itemId];
+      delete copy[questionId];
+      return copy;
+    });
+  };
+
+  const handleToggleDelegate = (questionId: string) => {
+    setAnswers((prev) => {
+      const currentlyDelegated = Boolean(prev[questionId]?.delegated);
+      if (currentlyDelegated) {
+        return { ...prev, [questionId]: { value: '', isCustom: false, delegated: false } };
+      }
+      return {
+        ...prev,
+        [questionId]: {
+          value: "Delegated to freelancer's professional discretion",
+          isCustom: false,
+          delegated: true,
+        },
+      };
+    });
+    setFieldErrors((prev) => {
+      if (!prev[questionId]) return prev;
+      const copy = { ...prev };
+      delete copy[questionId];
       return copy;
     });
   };
@@ -117,21 +149,24 @@ export default function ClarityLinkPage() {
       value: string;
       answer: string;
       isCustom: boolean;
+      delegatedToFreelancer?: boolean;
       language: ClarityLanguage;
     }[] = [];
 
     for (const q of displayQuestions) {
-      const entry = answers[q.itemId];
+      const entry = answers[q.id];
       const val = entry?.value.trim() ?? '';
-      if (!val) {
-        nextErrors[q.itemId] = 'Please pick an option or enter a brief custom note.';
+      const isDelegated = Boolean(entry?.delegated);
+      if (!val && !isDelegated) {
+        nextErrors[q.id] = 'Please pick an option or enter a brief custom note.';
       } else {
         payloadAnswers.push({
           questionId: q.id,
           itemId: q.itemId,
-          value: val,
-          answer: val,
-          isCustom: Boolean(entry?.isCustom),
+          value: isDelegated ? "Delegated to freelancer's professional discretion" : val,
+          answer: isDelegated ? "Delegated to freelancer's professional discretion" : val,
+          isCustom: isDelegated ? false : Boolean(entry?.isCustom),
+          delegatedToFreelancer: isDelegated,
           language: activeLang,
         });
       }
@@ -143,12 +178,41 @@ export default function ClarityLinkPage() {
       return;
     }
 
+    if (!signerName.trim() || !signerRole.trim() || !acknowledged) {
+      showToast(
+        'Please enter your Full Name, Role / Decision-Maker, and check the scope alignment box.',
+        'error'
+      );
+      return;
+    }
+
+    setClarificationHints({});
     setIsSubmitting(true);
     try {
-      const res = await apiClient.submitClarityLink(token, { answers: payloadAnswers });
+      const res = await apiClient.submitClarityLink(token, {
+        answers: payloadAnswers,
+        signerName: signerName.trim(),
+        signerRole: signerRole.trim(),
+        acknowledged: true,
+        requireSignOff: true,
+      });
+      if (res.status === 'needs_clarification') {
+        const hints: Record<string, string> = {};
+        for (const f of res.flaggedFields ?? []) {
+          hints[f.questionId ?? f.itemId] = f.reason;
+        }
+        setClarificationHints(hints);
+        showToast(
+          'One or more custom notes still look ambiguous — please clarify highlighted fields.',
+          'error'
+        );
+        return;
+      }
       setSubmittedReceipt({
-        submittedAt: res.submittedAt,
-        receipt: res.receipt,
+        submittedAt: res.submittedAt ?? new Date().toISOString(),
+        receipt: res.receipt ?? [],
+        signerName: res.signerName ?? signerName.trim(),
+        signerRole: res.signerRole ?? signerRole.trim(),
       });
       showToast('Confirmations saved! Your freelancer workspace has been updated.', 'success');
     } catch (err) {
@@ -183,6 +247,8 @@ export default function ClarityLinkPage() {
           briefTitle={data.briefTitle}
           submittedAt={submittedReceipt.submittedAt}
           receipt={submittedReceipt.receipt}
+          signerName={submittedReceipt.signerName}
+          signerRole={submittedReceipt.signerRole}
         />
       ) : (
         <form onSubmit={handleSubmit} className="space-y-5" noValidate>
@@ -230,6 +296,26 @@ export default function ClarityLinkPage() {
                 </div>
               </div>
             ) : null}
+
+            {displayQuestions.length > 0 ? (() => {
+              const answeredCount = displayQuestions.filter(
+                (q) => Boolean(answers[q.id]?.value?.trim())
+              ).length;
+              const pct = Math.round((answeredCount / displayQuestions.length) * 100);
+              return (
+                <div className="mt-4 space-y-1.5 border-t border-[var(--border)] pt-3">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-[var(--text-secondary)]">
+                      Answered {answeredCount} of {displayQuestions.length}
+                    </span>
+                    <span className="font-mono text-[11px] font-semibold text-[var(--brand)]">
+                      {pct}%
+                    </span>
+                  </div>
+                  <ProgressBar value={pct} label={`Answered ${answeredCount} of ${displayQuestions.length}`} />
+                </div>
+              );
+            })() : null}
           </header>
 
           {displayQuestions.length === 0 ? (
@@ -239,20 +325,69 @@ export default function ClarityLinkPage() {
               </p>
             </Card>
           ) : (
-            <>
+            <div className="space-y-4 pb-12">
               <div className="space-y-4">
-                {displayQuestions.map((question) => (
+                {displayQuestions.map((question, idx) => (
                   <ClarityQuestionCard
                     key={`${question.id}-${activeLang}`}
                     question={question}
-                    value={answers[question.itemId]?.value ?? ''}
-                    onChange={(val, isCustom) => handleAnswerChange(question.itemId, val, isCustom)}
-                    error={fieldErrors[question.itemId]}
+                    index={idx}
+                    total={displayQuestions.length}
+                    value={answers[question.id]?.value ?? ''}
+                    delegated={Boolean(answers[question.id]?.delegated)}
+                    onToggleDelegate={() => handleToggleDelegate(question.id)}
+                    onChange={(val, isCustom) => handleAnswerChange(question.id, val, isCustom)}
+                    languageCode={activeLang === 'ta' ? 'ta-IN' : activeLang === 'hi' ? 'hi-IN' : 'en-US'}
+                    error={fieldErrors[question.id]}
+                    clarificationHint={clarificationHints[question.id]}
                   />
                 ))}
               </div>
 
-              <div className="sticky bottom-4 rounded-[12px] border border-[var(--border)] bg-[color-mix(in_srgb,var(--bg-surface)_95%,transparent)] p-4 shadow-subtle backdrop-blur-sm">
+              <Card title="Sign-Off Attestation" className="space-y-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label className="block space-y-1 text-xs">
+                    <span className="font-semibold text-[var(--text-primary)]">
+                      Confirmed by (Full Name) *
+                    </span>
+                    <input
+                      type="text"
+                      required
+                      value={signerName}
+                      onChange={(e) => setSignerName(e.target.value)}
+                      placeholder="e.g., Maya Patel"
+                      className="min-h-[42px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)]"
+                    />
+                  </label>
+                  <label className="block space-y-1 text-xs">
+                    <span className="font-semibold text-[var(--text-primary)]">
+                      Role / Decision-Maker *
+                    </span>
+                    <input
+                      type="text"
+                      required
+                      value={signerRole}
+                      onChange={(e) => setSignerRole(e.target.value)}
+                      placeholder="e.g., Founder / Owner"
+                      className="min-h-[42px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)]"
+                    />
+                  </label>
+                </div>
+                <label className="flex items-start gap-2.5 text-xs text-[var(--text-secondary)]">
+                  <input
+                    type="checkbox"
+                    checked={acknowledged}
+                    onChange={(e) => setAcknowledged(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-[var(--border)] accent-[var(--brand)]"
+                  />
+                  <span>
+                    I confirm these answers represent an <strong>Aligned Scope Baseline</strong>{' '}
+                    (practical project alignment — not a formal legal contract).
+                  </span>
+                </label>
+              </Card>
+
+              <div className="rounded-[12px] border border-[var(--border)] bg-[var(--bg-surface)] p-4 shadow-subtle">
                 <Button
                   type="submit"
                   size="lg"
@@ -263,7 +398,7 @@ export default function ClarityLinkPage() {
                   Confirm &amp; Lock Scope Answers
                 </Button>
               </div>
-            </>
+            </div>
           )}
         </form>
       )}

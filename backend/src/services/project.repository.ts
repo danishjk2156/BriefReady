@@ -1,0 +1,1797 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { env } from '../config/env.js';
+import { getPool, withTransaction } from '../db/pool.js';
+import { AppError } from '../middleware/errorHandler.js';
+import {
+  auditPayloadSchema,
+  clarityLanguageSchema,
+  type ActiveClarityLinkSummary,
+  type AuditPayload,
+  type ClarityLanguage,
+  type ClarifyingQuestion,
+  type ProvenanceEntry,
+  type SourceTag
+} from '../schemas/audit.schema.js';
+import type {
+  ClarityTranslationsMap,
+  NormalizedClarityAnswer
+} from '../schemas/clarity.schema.js';
+import {
+  createEmptyBriefData,
+  type ClarityReceiptEntry,
+  type PatchProjectBody,
+  type ProjectSummary,
+  type WorkspaceChat,
+  type WorkspaceMessage,
+  type WorkspaceProject
+} from '../schemas/project.schema.js';
+import {
+  ensureArchetypeMandatoryRequirements,
+  evaluateRubricAndLint,
+  selectOpenQuestionsForBrief
+} from './readinessAndLinter.js';
+
+export interface ScopedClarityPayload {
+  questions: ClarifyingQuestion[];
+  translations: ClarityTranslationsMap;
+  reviewedByFreelancer?: boolean;
+}
+
+export interface ClaritySubmitMeta {
+  signerName?: string | null;
+  signerRole?: string | null;
+  acknowledgedAt?: string | null;
+  verifyCustomWithLlm?: boolean;
+}
+
+export interface StoredClientAnswersEnvelope {
+  answers: NormalizedClarityAnswer[];
+  signerName?: string | null;
+  signerRole?: string | null;
+  acknowledgedAt?: string | null;
+}
+
+export interface ClarityGetResult {
+  token: string;
+  briefId?: string;
+  status: 'ACTIVE' | 'SUBMITTED';
+  briefTitle: string;
+  outputLanguage: ClarityLanguage;
+  reviewedByFreelancer?: boolean;
+  expiresAt: string;
+  submittedAt: string | null;
+  signerName?: string | null;
+  signerRole?: string | null;
+  acknowledgedAt?: string | null;
+  questions: ClarifyingQuestion[];
+  translations: ClarityTranslationsMap | null;
+  receipt: ClarityReceiptEntry[] | null;
+}
+
+export type ClaritySubmitResult =
+  | {
+      status: 'SUBMITTED';
+      briefId: string;
+      submittedAt: string;
+      updatedItemCount: number;
+      receipt: ClarityReceiptEntry[];
+      signerName?: string | null;
+      signerRole?: string | null;
+      acknowledgedAt?: string | null;
+    }
+  | {
+      status: 'needs_clarification';
+      briefId: string;
+      flaggedFields: Array<{ questionId: string; itemId: string; reason: string }>;
+    };
+
+export interface LockBriefOptions {
+  waiveCritical?: boolean;
+  waiverReason?: string;
+}
+
+export function buildClarityUrl(token: string): string {
+  const base = env.PUBLIC_APP_URL.replace(/\/+$/, '');
+  return `${base}/c/${token}`;
+}
+
+export function unwrapClientAnswersEnvelope(
+  raw: StoredClientAnswersEnvelope | NormalizedClarityAnswer[] | null | undefined
+): StoredClientAnswersEnvelope {
+  if (!raw) return { answers: [] };
+  if (Array.isArray(raw)) return { answers: raw };
+  return {
+    answers: Array.isArray(raw.answers) ? raw.answers : [],
+    signerName: raw.signerName ?? null,
+    signerRole: raw.signerRole ?? null,
+    acknowledgedAt: raw.acknowledgedAt ?? null
+  };
+}
+
+export interface AppendChatMessagesInput {
+  projectId: string;
+  chatId: string;
+  userMessage?: Omit<WorkspaceMessage, 'id' | 'chatId' | 'createdAt'> & { id?: string; createdAt?: string };
+  assistantMessage?: Omit<WorkspaceMessage, 'id' | 'chatId' | 'createdAt'> & { id?: string; createdAt?: string };
+  systemMessage?: Omit<WorkspaceMessage, 'id' | 'chatId' | 'createdAt'> & { id?: string; createdAt?: string };
+  nextTitle?: string;
+  nextRawMessage?: string;
+  nextOutputLanguage?: ClarityLanguage;
+  nextBriefData?: AuditPayload;
+  incrementVersion?: boolean;
+  newProvenance?: Array<Omit<ProvenanceEntry, 'id' | 'createdAt'>>;
+}
+
+export interface ProjectRepository {
+  listProjectsBySession(sessionId: string): Promise<ProjectSummary[]>;
+  createProject(input: {
+    sessionId: string;
+    title?: string;
+    outputLanguage?: ClarityLanguage;
+    initialChatTitle?: string;
+  }): Promise<WorkspaceProject>;
+  getProjectWithOwner(projectId: string): Promise<{ sessionId: string; project: WorkspaceProject } | null>;
+  patchProject(
+    projectId: string,
+    sessionId: string,
+    patch: PatchProjectBody
+  ): Promise<WorkspaceProject>;
+  deleteProject(projectId: string, sessionId: string): Promise<void>;
+  createChat(
+    projectId: string,
+    sessionId: string,
+    title: string
+  ): Promise<WorkspaceChat>;
+  listChatMessages(
+    projectId: string,
+    chatId: string,
+    sessionId: string
+  ): Promise<WorkspaceMessage[]>;
+  appendMessagesAndUpdateBrief(
+    sessionId: string,
+    input: AppendChatMessagesInput
+  ): Promise<{
+    project: WorkspaceProject;
+    userMessage: WorkspaceMessage | null;
+    assistantMessage: WorkspaceMessage | null;
+    systemMessage: WorkspaceMessage | null;
+  }>;
+  lockProject(
+    projectId: string,
+    sessionId: string,
+    options?: LockBriefOptions
+  ): Promise<WorkspaceProject>;
+  publishProjectClarityLink(
+    projectId: string,
+    sessionId: string,
+    ttlDays: number,
+    scopedPayload: ScopedClarityPayload
+  ): Promise<ActiveClarityLinkSummary>;
+  hasClarityToken(token: string): Promise<boolean>;
+  getClarityLink(token: string): Promise<ClarityGetResult>;
+  submitClarityAnswers(
+    token: string,
+    answers: NormalizedClarityAnswer[],
+    meta?: ClaritySubmitMeta
+  ): Promise<ClaritySubmitResult>;
+}
+
+function makeReceiptEntries(
+  questions: ClarifyingQuestion[],
+  answers: NormalizedClarityAnswer[],
+  submittedAt: string
+): ClarityReceiptEntry[] {
+  const byQId = new Map(questions.map((q) => [q.id, q]));
+  const byItemId = new Map(questions.map((q) => [q.itemId, q]));
+  return answers.map((ans) => {
+    const q =
+      (ans.questionId ? byQId.get(ans.questionId) : undefined) ??
+      (ans.itemId ? byItemId.get(ans.itemId) : undefined);
+    return {
+      questionId: q?.id ?? ans.questionId ?? ans.itemId ?? 'q_unknown',
+      itemId: q?.itemId ?? ans.itemId ?? 'itm_unknown',
+      question: q?.question ?? 'Client confirmation',
+      value: ans.answer,
+      answer: ans.answer,
+      isCustom: ans.isCustom,
+      englishGloss: ans.englishGloss ?? null,
+      answeredAt: submittedAt
+    };
+  });
+}
+
+export function summarizeProject(project: WorkspaceProject): ProjectSummary {
+  const items = project.briefData.items ?? [];
+  const confirmedCount = items.filter((i) => i.tier === 'CONFIRMED').length;
+  const openCount = items.filter((i) => i.tier !== 'CONFIRMED').length;
+  const readinessScore = project.briefData.readinessBreakdown?.finalScore ?? 0;
+  return {
+    id: project.id,
+    title: project.title,
+    status: project.status,
+    version: project.version,
+    outputLanguage: project.outputLanguage,
+    readinessScore,
+    openCount,
+    confirmedCount,
+    itemCount: items.length,
+    chats: project.chats,
+    updatedAt: project.updatedAt,
+    createdAt: project.createdAt
+  };
+}
+
+function applyPatchToBriefData(
+  prevPayload: AuditPayload,
+  prevTitle: string,
+  patch: PatchProjectBody,
+  now: string,
+  addProv: (entry: Omit<ProvenanceEntry, 'id' | 'createdAt'>) => void
+): { nextPayload: AuditPayload; nextTitle: string } {
+  const prevItemsMap = new Map(prevPayload.items.map((i) => [i.id, i]));
+  const nextItems = (patch.items ?? prevPayload.items).map((nextItem) => {
+    const prevItem = prevItemsMap.get(nextItem.id);
+    if (
+      !prevItem ||
+      prevItem.value !== nextItem.value ||
+      prevItem.tier !== nextItem.tier ||
+      prevItem.confirmationState !== nextItem.confirmationState
+    ) {
+      const tag: SourceTag =
+        nextItem.provenance?.source === 'Freelancer Draft' ||
+        nextItem.provenance?.source === 'Change Order' ||
+        nextItem.provenance?.source === 'Chat Reply Sync' ||
+        nextItem.provenance?.source === 'Manual Waiver' ||
+        nextItem.provenance?.source === 'Superseded via Clarity Link'
+          ? nextItem.provenance.source
+          : 'Manual Edit';
+      addProv({
+        itemId: nextItem.id,
+        sourceTag: tag,
+        previousValue: prevItem?.value ?? null,
+        newValue: nextItem.value,
+        englishGloss: null
+      });
+      return {
+        ...nextItem,
+        provenance: { source: tag, timestamp: now }
+      };
+    }
+    return nextItem;
+  });
+
+  if (patch.title !== undefined && patch.title !== prevTitle) {
+    addProv({
+      itemId: 'title',
+      sourceTag: 'Manual Edit',
+      previousValue: prevTitle,
+      newValue: patch.title,
+      englishGloss: null
+    });
+  }
+
+  const nextProjectType = patch.projectType ?? prevPayload.projectType ?? 'GENERAL';
+  let nextQuestions = patch.questions ?? prevPayload.questions;
+  let finalItems = nextItems;
+
+  if (patch.projectType !== undefined && patch.projectType !== prevPayload.projectType) {
+    addProv({
+      itemId: 'projectType',
+      sourceTag: 'Manual Edit',
+      previousValue: prevPayload.projectType ?? 'GENERAL',
+      newValue: patch.projectType,
+      englishGloss: null
+    });
+    const ensured = ensureArchetypeMandatoryRequirements(
+      nextProjectType,
+      nextItems,
+      nextQuestions,
+      now
+    );
+    finalItems = ensured.items;
+    nextQuestions = ensured.questions;
+  }
+
+  const mergedAcceptance = patch.acceptanceCriteria ?? prevPayload.acceptanceCriteria ?? [];
+  const mergedCollisions = patch.collisions ?? prevPayload.collisions ?? [];
+  const linted = evaluateRubricAndLint({
+    items: finalItems,
+    acceptanceCriteria: mergedAcceptance,
+    existingCollisions: mergedCollisions,
+    projectType: nextProjectType
+  });
+
+  for (const nextCol of linted.collisions) {
+    const prevCol = (prevPayload.collisions ?? []).find((c) => c.id === nextCol.id);
+    if (nextCol.status === 'waived' && prevCol?.status !== 'waived') {
+      addProv({
+        itemId: nextCol.clauseAId,
+        sourceTag: 'Manual Waiver',
+        previousValue: nextCol.title,
+        newValue: nextCol.resolution ?? 'Waived by freelancer',
+        englishGloss: null
+      });
+    }
+  }
+
+  return {
+    nextTitle: patch.title ?? prevTitle,
+    nextPayload: auditPayloadSchema.parse({
+      ...prevPayload,
+      projectType: nextProjectType,
+      items: finalItems,
+      checklist: patch.checklist ?? prevPayload.checklist,
+      questions: nextQuestions,
+      explicitExclusions: patch.explicitExclusions ?? prevPayload.explicitExclusions ?? [],
+      acceptanceCriteria: mergedAcceptance,
+      collisions: linted.collisions,
+      rubricCoverage: linted.rubricCoverage,
+      readinessBreakdown: linted.readinessBreakdown
+    })
+  };
+}
+
+function applyLockToBriefData(
+  payload: AuditPayload,
+  now: string,
+  options: LockBriefOptions | undefined,
+  addProv: (entry: Omit<ProvenanceEntry, 'id' | 'createdAt'>) => void
+): AuditPayload {
+  const collisions = payload.collisions ?? [];
+  const openCritical = collisions.filter((c) => c.status === 'open' && c.severity === 'CRITICAL');
+  if (openCritical.length > 0 && !options?.waiveCritical) {
+    throw new AppError(
+      409,
+      'OPEN_CRITICAL_COLLISIONS',
+      `${openCritical.length} open critical scope collision(s) must be resolved or explicitly waived before locking baseline.`,
+      { openCollisions: openCritical }
+    );
+  }
+
+  const updatedCollisions = collisions.map((c) => {
+    if (c.status === 'open' && c.severity === 'CRITICAL' && options?.waiveCritical) {
+      addProv({
+        itemId: c.clauseAId,
+        sourceTag: 'Manual Waiver',
+        previousValue: c.title,
+        newValue: options.waiverReason?.trim() || 'Waived critical collision at baseline lock',
+        englishGloss: null
+      });
+      return {
+        ...c,
+        status: 'waived' as const,
+        resolution: options.waiverReason?.trim() || 'Waived at baseline lock'
+      };
+    }
+    return c;
+  });
+
+  const linted = evaluateRubricAndLint({
+    items: payload.items,
+    acceptanceCriteria: payload.acceptanceCriteria ?? [],
+    existingCollisions: updatedCollisions,
+    projectType: payload.projectType ?? 'GENERAL'
+  });
+
+  return auditPayloadSchema.parse({
+    ...payload,
+    collisions: linted.collisions,
+    rubricCoverage: linted.rubricCoverage,
+    readinessBreakdown: linted.readinessBreakdown,
+    explicitExclusions: (payload.explicitExclusions ?? []).map((e) => ({ ...e, locked: true })),
+    isLocked: true,
+    lockedAt: now
+  });
+}
+
+function applyClaritySubmissionToBriefData(
+  payload: AuditPayload,
+  questions: ClarifyingQuestion[],
+  matched: Array<NormalizedClarityAnswer & { resolvedItemId: string }>,
+  submittedAt: string,
+  addProv: (entry: Omit<ProvenanceEntry, 'id' | 'createdAt'>) => void
+): { nextPayload: AuditPayload; updatedItemCount: number } {
+  const updatesByItemId = new Map(matched.map((m) => [m.resolvedItemId, m]));
+  const resolvedItemIds = new Set(matched.map((m) => m.resolvedItemId));
+  const matchedQuestionIds = new Set(matched.map((m) => m.questionId));
+  let updatedItemCount = 0;
+
+  const updatedItems = payload.items.map((item) => {
+    const ans = updatesByItemId.get(item.id);
+    if (!ans) return item;
+    updatedItemCount += 1;
+    const isDelegated = Boolean(ans.delegatedToFreelancer);
+    const resolvedValue = isDelegated
+      ? "Delegated to freelancer's professional discretion"
+      : ans.answer;
+    const tag: SourceTag =
+      item.value && item.value !== 'To be confirmed' && item.value !== resolvedValue
+        ? 'Superseded via Clarity Link'
+        : 'Clarity Link';
+    addProv({
+      itemId: item.id,
+      sourceTag: tag,
+      previousValue: item.value,
+      newValue: resolvedValue,
+      englishGloss: isDelegated ? '[Client Delegated]' : (ans.englishGloss ?? null)
+    });
+    return {
+      ...item,
+      tier: 'CONFIRMED' as const,
+      confirmationState: isDelegated ? ('CLIENT_DELEGATED' as const) : ('CLIENT_CONFIRMED' as const),
+      value: resolvedValue,
+      translatedGloss: isDelegated
+        ? '[Client Delegated]'
+        : (ans.englishGloss ?? item.translatedGloss ?? null),
+      provenance: { source: tag, timestamp: submittedAt }
+    };
+  });
+
+  const updatedByLabel = new Map(
+    updatedItems.filter((i) => updatesByItemId.has(i.id)).map((i) => [i.label.toLowerCase(), i])
+  );
+  const updatedChecklist = payload.checklist.map((chk) => {
+    if (chk.isConfirmed) return chk;
+    const lower = chk.text.toLowerCase();
+    for (const [lbl, item] of updatedByLabel) {
+      if (lower.includes(lbl)) {
+        return { ...chk, isConfirmed: true, text: `${item.label}: ${item.value}` };
+      }
+    }
+    return chk;
+  });
+
+  const updatedQuestions = payload.questions.filter(
+    (q) => !resolvedItemIds.has(q.itemId) && !matchedQuestionIds.has(q.id)
+  );
+  const updatedDecisions = payload.unsettledDecisions.filter(
+    (d) => !d.relatedItemId || !resolvedItemIds.has(d.relatedItemId)
+  );
+
+  const resolvedCollisionIds = new Set(
+    questions.filter((q) => matchedQuestionIds.has(q.id) && q.collisionId).map((q) => q.collisionId!)
+  );
+  const updatedCollisions = (payload.collisions ?? []).map((col) =>
+    resolvedCollisionIds.has(col.id) || resolvedItemIds.has(col.clauseAId)
+      ? { ...col, status: 'resolved' as const, resolution: 'Resolved via Clarity Link' }
+      : col
+  );
+
+  const linted = evaluateRubricAndLint({
+    items: updatedItems,
+    acceptanceCriteria: payload.acceptanceCriteria ?? [],
+    existingCollisions: updatedCollisions,
+    projectType: payload.projectType ?? 'GENERAL'
+  });
+
+  return {
+    updatedItemCount,
+    nextPayload: auditPayloadSchema.parse({
+      ...payload,
+      items: updatedItems,
+      checklist: updatedChecklist,
+      questions: updatedQuestions,
+      unsettledDecisions: updatedDecisions,
+      collisions: linted.collisions,
+      rubricCoverage: linted.rubricCoverage,
+      readinessBreakdown: linted.readinessBreakdown,
+      clarityDraft: payload.clarityDraft
+        ? { ...payload.clarityDraft, status: 'submitted' }
+        : payload.clarityDraft
+    })
+  };
+}
+
+interface StoredProjectRecord {
+  id: string;
+  sessionId: string;
+  title: string;
+  status: 'draft' | 'locked';
+  version: number;
+  outputLanguage: ClarityLanguage;
+  rawMessage: string;
+  briefData: AuditPayload;
+  lockedSnapshot: AuditPayload | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface StoredProjectClarityLink {
+  token: string;
+  projectId: string;
+  status: 'ACTIVE' | 'SUBMITTED' | 'EXPIRED' | 'REVOKED';
+  scopedQuestions: ScopedClarityPayload;
+  clientAnswers: StoredClientAnswersEnvelope | NormalizedClarityAnswer[] | null;
+  expiresAt: string;
+  submittedAt: string | null;
+  createdAt: string;
+}
+
+interface ProjectDiskStore {
+  projects: Record<string, StoredProjectRecord>;
+  chats: Record<string, WorkspaceChat>;
+  messages: Record<string, WorkspaceMessage[]>;
+  links: Record<string, StoredProjectClarityLink>;
+  provenance: Record<string, ProvenanceEntry[]>;
+  provCounter: number;
+}
+
+const DEFAULT_PROJECTS_STORE_PATH = process.env.VERCEL
+  ? '/tmp/.briefready-projects-store.json'
+  : path.resolve(process.cwd(), '.briefready-projects-store.json');
+
+export class InMemoryProjectRepository implements ProjectRepository {
+  protected store: ProjectDiskStore = {
+    projects: {},
+    chats: {},
+    messages: {},
+    links: {},
+    provenance: {},
+    provCounter: 1
+  };
+
+  protected persist(): void {
+    // No-op in memory
+  }
+
+  protected assemble(record: StoredProjectRecord): WorkspaceProject {
+    const chats = Object.values(this.store.chats)
+      .filter((c) => c.projectId === record.id)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
+    const links = Object.values(this.store.links)
+      .filter((l) => l.projectId === record.id)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const latestLink = links.find((l) => l.status === 'ACTIVE' || l.status === 'SUBMITTED') ?? null;
+
+    let activeClarityLink: ActiveClarityLinkSummary | null = null;
+    let clarityReceipt: ClarityReceiptEntry[] = [];
+
+    if (latestLink) {
+      activeClarityLink = {
+        token: latestLink.token,
+        url: buildClarityUrl(latestLink.token),
+        status: latestLink.status,
+        clarityStatus: latestLink.status === 'SUBMITTED' ? 'submitted' : 'published',
+        reviewedByFreelancer: Boolean(latestLink.scopedQuestions.reviewedByFreelancer),
+        expiresAt: latestLink.expiresAt,
+        submittedAt: latestLink.submittedAt ?? null,
+        questionCount: latestLink.scopedQuestions.questions.length
+      };
+      if (latestLink.status === 'SUBMITTED' && latestLink.clientAnswers) {
+        const envAns = unwrapClientAnswersEnvelope(latestLink.clientAnswers);
+        clarityReceipt = makeReceiptEntries(
+          latestLink.scopedQuestions.questions,
+          envAns.answers,
+          latestLink.submittedAt ?? record.updatedAt
+        );
+      }
+    }
+
+    return {
+      id: record.id,
+      title: record.title,
+      status: record.status,
+      version: record.version,
+      outputLanguage: record.outputLanguage,
+      rawMessage: record.rawMessage,
+      briefData: record.briefData,
+      lockedSnapshot: record.lockedSnapshot,
+      chats,
+      provenanceLogs: [...(this.store.provenance[record.id] ?? [])],
+      activeClarityLink,
+      clarityReceipt,
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt
+    };
+  }
+
+  public async listProjectsBySession(sessionId: string): Promise<ProjectSummary[]> {
+    return Object.values(this.store.projects)
+      .filter((p) => p.sessionId === sessionId)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .map((p) => summarizeProject(this.assemble(p)));
+  }
+
+  public async createProject(input: {
+    sessionId: string;
+    title?: string;
+    outputLanguage?: ClarityLanguage;
+    initialChatTitle?: string;
+  }): Promise<WorkspaceProject> {
+    const now = new Date().toISOString();
+    const projectId = `prj_${crypto.randomBytes(6).toString('base64url')}`;
+    const chatId = `cht_${crypto.randomBytes(6).toString('base64url')}`;
+    const record: StoredProjectRecord = {
+      id: projectId,
+      sessionId: input.sessionId,
+      title: input.title ?? 'Untitled Scope Brief',
+      status: 'draft',
+      version: 1,
+      outputLanguage: input.outputLanguage ?? 'en',
+      rawMessage: '',
+      briefData: createEmptyBriefData(),
+      lockedSnapshot: null,
+      createdAt: now,
+      updatedAt: now
+    };
+    const chat: WorkspaceChat = {
+      id: chatId,
+      projectId,
+      title: input.initialChatTitle ?? 'Initial Request',
+      createdAt: now,
+      updatedAt: now
+    };
+    this.store.projects[projectId] = record;
+    this.store.chats[chatId] = chat;
+    this.store.messages[chatId] = [];
+    this.store.provenance[projectId] = [];
+    this.persist();
+    return this.assemble(record);
+  }
+
+  public async getProjectWithOwner(
+    projectId: string
+  ): Promise<{ sessionId: string; project: WorkspaceProject } | null> {
+    const record = this.store.projects[projectId];
+    if (!record) return null;
+    return { sessionId: record.sessionId, project: this.assemble(record) };
+  }
+
+  public async patchProject(
+    projectId: string,
+    sessionId: string,
+    patch: PatchProjectBody
+  ): Promise<WorkspaceProject> {
+    const existing = this.store.projects[projectId];
+    if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+    if (existing.sessionId !== sessionId) {
+      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+    }
+    if (existing.status === 'locked' || existing.briefData.isLocked) {
+      throw new AppError(
+        409,
+        'BASELINE_LOCKED',
+        'This project baseline is locked. Mid-project changes must go through Scope Creep Guard.'
+      );
+    }
+    if (patch.expectedVersion !== undefined && patch.expectedVersion !== existing.version) {
+      throw new AppError(
+        409,
+        'VERSION_CONFLICT',
+        'Brief was updated elsewhere (e.g., Clarity Link client submission). Reloading latest version.',
+        { latestProject: this.assemble(existing) }
+      );
+    }
+
+    const now = new Date().toISOString();
+    const logs = this.store.provenance[projectId] ?? [];
+    const { nextPayload, nextTitle } = applyPatchToBriefData(
+      existing.briefData,
+      existing.title,
+      patch,
+      now,
+      (entry) => {
+        logs.push({ ...entry, id: this.store.provCounter++, createdAt: now });
+      }
+    );
+
+    existing.title = nextTitle;
+    existing.outputLanguage = patch.outputLanguage ?? existing.outputLanguage;
+    existing.briefData = nextPayload;
+    existing.version += 1;
+    existing.updatedAt = now;
+    this.store.provenance[projectId] = logs;
+    this.persist();
+    return this.assemble(existing);
+  }
+
+  public async deleteProject(projectId: string, sessionId: string): Promise<void> {
+    const existing = this.store.projects[projectId];
+    if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+    if (existing.sessionId !== sessionId) {
+      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+    }
+    delete this.store.projects[projectId];
+    delete this.store.provenance[projectId];
+    for (const [cid, chat] of Object.entries(this.store.chats)) {
+      if (chat.projectId === projectId) {
+        delete this.store.chats[cid];
+        delete this.store.messages[cid];
+      }
+    }
+    for (const [token, link] of Object.entries(this.store.links)) {
+      if (link.projectId === projectId) delete this.store.links[token];
+    }
+    this.persist();
+  }
+
+  public async createChat(
+    projectId: string,
+    sessionId: string,
+    title: string
+  ): Promise<WorkspaceChat> {
+    const existing = this.store.projects[projectId];
+    if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+    if (existing.sessionId !== sessionId) {
+      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+    }
+    const now = new Date().toISOString();
+    const chat: WorkspaceChat = {
+      id: `cht_${crypto.randomBytes(6).toString('base64url')}`,
+      projectId,
+      title,
+      createdAt: now,
+      updatedAt: now
+    };
+    this.store.chats[chat.id] = chat;
+    this.store.messages[chat.id] = [];
+    existing.updatedAt = now;
+    this.persist();
+    return chat;
+  }
+
+  public async listChatMessages(
+    projectId: string,
+    chatId: string,
+    sessionId: string
+  ): Promise<WorkspaceMessage[]> {
+    const existing = this.store.projects[projectId];
+    if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+    if (existing.sessionId !== sessionId) {
+      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+    }
+    const chat = this.store.chats[chatId];
+    if (!chat || chat.projectId !== projectId) {
+      throw new AppError(404, 'CHAT_NOT_FOUND', `Chat '${chatId}' not found in project '${projectId}'.`);
+    }
+    return [...(this.store.messages[chatId] ?? [])];
+  }
+
+  public async appendMessagesAndUpdateBrief(
+    sessionId: string,
+    input: AppendChatMessagesInput
+  ) {
+    const existing = this.store.projects[input.projectId];
+    if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${input.projectId}' not found.`);
+    if (existing.sessionId !== sessionId) {
+      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+    }
+    const chat = this.store.chats[input.chatId];
+    if (!chat || chat.projectId !== input.projectId) {
+      throw new AppError(404, 'CHAT_NOT_FOUND', `Chat '${input.chatId}' not found.`);
+    }
+
+    const now = new Date().toISOString();
+    const list = this.store.messages[input.chatId] ?? [];
+    const pushMsg = (
+      m?: Omit<WorkspaceMessage, 'id' | 'chatId' | 'createdAt'> & { id?: string; createdAt?: string }
+    ): WorkspaceMessage | null => {
+      if (!m) return null;
+      const created: WorkspaceMessage = {
+        id: m.id ?? `msg_${crypto.randomBytes(6).toString('base64url')}`,
+        chatId: input.chatId,
+        role: m.role,
+        content: m.content,
+        sourceType: m.sourceType,
+        artifactMeta: m.artifactMeta ?? null,
+        createdAt: m.createdAt ?? new Date().toISOString()
+      };
+      list.push(created);
+      return created;
+    };
+
+    const userMessage = pushMsg(input.userMessage);
+    const assistantMessage = pushMsg(input.assistantMessage);
+    const systemMessage = pushMsg(input.systemMessage);
+    this.store.messages[input.chatId] = list;
+    chat.updatedAt = now;
+
+    if (input.nextTitle) existing.title = input.nextTitle;
+    if (input.nextRawMessage !== undefined) existing.rawMessage = input.nextRawMessage;
+    if (input.nextOutputLanguage) existing.outputLanguage = input.nextOutputLanguage;
+    if (input.nextBriefData) existing.briefData = input.nextBriefData;
+    if (input.incrementVersion) existing.version += 1;
+    if (input.newProvenance && input.newProvenance.length > 0) {
+      const logs = this.store.provenance[input.projectId] ?? [];
+      for (const p of input.newProvenance) {
+        logs.push({ ...p, id: this.store.provCounter++, createdAt: now });
+      }
+      this.store.provenance[input.projectId] = logs;
+    }
+    existing.updatedAt = now;
+    this.persist();
+
+    return {
+      project: this.assemble(existing),
+      userMessage,
+      assistantMessage,
+      systemMessage
+    };
+  }
+
+  public async lockProject(
+    projectId: string,
+    sessionId: string,
+    options?: LockBriefOptions
+  ): Promise<WorkspaceProject> {
+    const existing = this.store.projects[projectId];
+    if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+    if (existing.sessionId !== sessionId) {
+      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+    }
+
+    const now = new Date().toISOString();
+    const logs = this.store.provenance[projectId] ?? [];
+    const nextPayload = applyLockToBriefData(existing.briefData, now, options, (entry) => {
+      logs.push({ ...entry, id: this.store.provCounter++, createdAt: now });
+    });
+
+    existing.briefData = nextPayload;
+    existing.lockedSnapshot = structuredClone(nextPayload);
+    existing.status = 'locked';
+    existing.version += 1;
+    existing.updatedAt = now;
+    this.store.provenance[projectId] = logs;
+
+    for (const link of Object.values(this.store.links)) {
+      if (link.projectId === projectId && link.status === 'ACTIVE') {
+        link.status = 'REVOKED';
+      }
+    }
+
+    const latestChat = Object.values(this.store.chats)
+      .filter((c) => c.projectId === projectId)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+    if (latestChat) {
+      const msgList = this.store.messages[latestChat.id] ?? [];
+      msgList.push({
+        id: `msg_${crypto.randomBytes(6).toString('base64url')}`,
+        chatId: latestChat.id,
+        role: 'system',
+        content: `Baseline locked at v${existing.version}. Any new requests sent in chat will automatically run Scope Creep Guard against this baseline.`,
+        sourceType: 'instruction',
+        artifactMeta: { version: existing.version, mode: 'system' },
+        createdAt: now
+      });
+      this.store.messages[latestChat.id] = msgList;
+    }
+
+    this.persist();
+    return this.assemble(existing);
+  }
+
+  public async publishProjectClarityLink(
+    projectId: string,
+    sessionId: string,
+    ttlDays: number,
+    scopedPayload: ScopedClarityPayload
+  ): Promise<ActiveClarityLinkSummary> {
+    const existing = this.store.projects[projectId];
+    if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+    if (existing.sessionId !== sessionId) {
+      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+    }
+
+    for (const link of Object.values(this.store.links)) {
+      if (link.projectId === projectId && link.status === 'ACTIVE') {
+        link.status = 'REVOKED';
+      }
+    }
+
+    const token = crypto.randomBytes(32).toString('base64url');
+    const expiresAt = new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000).toISOString();
+    this.store.links[token] = {
+      token,
+      projectId,
+      status: 'ACTIVE',
+      scopedQuestions: structuredClone(scopedPayload),
+      clientAnswers: null,
+      expiresAt,
+      submittedAt: null,
+      createdAt: new Date().toISOString()
+    };
+    this.persist();
+
+    return {
+      token,
+      url: buildClarityUrl(token),
+      status: 'ACTIVE',
+      clarityStatus: 'published',
+      reviewedByFreelancer: Boolean(scopedPayload.reviewedByFreelancer),
+      expiresAt,
+      submittedAt: null,
+      questionCount: scopedPayload.questions.length
+    };
+  }
+
+  public async hasClarityToken(token: string): Promise<boolean> {
+    return Boolean(this.store.links[token]);
+  }
+
+  public async getClarityLink(token: string): Promise<ClarityGetResult> {
+    const link = this.store.links[token];
+    if (!link) throw new AppError(404, 'CLARITY_LINK_NOT_FOUND', 'Clarity Link was not found.');
+    const project = this.store.projects[link.projectId];
+    if (!project) throw new AppError(404, 'CLARITY_LINK_NOT_FOUND', 'Parent project not found.');
+    if (link.status === 'REVOKED') {
+      throw new AppError(410, 'CLARITY_LINK_REVOKED', 'This Clarity Link has been revoked.');
+    }
+    if (
+      link.status === 'EXPIRED' ||
+      (link.status === 'ACTIVE' && Date.now() >= new Date(link.expiresAt).getTime())
+    ) {
+      link.status = 'EXPIRED';
+      this.persist();
+      throw new AppError(
+        410,
+        'CLARITY_LINK_EXPIRED',
+        `This Clarity Link expired after ${env.CLARITY_LINK_TTL_DAYS} days.`
+      );
+    }
+
+    const { questions, translations, reviewedByFreelancer } = {
+      ...link.scopedQuestions,
+      reviewedByFreelancer: Boolean(link.scopedQuestions.reviewedByFreelancer)
+    };
+
+    if (link.status === 'SUBMITTED') {
+      const submittedAt = link.submittedAt ?? new Date().toISOString();
+      const envAns = unwrapClientAnswersEnvelope(link.clientAnswers);
+      return {
+        token: link.token,
+        briefId: link.projectId,
+        status: 'SUBMITTED',
+        briefTitle: project.title,
+        outputLanguage: project.outputLanguage,
+        reviewedByFreelancer,
+        expiresAt: link.expiresAt,
+        submittedAt,
+        signerName: envAns.signerName ?? null,
+        signerRole: envAns.signerRole ?? null,
+        acknowledgedAt: envAns.acknowledgedAt ?? null,
+        questions,
+        translations,
+        receipt: makeReceiptEntries(questions, envAns.answers, submittedAt)
+      };
+    }
+
+    return {
+      token: link.token,
+      briefId: link.projectId,
+      status: 'ACTIVE',
+      briefTitle: project.title,
+      outputLanguage: project.outputLanguage,
+      reviewedByFreelancer,
+      expiresAt: link.expiresAt,
+      submittedAt: null,
+      signerName: null,
+      signerRole: null,
+      acknowledgedAt: null,
+      questions,
+      translations: translations as ClarityTranslationsMap,
+      receipt: null
+    };
+  }
+
+  public async submitClarityAnswers(
+    token: string,
+    answers: NormalizedClarityAnswer[],
+    meta?: ClaritySubmitMeta
+  ): Promise<ClaritySubmitResult> {
+    const link = this.store.links[token];
+    if (!link) throw new AppError(404, 'CLARITY_LINK_NOT_FOUND', 'Clarity Link was not found.');
+    if (link.status === 'REVOKED') {
+      throw new AppError(410, 'CLARITY_LINK_REVOKED', 'This Clarity Link has been revoked.');
+    }
+    if (link.status === 'SUBMITTED') {
+      throw new AppError(409, 'CLARITY_LINK_ALREADY_SUBMITTED', 'This Clarity Link has already been submitted.');
+    }
+    const project = this.store.projects[link.projectId];
+    if (!project) throw new AppError(404, 'PROJECT_NOT_FOUND', 'Parent project no longer exists.');
+
+    const { questions } = link.scopedQuestions;
+    const byQId = new Map(questions.map((q) => [q.id, q]));
+    const byItemId = new Map(questions.map((q) => [q.itemId, q]));
+    const matched: Array<NormalizedClarityAnswer & { resolvedItemId: string }> = [];
+    for (const ans of answers) {
+      const q = ans.questionId
+        ? byQId.get(ans.questionId)
+        : ans.itemId
+          ? byItemId.get(ans.itemId)
+          : undefined;
+      if (q) matched.push({ ...ans, questionId: q.id, itemId: q.itemId, resolvedItemId: q.itemId });
+    }
+    if (matched.length === 0) {
+      throw new AppError(400, 'INVALID_CLARITY_ANSWERS', 'No matching questions found.');
+    }
+
+    const submittedAt = new Date().toISOString();
+    const logs = this.store.provenance[project.id] ?? [];
+    const { nextPayload, updatedItemCount } = applyClaritySubmissionToBriefData(
+      project.briefData,
+      questions,
+      matched,
+      submittedAt,
+      (entry) => {
+        logs.push({ ...entry, id: this.store.provCounter++, createdAt: submittedAt });
+      }
+    );
+
+    project.briefData = nextPayload;
+    project.version += 1;
+    project.updatedAt = submittedAt;
+    this.store.provenance[project.id] = logs;
+    link.status = 'SUBMITTED';
+    link.clientAnswers = {
+      answers: matched,
+      signerName: meta?.signerName ?? null,
+      signerRole: meta?.signerRole ?? null,
+      acknowledgedAt: meta?.acknowledgedAt ?? submittedAt
+    };
+    link.submittedAt = submittedAt;
+
+    const latestChat = Object.values(this.store.chats)
+      .filter((c) => c.projectId === project.id)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+    if (latestChat) {
+      const signerLabel = meta?.signerName
+        ? `${meta.signerName}${meta.signerRole ? ` (${meta.signerRole})` : ''}`
+        : 'Client';
+      const msgs = this.store.messages[latestChat.id] ?? [];
+      msgs.push({
+        id: `msg_${crypto.randomBytes(6).toString('base64url')}`,
+        chatId: latestChat.id,
+        role: 'system',
+        content: `${signerLabel} confirmed ${updatedItemCount} item${updatedItemCount === 1 ? '' : 's'} via Clarity Link — Live Brief updated to v${project.version}.`,
+        sourceType: 'clarity_sync',
+        artifactMeta: {
+          version: project.version,
+          mode: 'clarity_sync',
+          changedIds: matched.map((m) => m.resolvedItemId),
+          signerName: meta?.signerName ?? null,
+          signerRole: meta?.signerRole ?? null
+        },
+        createdAt: submittedAt
+      });
+      this.store.messages[latestChat.id] = msgs;
+    }
+
+    this.persist();
+
+    return {
+      status: 'SUBMITTED',
+      briefId: project.id,
+      submittedAt,
+      updatedItemCount,
+      signerName: meta?.signerName ?? null,
+      signerRole: meta?.signerRole ?? null,
+      acknowledgedAt: meta?.acknowledgedAt ?? submittedAt,
+      receipt: makeReceiptEntries(questions, matched, submittedAt)
+    };
+  }
+}
+
+export class FileProjectRepository extends InMemoryProjectRepository {
+  private readonly storePath: string;
+
+  constructor(storePath: string = DEFAULT_PROJECTS_STORE_PATH) {
+    super();
+    this.storePath = storePath;
+    this.store = this.load();
+  }
+
+  private load(): ProjectDiskStore {
+    try {
+      if (fs.existsSync(this.storePath)) {
+        const parsed = JSON.parse(fs.readFileSync(this.storePath, 'utf8')) as Partial<ProjectDiskStore>;
+        return {
+          projects: parsed.projects ?? {},
+          chats: parsed.chats ?? {},
+          messages: parsed.messages ?? {},
+          links: parsed.links ?? {},
+          provenance: parsed.provenance ?? {},
+          provCounter: parsed.provCounter ?? 1
+        };
+      }
+    } catch {
+      // ignore corrupted store and start fresh
+    }
+    return { projects: {}, chats: {}, messages: {}, links: {}, provenance: {}, provCounter: 1 };
+  }
+
+  protected override persist(): void {
+    const dir = path.dirname(this.storePath);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(this.storePath, JSON.stringify(this.store, null, 2), 'utf8');
+  }
+}
+
+interface PgProjectRow {
+  id: string;
+  session_id: string;
+  title: string;
+  status: 'draft' | 'locked';
+  version: number;
+  output_language: ClarityLanguage;
+  raw_message: string;
+  brief_data: AuditPayload;
+  locked_snapshot: AuditPayload | null;
+  created_at: Date | string;
+  updated_at: Date | string;
+}
+
+interface PgChatRow {
+  id: string;
+  project_id: string;
+  title: string;
+  created_at: Date | string;
+  updated_at: Date | string;
+}
+
+interface PgMessageRow {
+  id: string;
+  chat_id: string;
+  role: WorkspaceMessage['role'];
+  content: string;
+  source_type: WorkspaceMessage['sourceType'];
+  artifact_meta: WorkspaceMessage['artifactMeta'];
+  created_at: Date | string;
+}
+
+function toIsoString(d: Date | string): string {
+  return d instanceof Date ? d.toISOString() : new Date(d).toISOString();
+}
+
+export class PostgresProjectRepository implements ProjectRepository {
+  private async assembleProject(row: PgProjectRow): Promise<WorkspaceProject> {
+    const pool = getPool();
+    const [chatsRes, provRes, linkRes] = await Promise.all([
+      pool.query<PgChatRow>(
+        'SELECT * FROM chats WHERE project_id = $1 ORDER BY created_at ASC',
+        [row.id]
+      ),
+      pool.query<{
+        id: string | number;
+        item_id: string;
+        source_tag: SourceTag;
+        previous_value: string | null;
+        new_value: string;
+        english_gloss: string | null;
+        created_at: Date | string;
+      }>(
+        'SELECT id, item_id, source_tag, previous_value, new_value, english_gloss, created_at FROM provenance_logs WHERE project_id = $1 ORDER BY id ASC',
+        [row.id]
+      ),
+      pool.query<{
+        token: string;
+        status: 'ACTIVE' | 'SUBMITTED' | 'EXPIRED' | 'REVOKED';
+        scoped_questions: ScopedClarityPayload;
+        client_answers: StoredClientAnswersEnvelope | NormalizedClarityAnswer[] | null;
+        expires_at: Date | string;
+        submitted_at: Date | string | null;
+      }>(
+        `SELECT token, status, scoped_questions, client_answers, expires_at, submitted_at
+         FROM clarity_links
+         WHERE project_id = $1 AND status IN ('ACTIVE', 'SUBMITTED')
+         ORDER BY created_at DESC LIMIT 1`,
+        [row.id]
+      )
+    ]);
+
+    const briefData = auditPayloadSchema.parse(row.brief_data);
+    const lockedSnapshot = row.locked_snapshot ? auditPayloadSchema.parse(row.locked_snapshot) : null;
+
+    let activeClarityLink: ActiveClarityLinkSummary | null = null;
+    let clarityReceipt: ClarityReceiptEntry[] = [];
+    const link = linkRes.rows[0];
+    if (link) {
+      activeClarityLink = {
+        token: link.token,
+        url: buildClarityUrl(link.token),
+        status: link.status,
+        clarityStatus: link.status === 'SUBMITTED' ? 'submitted' : 'published',
+        reviewedByFreelancer: Boolean(link.scoped_questions.reviewedByFreelancer),
+        expiresAt: toIsoString(link.expires_at),
+        submittedAt: link.submitted_at ? toIsoString(link.submitted_at) : null,
+        questionCount: link.scoped_questions.questions.length
+      };
+      if (link.status === 'SUBMITTED' && link.client_answers) {
+        const envAns = unwrapClientAnswersEnvelope(link.client_answers);
+        clarityReceipt = makeReceiptEntries(
+          link.scoped_questions.questions,
+          envAns.answers,
+          link.submitted_at ? toIsoString(link.submitted_at) : toIsoString(row.updated_at)
+        );
+      }
+    }
+
+    return {
+      id: row.id,
+      title: row.title,
+      status: row.status,
+      version: row.version,
+      outputLanguage: clarityLanguageSchema.parse(row.output_language),
+      rawMessage: row.raw_message,
+      briefData,
+      lockedSnapshot,
+      chats: chatsRes.rows.map((c) => ({
+        id: c.id,
+        projectId: c.project_id,
+        title: c.title,
+        createdAt: toIsoString(c.created_at),
+        updatedAt: toIsoString(c.updated_at)
+      })),
+      provenanceLogs: provRes.rows.map((p) => ({
+        id: Number(p.id),
+        itemId: p.item_id,
+        sourceTag: p.source_tag,
+        previousValue: p.previous_value,
+        newValue: p.new_value,
+        englishGloss: p.english_gloss,
+        createdAt: toIsoString(p.created_at)
+      })),
+      activeClarityLink,
+      clarityReceipt,
+      createdAt: toIsoString(row.created_at),
+      updatedAt: toIsoString(row.updated_at)
+    };
+  }
+
+  public async listProjectsBySession(sessionId: string): Promise<ProjectSummary[]> {
+    const pool = getPool();
+    const res = await pool.query<PgProjectRow>(
+      'SELECT * FROM projects WHERE session_id = $1 ORDER BY updated_at DESC',
+      [sessionId]
+    );
+    const assembled = await Promise.all(res.rows.map((r) => this.assembleProject(r)));
+    return assembled.map(summarizeProject);
+  }
+
+  public async createProject(input: {
+    sessionId: string;
+    title?: string;
+    outputLanguage?: ClarityLanguage;
+    initialChatTitle?: string;
+  }): Promise<WorkspaceProject> {
+    const projectId = `prj_${crypto.randomBytes(6).toString('base64url')}`;
+    const chatId = `cht_${crypto.randomBytes(6).toString('base64url')}`;
+    const briefData = createEmptyBriefData();
+
+    const row = await withTransaction(async (client) => {
+      const res = await client.query<PgProjectRow>(
+        `INSERT INTO projects (id, session_id, title, status, version, output_language, raw_message, brief_data)
+         VALUES ($1, $2, $3, 'draft', 1, $4, '', $5::jsonb) RETURNING *`,
+        [
+          projectId,
+          input.sessionId,
+          input.title ?? 'Untitled Scope Brief',
+          input.outputLanguage ?? 'en',
+          JSON.stringify(briefData)
+        ]
+      );
+      await client.query(
+        'INSERT INTO chats (id, project_id, title) VALUES ($1, $2, $3)',
+        [chatId, projectId, input.initialChatTitle ?? 'Initial Request']
+      );
+      return res.rows[0]!;
+    });
+
+    return this.assembleProject(row);
+  }
+
+  public async getProjectWithOwner(projectId: string) {
+    const pool = getPool();
+    const res = await pool.query<PgProjectRow>('SELECT * FROM projects WHERE id = $1', [projectId]);
+    const row = res.rows[0];
+    if (!row) return null;
+    return { sessionId: row.session_id, project: await this.assembleProject(row) };
+  }
+
+  public async patchProject(
+    projectId: string,
+    sessionId: string,
+    patch: PatchProjectBody
+  ): Promise<WorkspaceProject> {
+    const updatedRow = await withTransaction(async (client) => {
+      const res = await client.query<PgProjectRow>(
+        'SELECT * FROM projects WHERE id = $1 FOR UPDATE',
+        [projectId]
+      );
+      const existing = res.rows[0];
+      if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+      if (existing.session_id !== sessionId) {
+        throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+      }
+      if (existing.status === 'locked') {
+        throw new AppError(409, 'BASELINE_LOCKED', 'Baseline is locked.');
+      }
+      if (patch.expectedVersion !== undefined && patch.expectedVersion !== existing.version) {
+        throw new AppError(409, 'VERSION_CONFLICT', 'Brief version conflict.', {
+          latestProject: await this.assembleProject(existing)
+        });
+      }
+
+      const now = new Date().toISOString();
+      const pendingProv: Array<Omit<ProvenanceEntry, 'id' | 'createdAt'>> = [];
+      const { nextPayload, nextTitle } = applyPatchToBriefData(
+        auditPayloadSchema.parse(existing.brief_data),
+        existing.title,
+        patch,
+        now,
+        (entry) => pendingProv.push(entry)
+      );
+
+      for (const p of pendingProv) {
+        await client.query(
+          `INSERT INTO provenance_logs (project_id, item_id, source_tag, previous_value, new_value, english_gloss)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
+          [projectId, p.itemId, p.sourceTag, p.previousValue, p.newValue, p.englishGloss]
+        );
+      }
+
+      const upd = await client.query<PgProjectRow>(
+        `UPDATE projects
+         SET title = $2, output_language = $3, brief_data = $4::jsonb, version = version + 1, updated_at = NOW()
+         WHERE id = $1 RETURNING *`,
+        [
+          projectId,
+          nextTitle,
+          patch.outputLanguage ?? existing.output_language,
+          JSON.stringify(nextPayload)
+        ]
+      );
+      return upd.rows[0]!;
+    });
+
+    return this.assembleProject(updatedRow);
+  }
+
+  public async deleteProject(projectId: string, sessionId: string): Promise<void> {
+    await withTransaction(async (client) => {
+      const res = await client.query<{ session_id: string }>(
+        'SELECT session_id FROM projects WHERE id = $1 FOR UPDATE',
+        [projectId]
+      );
+      const row = res.rows[0];
+      if (!row) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+      if (row.session_id !== sessionId) {
+        throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+      }
+      await client.query('DELETE FROM projects WHERE id = $1', [projectId]);
+    });
+  }
+
+  public async createChat(projectId: string, sessionId: string, title: string): Promise<WorkspaceChat> {
+    const pool = getPool();
+    const res = await pool.query<{ session_id: string }>('SELECT session_id FROM projects WHERE id = $1', [projectId]);
+    const row = res.rows[0];
+    if (!row) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+    if (row.session_id !== sessionId) {
+      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+    }
+    const chatId = `cht_${crypto.randomBytes(6).toString('base64url')}`;
+    const inserted = await pool.query<PgChatRow>(
+      'INSERT INTO chats (id, project_id, title) VALUES ($1, $2, $3) RETURNING *',
+      [chatId, projectId, title]
+    );
+    await pool.query('UPDATE projects SET updated_at = NOW() WHERE id = $1', [projectId]);
+    const c = inserted.rows[0]!;
+    return {
+      id: c.id,
+      projectId: c.project_id,
+      title: c.title,
+      createdAt: toIsoString(c.created_at),
+      updatedAt: toIsoString(c.updated_at)
+    };
+  }
+
+  public async listChatMessages(
+    projectId: string,
+    chatId: string,
+    sessionId: string
+  ): Promise<WorkspaceMessage[]> {
+    const pool = getPool();
+    const pRes = await pool.query<{ session_id: string }>('SELECT session_id FROM projects WHERE id = $1', [projectId]);
+    const row = pRes.rows[0];
+    if (!row) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+    if (row.session_id !== sessionId) {
+      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+    }
+    const msgs = await pool.query<PgMessageRow>(
+      'SELECT m.* FROM messages m JOIN chats c ON c.id = m.chat_id WHERE m.chat_id = $1 AND c.project_id = $2 ORDER BY m.created_at ASC',
+      [chatId, projectId]
+    );
+    return msgs.rows.map((m) => ({
+      id: m.id,
+      chatId: m.chat_id,
+      role: m.role,
+      content: m.content,
+      sourceType: m.source_type,
+      artifactMeta: m.artifact_meta ?? null,
+      createdAt: toIsoString(m.created_at)
+    }));
+  }
+
+  public async appendMessagesAndUpdateBrief(sessionId: string, input: AppendChatMessagesInput) {
+    let uMsg: WorkspaceMessage | null = null;
+    let aMsg: WorkspaceMessage | null = null;
+    let sMsg: WorkspaceMessage | null = null;
+
+    const updatedRow = await withTransaction(async (client) => {
+      const pRes = await client.query<PgProjectRow>('SELECT * FROM projects WHERE id = $1 FOR UPDATE', [
+        input.projectId
+      ]);
+      const existing = pRes.rows[0];
+      if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${input.projectId}' not found.`);
+      if (existing.session_id !== sessionId) {
+        throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+      }
+
+      const insertMsg = async (
+        m?: AppendChatMessagesInput['userMessage']
+      ): Promise<WorkspaceMessage | null> => {
+        if (!m) return null;
+        const id = m.id ?? `msg_${crypto.randomBytes(6).toString('base64url')}`;
+        const res = await client.query<PgMessageRow>(
+          `INSERT INTO messages (id, chat_id, role, content, source_type, artifact_meta)
+           VALUES ($1, $2, $3, $4, $5, $6::jsonb) RETURNING *`,
+          [id, input.chatId, m.role, m.content, m.sourceType, JSON.stringify(m.artifactMeta ?? null)]
+        );
+        const r = res.rows[0]!;
+        return {
+          id: r.id,
+          chatId: r.chat_id,
+          role: r.role,
+          content: r.content,
+          sourceType: r.source_type,
+          artifactMeta: r.artifact_meta ?? null,
+          createdAt: toIsoString(r.created_at)
+        };
+      };
+
+      uMsg = await insertMsg(input.userMessage);
+      aMsg = await insertMsg(input.assistantMessage);
+      sMsg = await insertMsg(input.systemMessage);
+      await client.query('UPDATE chats SET updated_at = NOW() WHERE id = $1', [input.chatId]);
+
+      if (input.newProvenance && input.newProvenance.length > 0) {
+        for (const p of input.newProvenance) {
+          await client.query(
+            `INSERT INTO provenance_logs (project_id, item_id, source_tag, previous_value, new_value, english_gloss)
+             VALUES ($1, $2, $3, $4, $5, $6)`,
+            [input.projectId, p.itemId, p.sourceTag, p.previousValue, p.newValue, p.englishGloss]
+          );
+        }
+      }
+
+      const upd = await client.query<PgProjectRow>(
+        `UPDATE projects
+         SET title = $2,
+             raw_message = $3,
+             output_language = $4,
+             brief_data = $5::jsonb,
+             version = version + $6,
+             updated_at = NOW()
+         WHERE id = $1 RETURNING *`,
+        [
+          input.projectId,
+          input.nextTitle ?? existing.title,
+          input.nextRawMessage ?? existing.raw_message,
+          input.nextOutputLanguage ?? existing.output_language,
+          JSON.stringify(input.nextBriefData ?? existing.brief_data),
+          input.incrementVersion ? 1 : 0
+        ]
+      );
+      return upd.rows[0]!;
+    });
+
+    return {
+      project: await this.assembleProject(updatedRow),
+      userMessage: uMsg,
+      assistantMessage: aMsg,
+      systemMessage: sMsg
+    };
+  }
+
+  public async lockProject(
+    projectId: string,
+    sessionId: string,
+    options?: LockBriefOptions
+  ): Promise<WorkspaceProject> {
+    const lockedRow = await withTransaction(async (client) => {
+      const pRes = await client.query<PgProjectRow>('SELECT * FROM projects WHERE id = $1 FOR UPDATE', [
+        projectId
+      ]);
+      const existing = pRes.rows[0];
+      if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+      if (existing.session_id !== sessionId) {
+        throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+      }
+
+      const now = new Date().toISOString();
+      const pendingProv: Array<Omit<ProvenanceEntry, 'id' | 'createdAt'>> = [];
+      const nextPayload = applyLockToBriefData(
+        auditPayloadSchema.parse(existing.brief_data),
+        now,
+        options,
+        (entry) => pendingProv.push(entry)
+      );
+
+      for (const p of pendingProv) {
+        await client.query(
+          `INSERT INTO provenance_logs (project_id, item_id, source_tag, previous_value, new_value, english_gloss)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
+          [projectId, p.itemId, p.sourceTag, p.previousValue, p.newValue, p.englishGloss]
+        );
+      }
+
+      await client.query(
+        "UPDATE clarity_links SET status = 'REVOKED' WHERE project_id = $1 AND status = 'ACTIVE'",
+        [projectId]
+      );
+
+      const upd = await client.query<PgProjectRow>(
+        `UPDATE projects
+         SET brief_data = $2::jsonb, locked_snapshot = $2::jsonb, status = 'locked', version = version + 1, updated_at = NOW()
+         WHERE id = $1 RETURNING *`,
+        [projectId, JSON.stringify(nextPayload)]
+      );
+      return upd.rows[0]!;
+    });
+
+    return this.assembleProject(lockedRow);
+  }
+
+  public async publishProjectClarityLink(
+    projectId: string,
+    sessionId: string,
+    ttlDays: number,
+    scopedPayload: ScopedClarityPayload
+  ): Promise<ActiveClarityLinkSummary> {
+    return withTransaction(async (client) => {
+      const pRes = await client.query<{ session_id: string }>(
+        'SELECT session_id FROM projects WHERE id = $1 FOR UPDATE',
+        [projectId]
+      );
+      const row = pRes.rows[0];
+      if (!row) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+      if (row.session_id !== sessionId) {
+        throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+      }
+
+      await client.query(
+        "UPDATE clarity_links SET status = 'REVOKED' WHERE project_id = $1 AND status = 'ACTIVE'",
+        [projectId]
+      );
+
+      const token = crypto.randomBytes(32).toString('base64url');
+      const expiresAt = new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000);
+      await client.query(
+        `INSERT INTO clarity_links (token, project_id, status, scoped_questions, expires_at)
+         VALUES ($1, $2, 'ACTIVE', $3::jsonb, $4)`,
+        [token, projectId, JSON.stringify(scopedPayload), expiresAt.toISOString()]
+      );
+
+      return {
+        token,
+        url: buildClarityUrl(token),
+        status: 'ACTIVE',
+        clarityStatus: 'published',
+        reviewedByFreelancer: Boolean(scopedPayload.reviewedByFreelancer),
+        expiresAt: expiresAt.toISOString(),
+        submittedAt: null,
+        questionCount: scopedPayload.questions.length
+      };
+    });
+  }
+
+  public async hasClarityToken(token: string): Promise<boolean> {
+    const pool = getPool();
+    const res = await pool.query<{ token: string }>(
+      'SELECT token FROM clarity_links WHERE token = $1 AND project_id IS NOT NULL',
+      [token]
+    );
+    return Boolean(res.rows[0]);
+  }
+
+  public async getClarityLink(token: string): Promise<ClarityGetResult> {
+    const pool = getPool();
+    const res = await pool.query<{
+      token: string;
+      project_id: string;
+      status: 'ACTIVE' | 'SUBMITTED' | 'EXPIRED' | 'REVOKED';
+      scoped_questions: ScopedClarityPayload;
+      client_answers: StoredClientAnswersEnvelope | NormalizedClarityAnswer[] | null;
+      expires_at: Date | string;
+      submitted_at: Date | string | null;
+      title: string;
+      output_language: ClarityLanguage;
+    }>(
+      `SELECT cl.*, p.title, p.output_language
+       FROM clarity_links cl JOIN projects p ON p.id = cl.project_id
+       WHERE cl.token = $1 AND cl.project_id IS NOT NULL`,
+      [token]
+    );
+    const link = res.rows[0];
+    if (!link) throw new AppError(404, 'CLARITY_LINK_NOT_FOUND', 'Clarity Link was not found.');
+    if (link.status === 'REVOKED') {
+      throw new AppError(410, 'CLARITY_LINK_REVOKED', 'This Clarity Link has been revoked.');
+    }
+    if (
+      link.status === 'EXPIRED' ||
+      (link.status === 'ACTIVE' && Date.now() >= new Date(link.expires_at).getTime())
+    ) {
+      await pool.query("UPDATE clarity_links SET status = 'EXPIRED' WHERE token = $1", [token]);
+      throw new AppError(410, 'CLARITY_LINK_EXPIRED', 'This Clarity Link expired.');
+    }
+
+    const { questions, translations, reviewedByFreelancer } = {
+      ...link.scoped_questions,
+      reviewedByFreelancer: Boolean(link.scoped_questions.reviewedByFreelancer)
+    };
+    if (link.status === 'SUBMITTED') {
+      const submittedAt = link.submitted_at ? toIsoString(link.submitted_at) : new Date().toISOString();
+      const envAns = unwrapClientAnswersEnvelope(link.client_answers);
+      return {
+        token: link.token,
+        briefId: link.project_id,
+        status: 'SUBMITTED',
+        briefTitle: link.title,
+        outputLanguage: link.output_language,
+        reviewedByFreelancer,
+        expiresAt: toIsoString(link.expires_at),
+        submittedAt,
+        signerName: envAns.signerName ?? null,
+        signerRole: envAns.signerRole ?? null,
+        acknowledgedAt: envAns.acknowledgedAt ?? null,
+        questions,
+        translations,
+        receipt: makeReceiptEntries(questions, envAns.answers, submittedAt)
+      };
+    }
+
+    return {
+      token: link.token,
+      briefId: link.project_id,
+      status: 'ACTIVE',
+      briefTitle: link.title,
+      outputLanguage: link.output_language,
+      reviewedByFreelancer,
+      expiresAt: toIsoString(link.expires_at),
+      submittedAt: null,
+      signerName: null,
+      signerRole: null,
+      acknowledgedAt: null,
+      questions,
+      translations: translations as ClarityTranslationsMap,
+      receipt: null
+    };
+  }
+
+  public async submitClarityAnswers(
+    token: string,
+    answers: NormalizedClarityAnswer[],
+    meta?: ClaritySubmitMeta
+  ): Promise<ClaritySubmitResult> {
+    return withTransaction(async (client) => {
+      const lRes = await client.query<{
+        token: string;
+        project_id: string;
+        status: string;
+        scoped_questions: ScopedClarityPayload;
+      }>('SELECT * FROM clarity_links WHERE token = $1 FOR UPDATE', [token]);
+      const link = lRes.rows[0];
+      if (!link || !link.project_id) {
+        throw new AppError(404, 'CLARITY_LINK_NOT_FOUND', 'Clarity Link was not found.');
+      }
+      if (link.status === 'REVOKED') throw new AppError(410, 'CLARITY_LINK_REVOKED', 'Revoked.');
+      if (link.status === 'SUBMITTED') {
+        throw new AppError(409, 'CLARITY_LINK_ALREADY_SUBMITTED', 'Already submitted.');
+      }
+
+      const { questions } = link.scoped_questions;
+      const byQId = new Map(questions.map((q) => [q.id, q]));
+      const byItemId = new Map(questions.map((q) => [q.itemId, q]));
+      const matched: Array<NormalizedClarityAnswer & { resolvedItemId: string }> = [];
+      for (const ans of answers) {
+        const q = ans.questionId
+          ? byQId.get(ans.questionId)
+          : ans.itemId
+            ? byItemId.get(ans.itemId)
+            : undefined;
+        if (q) matched.push({ ...ans, questionId: q.id, itemId: q.itemId, resolvedItemId: q.itemId });
+      }
+      if (matched.length === 0) {
+        throw new AppError(400, 'INVALID_CLARITY_ANSWERS', 'No matching questions found.');
+      }
+
+      const pRes = await client.query<PgProjectRow>('SELECT * FROM projects WHERE id = $1 FOR UPDATE', [
+        link.project_id
+      ]);
+      const project = pRes.rows[0];
+      if (!project) throw new AppError(404, 'PROJECT_NOT_FOUND', 'Project not found.');
+
+      const submittedAt = new Date().toISOString();
+      const pendingProv: Array<Omit<ProvenanceEntry, 'id' | 'createdAt'>> = [];
+      const { nextPayload, updatedItemCount } = applyClaritySubmissionToBriefData(
+        auditPayloadSchema.parse(project.brief_data),
+        questions,
+        matched,
+        submittedAt,
+        (entry) => pendingProv.push(entry)
+      );
+
+      for (const p of pendingProv) {
+        await client.query(
+          `INSERT INTO provenance_logs (project_id, item_id, source_tag, previous_value, new_value, english_gloss)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
+          [project.id, p.itemId, p.sourceTag, p.previousValue, p.newValue, p.englishGloss]
+        );
+      }
+
+      const updProj = await client.query<PgProjectRow>(
+        `UPDATE projects SET brief_data = $2::jsonb, version = version + 1, updated_at = NOW() WHERE id = $1 RETURNING version`,
+        [project.id, JSON.stringify(nextPayload)]
+      );
+      const nextVer = updProj.rows[0]!.version;
+
+      const envelope: StoredClientAnswersEnvelope = {
+        answers: matched,
+        signerName: meta?.signerName ?? null,
+        signerRole: meta?.signerRole ?? null,
+        acknowledgedAt: meta?.acknowledgedAt ?? submittedAt
+      };
+      await client.query(
+        `UPDATE clarity_links SET status = 'SUBMITTED', client_answers = $2::jsonb, submitted_at = $3 WHERE token = $1`,
+        [token, JSON.stringify(envelope), submittedAt]
+      );
+
+      const chatRes = await client.query<{ id: string }>(
+        'SELECT id FROM chats WHERE project_id = $1 ORDER BY updated_at DESC LIMIT 1',
+        [project.id]
+      );
+      if (chatRes.rows[0]) {
+        const signerLabel = meta?.signerName
+          ? `${meta.signerName}${meta.signerRole ? ` (${meta.signerRole})` : ''}`
+          : 'Client';
+        await client.query(
+          `INSERT INTO messages (id, chat_id, role, content, source_type, artifact_meta)
+           VALUES ($1, $2, 'system', $3, 'clarity_sync', $4::jsonb)`,
+          [
+            `msg_${crypto.randomBytes(6).toString('base64url')}`,
+            chatRes.rows[0].id,
+            `${signerLabel} confirmed ${updatedItemCount} item${updatedItemCount === 1 ? '' : 's'} via Clarity Link — Live Brief updated to v${nextVer}.`,
+            JSON.stringify({
+              version: nextVer,
+              mode: 'clarity_sync',
+              changedIds: matched.map((m) => m.resolvedItemId),
+              signerName: meta?.signerName ?? null,
+              signerRole: meta?.signerRole ?? null
+            })
+          ]
+        );
+      }
+
+      return {
+        status: 'SUBMITTED',
+        briefId: project.id,
+        submittedAt,
+        updatedItemCount,
+        signerName: meta?.signerName ?? null,
+        signerRole: meta?.signerRole ?? null,
+        acknowledgedAt: meta?.acknowledgedAt ?? submittedAt,
+        receipt: makeReceiptEntries(questions, matched, submittedAt)
+      };
+    });
+  }
+}
+
+export const defaultProjectRepository: ProjectRepository =
+  process.env.DATABASE_URL || process.env.PGDATABASE
+    ? new PostgresProjectRepository()
+    : new FileProjectRepository();
+
+export { selectOpenQuestionsForBrief };

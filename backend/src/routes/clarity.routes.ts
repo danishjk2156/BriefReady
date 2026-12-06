@@ -1,21 +1,23 @@
 import { Router, type RequestHandler } from 'express';
 import { createClarityController } from '../controllers/clarity.controller.js';
 import { createClaritySubmitRateLimiter } from '../middleware/rateLimiter.js';
+import { createTurnstileGuard } from '../middleware/securityGuard.js';
 import { type StreamingTextRunner } from '../services/adaptionClient.js';
-import { type BriefRepository } from '../services/brief.repository.js';
+import { type ProjectRepository } from '../services/project.repository.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 
 export function createClarityRouter(deps: {
-  repo: BriefRepository;
+  projectRepo: ProjectRepository;
   llmRunner?: StreamingTextRunner;
   submitRateLimiter?: RequestHandler;
 }): Router {
   const router = Router();
-  const controller = createClarityController(deps.repo, deps.llmRunner);
+  const controller = createClarityController(deps.projectRepo, deps.llmRunner);
   const submitLimiter = deps.submitRateLimiter ?? createClaritySubmitRateLimiter();
+  const turnstileGuard = createTurnstileGuard();
 
   router.get('/:token', asyncHandler(controller.getByToken));
-  router.post('/:token/submit', submitLimiter, asyncHandler(controller.submitByToken));
+  router.post('/:token/submit', submitLimiter, turnstileGuard, asyncHandler(controller.submitByToken));
 
   return router;
 }

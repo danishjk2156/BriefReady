@@ -1,0 +1,184 @@
+import { z } from 'zod';
+import {
+  acceptanceCriterionSchema,
+  auditPayloadSchema,
+  clarityLanguageSchema,
+  clarifyingQuestionSchema,
+  checklistItemSchema,
+  collisionSchema,
+  explicitExclusionSchema,
+  projectTypeSchema,
+  scopeCheckResultSchema,
+  verifiedAuditItemSchema,
+  type ActiveClarityLinkSummary,
+  type AuditPayload,
+  type ProvenanceEntry
+} from './audit.schema.js';
+
+export interface ClarityReceiptEntry {
+  questionId: string;
+  itemId: string;
+  question: string;
+  value: string;
+  answer: string;
+  isCustom: boolean;
+  englishGloss: string | null;
+  answeredAt: string;
+}
+
+export const messageRoleSchema = z.enum(['user', 'assistant', 'system']);
+export type MessageRole = z.infer<typeof messageRoleSchema>;
+
+export const messageSourceTypeSchema = z.enum([
+  'paste',
+  'dictate',
+  'ocr',
+  'instruction',
+  'clarity_sync'
+]);
+export type MessageSourceType = z.infer<typeof messageSourceTypeSchema>;
+
+export const messageArtifactMetaSchema = z
+  .object({
+    version: z.number().int().positive().optional(),
+    changedIds: z.array(z.string()).optional(),
+    mode: z.enum(['initial_audit', 'draft_patch', 'locked_scope_guard', 'clarity_sync', 'system']).optional(),
+    classification: z.enum(['initial_request', 'client_followup', 'freelancer_edit', 'exclusion_note', 'reminder', 'scope_creep']).optional(),
+    scopeCheck: scopeCheckResultSchema.optional(),
+    appliedChangeOrder: z.boolean().optional(),
+    signerName: z.string().nullable().optional(),
+    signerRole: z.string().nullable().optional()
+  })
+  .nullable()
+  .optional();
+
+export type MessageArtifactMeta = z.infer<typeof messageArtifactMetaSchema>;
+
+export interface WorkspaceChat {
+  id: string;
+  projectId: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkspaceMessage {
+  id: string;
+  chatId: string;
+  role: MessageRole;
+  content: string;
+  sourceType: MessageSourceType;
+  artifactMeta: MessageArtifactMeta;
+  createdAt: string;
+}
+
+export interface WorkspaceProject {
+  id: string;
+  title: string;
+  status: 'draft' | 'locked';
+  version: number;
+  outputLanguage: 'en' | 'ta' | 'hi';
+  rawMessage: string;
+  briefData: AuditPayload;
+  lockedSnapshot: AuditPayload | null;
+  chats: WorkspaceChat[];
+  provenanceLogs: ProvenanceEntry[];
+  activeClarityLink: ActiveClarityLinkSummary | null;
+  clarityReceipt: ClarityReceiptEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProjectSummary {
+  id: string;
+  title: string;
+  status: 'draft' | 'locked';
+  version: number;
+  outputLanguage: 'en' | 'ta' | 'hi';
+  readinessScore: number;
+  openCount: number;
+  confirmedCount: number;
+  itemCount: number;
+  chats: WorkspaceChat[];
+  updatedAt: string;
+  createdAt: string;
+}
+
+export const createProjectBodySchema = z.object({
+  title: z.string().trim().min(1).max(120).optional().default('Untitled Scope Brief'),
+  outputLanguage: clarityLanguageSchema.optional().default('en'),
+  initialChatTitle: z.string().trim().min(1).max(80).optional().default('Initial Request')
+});
+
+export const createChatBodySchema = z.object({
+  title: z.string().trim().min(1).max(80).optional().default('Follow-up Chat')
+});
+
+export const patchProjectBodySchema = z.object({
+  expectedVersion: z.number().int().positive().optional(),
+  title: z.string().trim().min(1).max(120).optional(),
+  outputLanguage: clarityLanguageSchema.optional(),
+  projectType: projectTypeSchema.optional(),
+  items: z.array(verifiedAuditItemSchema).optional(),
+  checklist: z.array(checklistItemSchema).optional(),
+  questions: z.array(clarifyingQuestionSchema).optional(),
+  explicitExclusions: z.array(explicitExclusionSchema).optional(),
+  acceptanceCriteria: z.array(acceptanceCriterionSchema).optional(),
+  collisions: z.array(collisionSchema).optional()
+});
+
+export type PatchProjectBody = z.infer<typeof patchProjectBodySchema>;
+
+export const sendProjectMessageBodySchema = z.object({
+  content: z
+    .string()
+    .trim()
+    .min(2, 'Message cannot be empty.')
+    .max(8000, 'Message cannot exceed 8,000 characters.'),
+  sourceType: messageSourceTypeSchema.optional().default('paste'),
+  outputLanguage: clarityLanguageSchema.optional(),
+  tone: z.enum(['collaborative', 'concise', 'formal']).optional().default('collaborative'),
+  applyChangeOrder: z.boolean().optional().default(false)
+});
+
+export type SendProjectMessageBody = z.infer<typeof sendProjectMessageBodySchema>;
+
+export const publishProjectClarityBodySchema = z.object({
+  questions: z.array(clarifyingQuestionSchema).min(1).optional()
+});
+
+export function createEmptyBriefData(): AuditPayload {
+  return auditPayloadSchema.parse({
+    projectType: 'GENERAL',
+    items: [],
+    vagueTerms: [],
+    unsettledDecisions: [],
+    checklist: [],
+    questions: [],
+    rubricCoverage: {
+      deliverables: 'missing',
+      features_pages: 'missing',
+      content_ownership: 'missing',
+      timeline: 'missing',
+      budget_revisions: 'missing',
+      definition_of_done: 'missing'
+    },
+    collisions: [],
+    explicitExclusions: [],
+    acceptanceCriteria: [],
+    readinessBreakdown: {
+      basePercent: 0,
+      confirmedCount: 0,
+      unclearCount: 0,
+      missingCount: 5,
+      openCriticalCount: 0,
+      openWarningCount: 0,
+      cappedAt79: false,
+      finalScore: 0
+    },
+    clarityDraft: null,
+    isLocked: false,
+    lockedAt: null,
+    scopeChecks: []
+  });
+}

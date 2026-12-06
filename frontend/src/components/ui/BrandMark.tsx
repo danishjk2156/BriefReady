@@ -4,6 +4,9 @@ import Link from 'next/link';
 export interface BrandMarkProps {
   tagline?: boolean;
   tone?: 'default' | 'onInk';
+  href?: string;
+  className?: string;
+  ariaLabel?: string;
 }
 
 /**
@@ -59,15 +62,22 @@ function BriefReadyGlyph({ tone }: { tone: 'default' | 'onInk' }) {
   );
 }
 
-export function BrandMark({ tagline = false, tone = 'default' }: BrandMarkProps) {
+export function BrandMark({
+  tagline = false,
+  tone = 'default',
+  href = '/',
+  className = '',
+  ariaLabel,
+}: BrandMarkProps) {
   const primaryText = tone === 'onInk' ? 'text-[#F1F2EE]' : 'text-[var(--text-primary)]';
   const accentText = tone === 'onInk' ? 'text-[#2BC0AE]' : 'text-[var(--brand)]';
   const subText = tone === 'onInk' ? 'text-[#9DA7A4]' : 'text-[var(--text-muted)]';
 
   return (
     <Link
-      href="/"
-      className={`group inline-flex min-h-[44px] items-center gap-2.5 ${primaryText} focus-visible:rounded-[10px]`}
+      href={href}
+      aria-label={ariaLabel}
+      className={`group inline-flex min-h-[44px] items-center gap-2.5 ${primaryText} focus-visible:rounded-[10px] ${className}`}
     >
       <BriefReadyGlyph tone={tone} />
       <span className="flex flex-col">

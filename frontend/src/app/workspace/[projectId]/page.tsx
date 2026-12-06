@@ -1,0 +1,470 @@
+'use client';
+
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import { Loader2 } from 'lucide-react';
+import { BriefSlideOverPanel, type SlideOverTab } from '@/components/claude-workspace/BriefSlideOverPanel';
+import { ChatCanvas } from '@/components/claude-workspace/ChatCanvas';
+import { ProjectSidebar } from '@/components/claude-workspace/ProjectSidebar';
+import { WorkspaceHeader } from '@/components/claude-workspace/WorkspaceHeader';
+import { LockBaselineDialog } from '@/components/journey/LockBaselineDialog';
+import { useToast } from '@/components/ui/Toast';
+import { useProjectSync } from '@/hooks/useProjectSync';
+import { ApiError, apiClient } from '@/lib/apiClient';
+import { loadPreferences } from '@/lib/preferences';
+import type {
+  AcceptanceCriterion,
+  ClarityLanguage,
+  ClientQuestion,
+  ExplicitExclusion,
+  MessageSourceType,
+  ProjectSummary,
+  ProjectType,
+  WorkspaceMessage,
+  WorkspaceProject,
+} from '@/types/brief';
+
+export default function ProjectWorkspacePage() {
+  const params = useParams<{ projectId: string }>();
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const { showToast } = useToast();
+  const routeProjectId = params?.projectId;
+
+  // Support `/workspace/new` directly by creating a new project and redirecting cleanly
+  useEffect(() => {
+    if (routeProjectId !== 'new') return;
+    let cancelled = false;
+    const prefs = loadPreferences();
+    const outLang: ClarityLanguage =
+      prefs.outputLanguage === 'ta' || prefs.outputLanguage === 'hi'
+        ? prefs.outputLanguage
+        : 'en';
+    apiClient
+      .createProject({
+        title: 'Untitled Scope Brief',
+        outputLanguage: outLang,
+      })
+      .then((proj) => {
+        if (!cancelled) router.replace(`/workspace/${proj.id}`);
+      })
+      .catch(() => {
+        if (!cancelled) router.replace('/');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [routeProjectId, router]);
+
+  const { project, error, isLoading, mutate } = useProjectSync(routeProjectId);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [activeChatId, setActiveChatId] = useState<string>('');
+  const [messages, setMessages] = useState<WorkspaceMessage[]>([]);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [isBriefOpen, setIsBriefOpen] = useState(false);
+  const [panelTab, setPanelTab] = useState<SlideOverTab>('brief');
+  const [changedIds, setChangedIds] = useState<Set<string>>(new Set());
+  const [isSending, setIsSending] = useState(false);
+  const [isDownloadingDocx, setIsDownloadingDocx] = useState(false);
+  const [isPublishingClarity, setIsPublishingClarity] = useState(false);
+  const [isLockDialogOpen, setIsLockDialogOpen] = useState(false);
+  const [isLocking, setIsLocking] = useState(false);
+  const lastKnownVersionRef = useRef<number | null>(null);
+
+  const flashChanged = useCallback((ids: string[]) => {
+    if (!ids || ids.length === 0) return;
+    setChangedIds(new Set(ids));
+    window.setTimeout(() => setChangedIds(new Set()), 2200);
+  }, []);
+
+  // Honor ?panel=clarify or ?panel=brief query params
+  useEffect(() => {
+    const panel = searchParams?.get('panel');
+    if (panel === 'clarify' || panel === 'brief') {
+      setPanelTab(panel);
+      setIsBriefOpen(true);
+    }
+  }, [searchParams]);
+
+  // Escape closes slide-over smoothly
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isBriefOpen) {
+        setIsBriefOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isBriefOpen]);
+
+  // Load sidebar project list
+  const refreshProjectsList = useCallback(async () => {
+    try {
+      const list = await apiClient.listProjects();
+      setProjects(list);
+    } catch {
+      // ignore background list failures
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshProjectsList();
+  }, [refreshProjectsList, project?.version, project?.status]);
+
+  // Set default active chat when project loads
+  useEffect(() => {
+    if (!project) return;
+    if (!activeChatId || !project.chats.some((c) => c.id === activeChatId)) {
+      const firstChat = project.chats[0]?.id ?? '';
+      setActiveChatId(firstChat);
+    }
+  }, [project, activeChatId]);
+
+  // Load messages for selected chat AND refresh whenever background Clarity sync increments version
+  useEffect(() => {
+    if (!project?.id || !activeChatId) return;
+    let cancelled = false;
+    apiClient
+      .listChatMessages(project.id, activeChatId)
+      .then((msgs) => {
+        if (!cancelled) setMessages(msgs);
+      })
+      .catch(() => {
+        // ignore transient chat fetch errors
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [project?.id, activeChatId, project?.version]);
+
+  // Notify cleanly when 5s Clarity polling catches client submission
+  useEffect(() => {
+    if (!project) return;
+    if (
+      lastKnownVersionRef.current !== null &&
+      project.version > lastKnownVersionRef.current &&
+      project.activeClarityLink?.status === 'SUBMITTED'
+    ) {
+      showToast('Client Clarity Link answers synced to Live Brief!', 'success');
+      setIsBriefOpen(true);
+      setPanelTab('brief');
+    }
+    lastKnownVersionRef.current = project.version;
+  }, [project, showToast]);
+
+  const handleSendMessage = async (payload: {
+    content: string;
+    sourceType: MessageSourceType;
+    applyChangeOrder?: boolean;
+  }) => {
+    if (!project || !activeChatId) return;
+    setIsSending(true);
+    try {
+      const res = await apiClient.sendProjectChatMessage(project.id, activeChatId, {
+        content: payload.content,
+        sourceType: payload.sourceType,
+        applyChangeOrder: payload.applyChangeOrder,
+      });
+      setMessages((prev) => [...prev, res.userMessage, res.assistantMessage]);
+      await mutate(res.project, { revalidate: false });
+      lastKnownVersionRef.current = res.project.version;
+
+      if (res.changedIds.length > 0) {
+        setPanelTab('brief');
+        setIsBriefOpen(true);
+        flashChanged(res.changedIds);
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to process message.', 'error');
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  const applyInlinePatch = async (
+    patch: Parameters<typeof apiClient.patchProject>[1],
+    successToast: string,
+    highlightId?: string
+  ) => {
+    if (!project) return;
+    try {
+      const updated = await apiClient.patchProject(project.id, {
+        expectedVersion: project.version,
+        ...patch,
+      });
+      await mutate(updated, { revalidate: false });
+      lastKnownVersionRef.current = updated.version;
+      if (highlightId) flashChanged([highlightId]);
+      showToast(successToast, 'success');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409 && (err.details as { latestProject?: WorkspaceProject })?.latestProject) {
+        const latest = (err.details as { latestProject: WorkspaceProject }).latestProject;
+        await mutate(latest, { revalidate: false });
+        lastKnownVersionRef.current = latest.version;
+        showToast('Brief updated in background — synced latest version.', 'info');
+        return;
+      }
+      showToast(err instanceof Error ? err.message : 'Could not save edit.', 'error');
+    }
+  };
+
+  const handleCreateProject = async () => {
+    try {
+      const prefs = loadPreferences();
+      const outLang: ClarityLanguage =
+        prefs.outputLanguage === 'ta' || prefs.outputLanguage === 'hi'
+          ? prefs.outputLanguage
+          : 'en';
+      const created = await apiClient.createProject({
+        title: 'Untitled Scope Brief',
+        outputLanguage: outLang,
+      });
+      router.push(`/workspace/${created.id}`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not create project.', 'error');
+    }
+  };
+
+  const handleCreateChat = async (title: string) => {
+    if (!project) return;
+    try {
+      const chat = await apiClient.createProjectChat(project.id, title);
+      const updatedProject: WorkspaceProject = {
+        ...project,
+        chats: [...project.chats, chat],
+      };
+      await mutate(updatedProject, { revalidate: false });
+      setActiveChatId(chat.id);
+      setMessages([]);
+      showToast(`Started chat "${chat.title}".`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not create chat.', 'error');
+    }
+  };
+
+  const handleLockConfirm = async (options?: { waiveCritical?: boolean; waiverReason?: string }) => {
+    if (!project) return;
+    setIsLocking(true);
+    try {
+      const locked = await apiClient.lockProject(project.id, options);
+      await mutate(locked, { revalidate: false });
+      lastKnownVersionRef.current = locked.version;
+      setIsLockDialogOpen(false);
+      showToast(
+        options?.waiveCritical
+          ? 'Critical collision waived & Baseline locked.'
+          : 'Baseline locked — Scope Creep Guard is active in chat.',
+        'success'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not lock baseline.', 'error');
+    } finally {
+      setIsLocking(false);
+    }
+  };
+
+  const handlePublishClarity = async (questions: ClientQuestion[]) => {
+    if (!project) return null;
+    setIsPublishingClarity(true);
+    try {
+      const link = await apiClient.publishProjectClarityLink(project.id, questions);
+      await mutate({ ...project, activeClarityLink: link }, { revalidate: false });
+      showToast('Clarity Link published! 5-second live sync is active.', 'success');
+      return link;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not publish Clarity Link.', 'error');
+      return null;
+    } finally {
+      setIsPublishingClarity(false);
+    }
+  };
+
+  const handleDownloadDocx = async () => {
+    if (!project) return;
+    setIsDownloadingDocx(true);
+    try {
+      await apiClient.downloadProjectDocx(project.id);
+      showToast('Downloaded real Word .docx brief.', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Download failed.', 'error');
+    } finally {
+      setIsDownloadingDocx(false);
+    }
+  };
+
+  if (routeProjectId === 'new' || isLoading || (!project && !error)) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[var(--bg-canvas)] text-sm text-[var(--text-secondary)]">
+        <Loader2 className="h-6 w-6 animate-spin text-[var(--brand)]" aria-hidden="true" />
+        <span>Loading BriefReady Workspace…</span>
+      </div>
+    );
+  }
+
+  if (error || !project) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[var(--bg-canvas)] p-6 text-center">
+        <p className="text-sm font-semibold text-[var(--danger)]">
+          {error instanceof Error ? error.message : 'Project not found or session expired.'}
+        </p>
+        <button
+          type="button"
+          onClick={() => void handleCreateProject()}
+          className="rounded-[8px] bg-[var(--brand)] px-4 py-2 text-xs font-semibold text-[var(--on-brand)]"
+        >
+          Start a New Project
+        </button>
+      </div>
+    );
+  }
+
+  const openCriticalCount = (project.briefData.collisions ?? []).filter(
+    (c) => c.status === 'open' && c.severity === 'CRITICAL'
+  ).length;
+
+  return (
+    <div className="flex h-screen flex-col overflow-hidden bg-[var(--bg-canvas)]">
+      <WorkspaceHeader
+        project={project}
+        isSidebarOpen={isSidebarOpen}
+        onToggleSidebar={() => setIsSidebarOpen((v) => !v)}
+        isBriefOpen={isBriefOpen}
+        onToggleBrief={() => setIsBriefOpen((v) => !v)}
+        onRenameProject={(title) => applyInlinePatch({ title }, 'Project renamed.')}
+      />
+
+      <div className="relative flex h-[calc(100vh-44px)] overflow-hidden">
+        <ProjectSidebar
+          isOpen={isSidebarOpen}
+          projects={projects}
+          activeProject={project}
+          activeChatId={activeChatId}
+          onSelectChat={(cid) => setActiveChatId(cid)}
+          onCreateChat={handleCreateChat}
+          onCreateProject={handleCreateProject}
+          onOpenLiveBrief={() => {
+            setPanelTab('brief');
+            setIsBriefOpen(true);
+          }}
+          onSelectProject={(pid) => router.push(`/workspace/${pid}`)}
+          onRenameProject={async (pid, nextTitle) => {
+            if (pid === project.id) {
+              await applyInlinePatch({ title: nextTitle }, 'Project renamed.');
+              setProjects((prev) =>
+                prev.map((p) => (p.id === pid ? { ...p, title: nextTitle } : p))
+              );
+            } else {
+              await apiClient.patchProject(pid, { title: nextTitle });
+              setProjects((prev) =>
+                prev.map((p) => (p.id === pid ? { ...p, title: nextTitle } : p))
+              );
+              showToast('Project renamed.', 'success');
+            }
+          }}
+          onDeleteProject={async (pid) => {
+            await apiClient.deleteProject(pid);
+            const remaining = projects.filter((p) => p.id !== pid);
+            setProjects(remaining);
+            showToast('Project deleted.', 'success');
+            if (pid === project.id) {
+              if (remaining.length > 0) {
+                router.replace(`/workspace/${remaining[0]!.id}`);
+              } else {
+                router.replace('/workspace');
+              }
+            }
+          }}
+        />
+
+        <ChatCanvas
+          project={project}
+          messages={messages}
+          isSending={isSending}
+          onSendMessage={handleSendMessage}
+          onOpenArtifactChip={(ids) => {
+            setPanelTab('brief');
+            setIsBriefOpen(true);
+            if (ids && ids.length > 0) flashChanged(ids);
+          }}
+        />
+
+        <BriefSlideOverPanel
+          project={project}
+          isOpen={isBriefOpen}
+          activeTab={panelTab}
+          onTabChange={setPanelTab}
+          onOpen={() => setIsBriefOpen(true)}
+          onClose={() => setIsBriefOpen(false)}
+          changedIds={changedIds}
+          isDownloadingDocx={isDownloadingDocx}
+          isPublishingClarity={isPublishingClarity}
+          onDownloadDocx={handleDownloadDocx}
+          onOpenLockDialog={() => setIsLockDialogOpen(true)}
+          onSaveItemEdit={async (itemId, newValue) => {
+            const nextItems = project.briefData.items.map((it) =>
+              it.id === itemId
+                ? {
+                    ...it,
+                    tier: 'CONFIRMED' as const,
+                    confirmationState: 'CLIENT_CONFIRMED' as const,
+                    value: newValue,
+                  }
+                : it
+            );
+            await applyInlinePatch({ items: nextItems }, 'Requirement updated.', itemId);
+          }}
+          onDeleteItem={async (itemId) => {
+            const deleted = project.briefData.items.find((item) => item.id === itemId);
+            if (!deleted) return;
+            const nextItems = project.briefData.items.filter((item) => item.id !== itemId);
+            await applyInlinePatch({ items: nextItems }, `Removed “${deleted.label}” from the brief.`);
+            setPanelTab('brief');
+            setIsBriefOpen(true);
+          }}
+          onAddExclusion={async (text, origin: ExplicitExclusion['origin'] = 'Manual Edit') => {
+            const nextExcl: ExplicitExclusion[] = [
+              ...(project.briefData.explicitExclusions ?? []),
+              { id: `exc_${Date.now()}`, text, origin, locked: false },
+            ];
+            await applyInlinePatch({ explicitExclusions: nextExcl }, 'Added explicit exclusion.');
+          }}
+          onRemoveExclusion={async (id) => {
+            const nextExcl = (project.briefData.explicitExclusions ?? []).filter(
+              (e) => e.id !== id
+            );
+            await applyInlinePatch({ explicitExclusions: nextExcl }, 'Exclusion removed.');
+          }}
+          onSaveAcceptance={async (criterion: AcceptanceCriterion) => {
+            const prev = project.briefData.acceptanceCriteria ?? [];
+            const idx = prev.findIndex((c) => c.deliverableId === criterion.deliverableId);
+            const next =
+              idx >= 0
+                ? prev.map((c, i) => (i === idx ? criterion : c))
+                : [...prev, criterion];
+            await applyInlinePatch(
+              { acceptanceCriteria: next },
+              'Definition of Done saved.',
+              criterion.deliverableId
+            );
+          }}
+          onPublishClarity={handlePublishClarity}
+          onChangeProjectType={async (projectType: ProjectType) => {
+            await applyInlinePatch(
+              { projectType },
+              `Switched project type to ${projectType.replace(/_/g, ' ').toLowerCase()}.`
+            );
+          }}
+        />
+      </div>
+
+      <LockBaselineDialog
+        isOpen={isLockDialogOpen}
+        isLocking={isLocking}
+        hasActiveLink={project.activeClarityLink?.status === 'ACTIVE'}
+        openCriticalCount={openCriticalCount}
+        onClose={() => setIsLockDialogOpen(false)}
+        onConfirm={(opts) => void handleLockConfirm(opts)}
+      />
+    </div>
+  );
+}

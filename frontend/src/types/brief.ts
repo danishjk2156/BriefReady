@@ -9,17 +9,93 @@ export type ItemCategory =
 
 export type AuditTier = 'CONFIRMED' | 'UNCLEAR' | 'MISSING';
 export type PriorityLevel = 'HIGH' | 'MEDIUM' | 'LOW';
+export type ProjectType =
+  | 'PORTFOLIO_BROCHURE'
+  | 'ECOMMERCE'
+  | 'BOOKING_SERVICE'
+  | 'SAAS_WEB_APP'
+  | 'CONTENT_CMS'
+  | 'GENERAL';
+
 export type ConfirmationState =
   | 'CLIENT_CONFIRMED'
   | 'FREELANCER_ASSUMPTION'
-  | 'UNDECIDED';
+  | 'UNDECIDED'
+  | 'CLIENT_DELEGATED';
 
 export type ProvenanceSource =
   | 'Original Request'
   | 'Clarity Link'
   | 'Manual Edit'
   | 'Freelancer Draft'
-  | 'Change Order';
+  | 'Change Order'
+  | 'Manual Waiver'
+  | 'Superseded via Clarity Link'
+  | 'Chat Reply Sync';
+
+export type QuoteMatchStatus = 'exact' | 'normalized' | 'paraphrased';
+export type RubricDimensionStatus = 'confirmed' | 'unclear' | 'missing' | 'conflict';
+export type ScopeReplyTone = 'collaborative' | 'concise' | 'formal';
+
+export interface RubricCoverage {
+  deliverables: RubricDimensionStatus;
+  features_pages: RubricDimensionStatus;
+  content_ownership: RubricDimensionStatus;
+  timeline: RubricDimensionStatus;
+  budget_revisions: RubricDimensionStatus;
+  definition_of_done: RubricDimensionStatus;
+  [archetypeDimension: string]: RubricDimensionStatus;
+}
+
+export interface ScopeCollision {
+  id: string;
+  type: 'DIRECT_CONTRADICTION' | 'TEMPORAL_PARADOX' | 'UNVERIFIABLE_DONE';
+  severity: 'CRITICAL' | 'WARNING';
+  title: string;
+  description: string;
+  clauseAId: string;
+  clauseBId?: string | null;
+  clauseAQuote?: string | null;
+  clauseBQuote?: string | null;
+  confidence: number;
+  status: 'open' | 'resolved' | 'waived';
+  resolution?: string | null;
+  optionA?: string | null;
+  optionB?: string | null;
+}
+
+export interface ExplicitExclusion {
+  id: string;
+  text: string;
+  origin: 'Original Request' | 'Manual Edit' | 'Clarity Link' | 'AI Suggested';
+  locked?: boolean;
+}
+
+export interface AcceptanceCriterion {
+  deliverableId: string;
+  observableProperty: string;
+  threshold: string;
+  approver: string;
+  reference: string;
+}
+
+export interface ReadinessBreakdown {
+  basePercent: number;
+  confirmedCount: number;
+  unclearCount: number;
+  missingCount: number;
+  openCriticalCount: number;
+  openWarningCount: number;
+  cappedAt79: boolean;
+  finalScore: number;
+}
+
+export interface ClarityDraftState {
+  status: 'draft' | 'published' | 'submitted';
+  reviewedByFreelancer: boolean;
+  questions: ClientQuestion[];
+  updatedAt?: string;
+}
 
 export type ScopeVerdict = 'IN_SCOPE' | 'GREY_AREA' | 'OUT_OF_SCOPE';
 
@@ -55,6 +131,7 @@ export interface AuditItem {
   verbatimQuote?: string | null; // Always in original source language
   translatedGloss?: string | null; // Optional English gloss for non-English inputs
   verifiedOffset?: { start: number; end: number } | null;
+  matchStatus?: QuoteMatchStatus | null;
   vagueTerm?: string | null;
   provenance: {
     source: ProvenanceSource;
@@ -87,6 +164,9 @@ export interface ClientQuestion {
   options?: string[];
   deferred?: boolean;
   isFollowUp?: boolean;
+  optionA?: string | null;
+  optionB?: string | null;
+  collisionId?: string | null;
 }
 
 export type ClarityLanguage = 'en' | 'ta' | 'hi';
@@ -107,7 +187,7 @@ export interface ClarityTranslationsMap {
 export interface BackendProvenanceEntry {
   id: number;
   itemId: string;
-  sourceTag: 'Original Request' | 'Clarity Link' | 'Manual Edit';
+  sourceTag: ProvenanceSource;
   previousValue: string | null;
   newValue: string;
   englishGloss: string | null;
@@ -129,9 +209,14 @@ export interface ActiveClarityLink {
   token: string;
   url: string;
   status: 'ACTIVE' | 'SUBMITTED' | 'EXPIRED' | 'REVOKED';
+  clarityStatus?: 'draft' | 'published' | 'submitted';
+  reviewedByFreelancer?: boolean;
   createdAt?: string;
   expiresAt: string;
   submittedAt?: string | null;
+  signerName?: string | null;
+  signerRole?: string | null;
+  acknowledgedAt?: string | null;
   questionCount?: number;
 }
 
@@ -150,6 +235,7 @@ export interface ClarityReceiptEntry {
 export interface BriefDetail {
   id: string;
   title: string;
+  projectType?: ProjectType;
   rawMessage: string;
   detectedLanguage: string;
   outputLanguage: string;
@@ -158,10 +244,22 @@ export interface BriefDetail {
   isLocked: boolean;
   lockedAt?: string | null;
   items: AuditItem[];
-  vagueTerms: { term: string; quote: string; risk: string; verifiedOffset?: { start: number; end: number } | null }[];
+  vagueTerms: {
+    term: string;
+    quote: string;
+    risk: string;
+    verifiedOffset?: { start: number; end: number } | null;
+    matchStatus?: QuoteMatchStatus | null;
+  }[];
   unsettledDecisions: UnsettledDecision[];
   checklist: ChecklistItem[];
   questions: ClientQuestion[];
+  rubricCoverage?: RubricCoverage;
+  collisions?: ScopeCollision[];
+  explicitExclusions?: ExplicitExclusion[];
+  acceptanceCriteria?: AcceptanceCriterion[];
+  readinessBreakdown?: ReadinessBreakdown;
+  clarityDraft?: ClarityDraftState | null;
   activeClarityLink?: ActiveClarityLink | null;
   clarityReceipt?: ClarityReceiptEntry[];
   events?: ProvenanceEvent[];
@@ -193,6 +291,9 @@ export interface PatchBriefPayload {
   unsettledDecisions?: UnsettledDecision[];
   checklist?: ChecklistItem[];
   questions?: ClientQuestion[];
+  collisions?: ScopeCollision[];
+  explicitExclusions?: ExplicitExclusion[];
+  acceptanceCriteria?: AcceptanceCriterion[];
 }
 
 export interface FollowUpRequestPayload {
@@ -227,16 +328,45 @@ export interface ClaritySubmitPayload {
     value: string;
     answer?: string;
     isCustom: boolean;
+    delegatedToFreelancer?: boolean;
     language?: ClarityLanguage;
   }[];
+  signerName?: string;
+  signerRole?: string;
+  acknowledged?: boolean;
+  requireSignOff?: boolean;
+}
+
+export interface ClarityFlaggedField {
+  questionId: string;
+  itemId: string;
+  reason: string;
 }
 
 export interface ClaritySubmitResponse {
-  status: 'SUBMITTED';
+  status: 'SUBMITTED' | 'needs_clarification';
   briefId?: string;
-  submittedAt: string;
+  submittedAt?: string;
   updatedItemCount?: number;
-  receipt: ClarityReceiptEntry[];
+  receipt?: ClarityReceiptEntry[];
+  signerName?: string | null;
+  signerRole?: string | null;
+  acknowledgedAt?: string | null;
+  flaggedFields?: ClarityFlaggedField[];
+}
+
+export interface ReplySyncProposal {
+  proposedItemUpdates: Array<{
+    itemId: string;
+    label: string;
+    previousValue: string;
+    newValue: string;
+    verbatimQuote: string;
+    matchStatus: QuoteMatchStatus;
+  }>;
+  resolvedQuestionIds: string[];
+  resolvedCollisionIds: string[];
+  summary: string;
 }
 
 export interface ScopeDiffItem {
@@ -245,6 +375,8 @@ export interface ScopeDiffItem {
   verdict: ScopeVerdict;
   newMessageQuote: string;
   baselineQuote?: string | null;
+  matchedExclusionId?: string | null;
+  matchedExclusionText?: string | null;
   rationale: string;
   suggestedImpact: string;
 }
@@ -252,6 +384,7 @@ export interface ScopeDiffItem {
 export interface ScopeCheckResponse {
   briefId: string;
   checkedAt: string;
+  tone?: ScopeReplyTone;
   summary: {
     inScopeCount: number;
     greyAreaCount: number;
@@ -259,4 +392,105 @@ export interface ScopeCheckResponse {
   };
   diffs: ScopeDiffItem[];
   changeOrderReply: string;
+  optionsReply?: {
+    option1Phase2: string;
+    option2Swap: string;
+    option3AddNow: string;
+  };
+}
+
+export type MessageSourceType = 'paste' | 'dictate' | 'ocr' | 'instruction' | 'clarity_sync';
+
+export interface MessageArtifactMeta {
+  version?: number;
+  changedIds?: string[];
+  mode?: 'initial_audit' | 'draft_patch' | 'locked_scope_guard' | 'clarity_sync' | 'system';
+  classification?:
+    | 'initial_request'
+    | 'client_followup'
+    | 'freelancer_edit'
+    | 'exclusion_note'
+    | 'reminder'
+    | 'scope_creep';
+  scopeCheck?: ScopeCheckResponse;
+  appliedChangeOrder?: boolean;
+  signerName?: string | null;
+  signerRole?: string | null;
+}
+
+export interface WorkspaceChat {
+  id: string;
+  projectId: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkspaceMessage {
+  id: string;
+  chatId: string;
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+  sourceType: MessageSourceType;
+  artifactMeta: MessageArtifactMeta | null;
+  createdAt: string;
+}
+
+export interface ProjectBriefData {
+  projectType?: ProjectType;
+  items: AuditItem[];
+  vagueTerms: BriefDetail['vagueTerms'];
+  unsettledDecisions: UnsettledDecision[];
+  checklist: ChecklistItem[];
+  questions: ClientQuestion[];
+  rubricCoverage?: RubricCoverage;
+  collisions?: ScopeCollision[];
+  explicitExclusions?: ExplicitExclusion[];
+  acceptanceCriteria?: AcceptanceCriterion[];
+  readinessBreakdown?: ReadinessBreakdown;
+  clarityDraft?: ClarityDraftState | null;
+  isLocked?: boolean;
+  lockedAt?: string | null;
+  scopeChecks?: ScopeCheckResponse[];
+}
+
+export interface WorkspaceProject {
+  id: string;
+  title: string;
+  status: 'draft' | 'locked';
+  version: number;
+  outputLanguage: ClarityLanguage;
+  rawMessage: string;
+  briefData: ProjectBriefData;
+  lockedSnapshot: ProjectBriefData | null;
+  chats: WorkspaceChat[];
+  provenanceLogs: BackendProvenanceEntry[];
+  activeClarityLink: ActiveClarityLink | null;
+  clarityReceipt: ClarityReceiptEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProjectSummary {
+  id: string;
+  title: string;
+  status: 'draft' | 'locked';
+  version: number;
+  outputLanguage: ClarityLanguage;
+  readinessScore: number;
+  openCount: number;
+  confirmedCount: number;
+  itemCount: number;
+  chats: WorkspaceChat[];
+  updatedAt: string;
+  createdAt: string;
+}
+
+export interface SendWorkspaceMessageResponse {
+  userMessage: WorkspaceMessage;
+  assistantMessage: WorkspaceMessage;
+  project: WorkspaceProject;
+  briefData: ProjectBriefData;
+  version: number;
+  changedIds: string[];
 }

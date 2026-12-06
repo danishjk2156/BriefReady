@@ -4,7 +4,9 @@ export async function POST(request: Request) {
   try {
     const formData = await request.formData();
     const audio = formData.get('audio');
-    const language = String(formData.get('language') ?? 'en-US');
+    const language = String(
+      formData.get('languageCode') ?? formData.get('language') ?? 'en-US'
+    );
 
     if (!audio || !(audio instanceof Blob)) {
       return NextResponse.json({ error: 'Audio recording is required.' }, { status: 400 });

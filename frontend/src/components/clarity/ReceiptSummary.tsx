@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle2, Lock } from 'lucide-react';
+import { CheckCircle2, Lock, UserCheck } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import type { ClarityReceiptEntry } from '@/types/brief';
 
@@ -7,9 +7,17 @@ export interface ReceiptSummaryProps {
   briefTitle: string;
   submittedAt: string;
   receipt: ClarityReceiptEntry[];
+  signerName?: string | null;
+  signerRole?: string | null;
 }
 
-export function ReceiptSummary({ briefTitle, submittedAt, receipt }: ReceiptSummaryProps) {
+export function ReceiptSummary({
+  briefTitle,
+  submittedAt,
+  receipt,
+  signerName,
+  signerRole,
+}: ReceiptSummaryProps) {
   return (
     <div className="space-y-5">
       <div className="rounded-[12px] border p-5 tier-confirmed">
@@ -21,10 +29,19 @@ export function ReceiptSummary({ briefTitle, submittedAt, receipt }: ReceiptSumm
               Your answers for <strong>{briefTitle}</strong> have been recorded and synced to the
               project brief. This Clarity Link is now an immutable Read-Only Receipt.
             </p>
-            <p className="mt-2 inline-flex items-center gap-1.5 font-mono text-xs">
-              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-              Submitted {new Date(submittedAt).toLocaleString()}
-            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-3 font-mono text-xs">
+              <span className="inline-flex items-center gap-1.5">
+                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                Submitted {new Date(submittedAt).toLocaleString()}
+              </span>
+              {signerName ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                  Confirmed by {signerName}
+                  {signerRole ? ` (${signerRole})` : ''}
+                </span>
+              ) : null}
+            </div>
           </div>
         </div>
       </div>
@@ -52,6 +69,10 @@ export function ReceiptSummary({ briefTitle, submittedAt, receipt }: ReceiptSumm
           ))}
         </dl>
       </Card>
+
+      <p className="text-center font-mono text-[11px] text-[var(--text-muted)]">
+        Verified with BriefReady · Aligned Scope Baseline (not a legal contract)
+      </p>
     </div>
   );
 }

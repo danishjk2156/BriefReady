@@ -2,7 +2,9 @@
 node_modules/
 .briefready-store.json
 .env*.local
+!.env.example
 *.tsbuildinfo
 .playwright-mcp/
 .vercel
 .env*
+!.env.example

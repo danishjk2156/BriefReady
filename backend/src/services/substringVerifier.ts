@@ -1,6 +1,7 @@
 import {
   type ClarifyingQuestion,
   type LlmAuditOutput,
+  type QuoteMatchStatus,
   type VerifiedAuditItem,
   type VerifiedOffset,
   type VerifiedVagueTerm
@@ -16,7 +17,9 @@ const SMART_QUOTE_MAP: Record<string, string> = {
   '\u2018': "'",
   '\u2019': "'",
   '\u201A': "'",
-  '\u201B': "'"
+  '\u201B': "'",
+  '\u2013': '-',
+  '\u2014': '-'
 };
 
 interface NormalizedTextWithMap {
@@ -69,19 +72,109 @@ function normalizeWithIndexMap(nfcInput: string): NormalizedTextWithMap {
   };
 }
 
+export interface QuoteMatchResult {
+  offset: VerifiedOffset | null;
+  matchStatus: QuoteMatchStatus | null;
+}
+
+const STOPWORDS = new Set([
+  'the',
+  'and',
+  'for',
+  'with',
+  'that',
+  'this',
+  'from',
+  'into',
+  'want',
+  'need',
+  'have',
+  'make',
+  'please'
+]);
+
+function tokenizeWords(input: string): string[] {
+  return input
+    .normalize('NFC')
+    .toLowerCase()
+    .split(/[^a-z0-9\u0900-\u097f\u0b80-\u0bff]+/i)
+    .filter((w) => w.length >= 2 && !STOPWORDS.has(w));
+}
+
+function charBigrams(word: string): Set<string> {
+  const padded = ` ${word} `;
+  const set = new Set<string>();
+  for (let i = 0; i < padded.length - 1; i++) {
+    set.add(padded.slice(i, i + 2));
+  }
+  return set;
+}
+
+function diceSimilarity(a: string, b: string): number {
+  if (a === b) return 1;
+  if (a.length < 3 || b.length < 3) return a === b ? 1 : 0;
+  const bigA = charBigrams(a);
+  const bigB = charBigrams(b);
+  let shared = 0;
+  for (const bg of bigA) {
+    if (bigB.has(bg)) shared += 1;
+  }
+  return (2 * shared) / (bigA.size + bigB.size);
+}
+
+function locateParaphrasedSpan(nfcRaw: string, nfcQuote: string): VerifiedOffset | null {
+  const quoteTokens = tokenizeWords(nfcQuote);
+  if (quoteTokens.length < 2) return null;
+
+  const segments = nfcRaw
+    .split(/(?<=[.!?\n])/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  let bestScore = 0;
+  let bestSegment: string | null = null;
+
+  for (const segment of segments.length > 0 ? segments : [nfcRaw]) {
+    const segTokens = tokenizeWords(segment);
+    if (segTokens.length === 0) continue;
+
+    let matchedCount = 0;
+    for (const qt of quoteTokens) {
+      let bestWordSim = 0;
+      for (const st of segTokens) {
+        const sim = diceSimilarity(qt, st);
+        if (sim > bestWordSim) bestWordSim = sim;
+      }
+      if (bestWordSim >= 0.6) {
+        matchedCount += bestWordSim;
+      }
+    }
+
+    const overlapRatio = matchedCount / quoteTokens.length;
+    if (matchedCount >= 1.3 && overlapRatio >= 0.65 && overlapRatio > bestScore) {
+      bestScore = overlapRatio;
+      bestSegment = segment;
+    }
+  }
+
+  if (!bestSegment) return null;
+  const start = nfcRaw.indexOf(bestSegment);
+  if (start === -1) return null;
+  return { start, end: start + bestSegment.length };
+}
+
 /**
- * Normalizes both `rawMessage` and `quote` to Unicode NFC (required for
- * Tamil/Hindi combining vowel signs), then locates `quote` via:
- * 1. Exact substring match.
- * 2. Normalized match (smart quotes -> ASCII, collapsed whitespace,
- *    case-insensitive) mapped back to NFC `rawMessage` UTF-16 offsets.
+ * 3-tier Resilient Quote Matcher:
+ * 1. `exact` — exact Unicode NFC substring offset
+ * 2. `normalized` — NFC + collapsed whitespace + ASCII quotes/dashes + lowercase
+ * 3. `paraphrased` — token-overlap threshold (>= 0.65) for typo-cleaned WhatsApp text
  */
-export function verifyQuoteOffset(
+export function verifyQuoteMatch(
   rawMessage: string,
   quote: string | null | undefined
-): VerifiedOffset | null {
+): QuoteMatchResult {
   if (!quote || quote.trim().length === 0) {
-    return null;
+    return { offset: null, matchStatus: null };
   }
 
   const nfcRaw = rawMessage.normalize('NFC');
@@ -90,8 +183,8 @@ export function verifyQuoteOffset(
   const exactIndex = nfcRaw.indexOf(nfcQuote);
   if (exactIndex !== -1) {
     return {
-      start: exactIndex,
-      end: exactIndex + nfcQuote.length
+      offset: { start: exactIndex, end: exactIndex + nfcQuote.length },
+      matchStatus: 'exact'
     };
   }
 
@@ -99,29 +192,52 @@ export function verifyQuoteOffset(
   const exactTrimmedIndex = nfcRaw.indexOf(trimmedQuote);
   if (exactTrimmedIndex !== -1) {
     return {
-      start: exactTrimmedIndex,
-      end: exactTrimmedIndex + trimmedQuote.length
+      offset: { start: exactTrimmedIndex, end: exactTrimmedIndex + trimmedQuote.length },
+      matchStatus: 'exact'
     };
   }
 
   const normSource = normalizeWithIndexMap(nfcRaw);
   const normQuote = normalizeWithIndexMap(trimmedQuote).text;
-  if (normQuote.length === 0) {
-    return null;
+  if (normQuote.length > 0) {
+    const matchIdx = normSource.text.indexOf(normQuote);
+    if (matchIdx !== -1) {
+      const start = normSource.origStarts[matchIdx];
+      const end = normSource.origEnds[matchIdx + normQuote.length - 1];
+      if (start !== undefined && end !== undefined && end > start) {
+        return {
+          offset: { start, end },
+          matchStatus: 'normalized'
+        };
+      }
+    }
   }
 
-  const matchIdx = normSource.text.indexOf(normQuote);
-  if (matchIdx === -1) {
-    return null;
+  const fuzzySpan = locateParaphrasedSpan(nfcRaw, trimmedQuote);
+  if (fuzzySpan) {
+    return {
+      offset: fuzzySpan,
+      matchStatus: 'paraphrased'
+    };
   }
 
-  const start = normSource.origStarts[matchIdx];
-  const end = normSource.origEnds[matchIdx + normQuote.length - 1];
-  if (start === undefined || end === undefined || end <= start) {
-    return null;
-  }
+  return { offset: null, matchStatus: null };
+}
 
-  return { start, end };
+/**
+ * Normalizes both `rawMessage` and `quote` to Unicode NFC (required for
+ * Tamil/Hindi combining vowel signs), then locates `quote` via exact or
+ * normalized substring matching.
+ */
+export function verifyQuoteOffset(
+  rawMessage: string,
+  quote: string | null | undefined
+): VerifiedOffset | null {
+  const match = verifyQuoteMatch(rawMessage, quote);
+  if (match.matchStatus === 'exact' || match.matchStatus === 'normalized') {
+    return match.offset;
+  }
+  return null;
 }
 
 export interface VerifiedAuditResult {
@@ -166,12 +282,22 @@ export function verifyAuditOutput(
       };
     }
 
-    const offset = verifyQuoteOffset(nfcRawMessage, item.verbatimQuote);
-    if (offset) {
+    const match = verifyQuoteMatch(nfcRawMessage, item.verbatimQuote);
+    if (match.offset) {
+      const matchedQuote =
+        match.matchStatus === 'paraphrased'
+          ? item.verbatimQuote
+          : nfcRawMessage.slice(match.offset.start, match.offset.end);
+      const resolvedValue =
+        item.tier === 'CONFIRMED' && item.value.trim().toLowerCase() === 'to be confirmed'
+          ? item.translatedGloss?.trim() || matchedQuote || item.label
+          : item.value;
       return {
         ...item,
-        verbatimQuote: nfcRawMessage.slice(offset.start, offset.end),
-        verifiedOffset: offset,
+        value: resolvedValue,
+        verbatimQuote: matchedQuote,
+        verifiedOffset: match.offset,
+        matchStatus: match.matchStatus,
         vagueTerm: item.vagueTerm ?? null,
         provenance
       };
@@ -185,6 +311,7 @@ export function verifyAuditOutput(
         value: 'To be confirmed',
         verbatimQuote: null,
         verifiedOffset: null,
+        matchStatus: null,
         vagueTerm: item.vagueTerm ?? null,
         provenance
       };
@@ -195,6 +322,7 @@ export function verifyAuditOutput(
       value: 'To be confirmed',
       verbatimQuote: null,
       verifiedOffset: null,
+      matchStatus: null,
       vagueTerm: item.vagueTerm ?? null,
       provenance
     };
@@ -202,24 +330,29 @@ export function verifyAuditOutput(
 
   const vagueTerms: VerifiedVagueTerm[] = [];
   for (const vt of audit.vagueTerms) {
-    const quoteOffset = verifyQuoteOffset(nfcRawMessage, vt.quote);
-    if (quoteOffset) {
+    const quoteMatch = verifyQuoteMatch(nfcRawMessage, vt.quote);
+    if (quoteMatch.offset) {
       vagueTerms.push({
         term: vt.term,
-        quote: nfcRawMessage.slice(quoteOffset.start, quoteOffset.end),
+        quote:
+          quoteMatch.matchStatus === 'paraphrased'
+            ? vt.quote
+            : nfcRawMessage.slice(quoteMatch.offset.start, quoteMatch.offset.end),
         risk: vt.risk,
-        verifiedOffset: quoteOffset
+        verifiedOffset: quoteMatch.offset,
+        matchStatus: quoteMatch.matchStatus
       });
       continue;
     }
 
-    const termOffset = verifyQuoteOffset(nfcRawMessage, vt.term);
-    if (termOffset) {
+    const termMatch = verifyQuoteMatch(nfcRawMessage, vt.term);
+    if (termMatch.offset) {
       vagueTerms.push({
         term: vt.term,
-        quote: nfcRawMessage.slice(termOffset.start, termOffset.end),
+        quote: nfcRawMessage.slice(termMatch.offset.start, termMatch.offset.end),
         risk: vt.risk,
-        verifiedOffset: termOffset
+        verifiedOffset: termMatch.offset,
+        matchStatus: termMatch.matchStatus
       });
       continue;
     }

@@ -24,7 +24,9 @@ const envSchema = z.object({
   CLARITY_LINK_TTL_DAYS: z.coerce.number().int().positive().default(7),
   AUDIT_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
   AUDIT_RATE_LIMIT_WINDOW_MIN: z.coerce.number().int().positive().default(15),
-  CLARITY_SUBMIT_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(5),
+  AI_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(60),
+  AI_RATE_LIMIT_WINDOW_MIN: z.coerce.number().int().positive().default(10),
+  CLARITY_SUBMIT_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(15),
   CLARITY_SUBMIT_RATE_LIMIT_WINDOW_MIN: z.coerce.number().int().positive().default(10),
   MAX_UPLOAD_FILE_MB: z.coerce.number().positive().default(5),
   MAX_UPLOAD_FILES: z.coerce.number().int().positive().default(3),
@@ -36,7 +38,7 @@ export type AppEnv = z.infer<typeof envSchema>;
 export function loadEnv(source: Record<string, string | undefined> = process.env): AppEnv {
   const parsed = envSchema.parse(source);
   if (parsed.NODE_ENV === 'production') {
-    if (!source.DATABASE_URL && !source.PGDATABASE) {
+    if (!source.VERCEL && !source.DATABASE_URL && !source.PGDATABASE) {
       throw new Error('DATABASE_URL (or PG* PostgreSQL env vars) is required in production.');
     }
     if (!source.ADAPTION_API_KEY) {

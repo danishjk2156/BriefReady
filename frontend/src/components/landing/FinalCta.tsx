@@ -20,17 +20,11 @@ export function FinalCta() {
         </p>
         <div className="mt-9 flex flex-col gap-3 sm:flex-row">
           <Link
-            href="/new"
+            href="/workspace"
             className="inline-flex h-12 items-center justify-center gap-2 rounded-[10px] bg-[var(--brand)] px-7 text-[15px] font-semibold text-[var(--on-brand)] transition-colors duration-200 hover:bg-[var(--brand-hover)]"
           >
-            Build Your Scope Atlas
+            Open Workspace
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </Link>
-          <Link
-            href="/start"
-            className="inline-flex h-12 items-center justify-center rounded-[10px] border border-[var(--ink-border)] bg-[var(--ink-raised)] px-7 text-[15px] font-semibold text-[var(--on-ink)] transition-colors duration-200 hover:border-[#3E4C4F]"
-          >
-            Personalise Workspace
           </Link>
         </div>
       </div>

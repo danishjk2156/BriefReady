@@ -47,12 +47,12 @@ export function LandingNav() {
           <ul className="hidden items-center gap-1 lg:flex">
             {LANDING_LINKS.map((link) => (
               <li key={link.href} className="shrink-0">
-                <a
+                <Link
                   href={link.href}
                   className="inline-flex whitespace-nowrap rounded-[8px] px-3 py-2 text-[13.5px] font-medium text-[#B8C1BE] transition-colors duration-200 hover:bg-white/[0.06] hover:text-[#F1F2EE]"
                 >
                   {link.label}
-                </a>
+                </Link>
               </li>
             ))}
           </ul>
@@ -60,7 +60,7 @@ export function LandingNav() {
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <ThemeToggle className="hidden !border-[#2E3638] !bg-[#1B2123] !text-[#D7DFDC] hover:!bg-[#242C2E] sm:inline-flex" />
             <Link
-              href="/new"
+              href="/workspace"
               className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[9px] bg-[var(--brand)] px-3 text-xs font-semibold text-[var(--on-brand)] transition-colors duration-200 hover:bg-[var(--brand-hover)] sm:px-4 sm:text-[13.5px]"
             >
               <span>Start Brief</span>
@@ -88,22 +88,22 @@ export function LandingNav() {
           <ul className="min-h-0 overflow-hidden border-t border-[#262E30] px-2 py-1.5" inert={!isOpen}>
             {LANDING_LINKS.map((link) => (
               <li key={link.href}>
-                <a
+                <Link
                   href={link.href}
                   onClick={close}
                   className="flex min-h-[44px] items-center rounded-[8px] px-3 text-[15px] font-medium text-[#E5EAE8] hover:bg-white/[0.06]"
                 >
                   {link.label}
-                </a>
+                </Link>
               </li>
             ))}
             <li>
               <Link
-                href="/start"
+                href="/workspace"
                 onClick={close}
                 className="flex min-h-[44px] items-center rounded-[8px] px-3 text-[15px] font-medium text-[#A7AFAB] hover:bg-white/[0.06] hover:text-[#F1F2EE]"
               >
-                Workspace Personalisation (/start)
+                Open Workspace
               </Link>
             </li>
             <li className="flex items-center justify-between border-t border-[#262E30] px-3 py-3 sm:hidden">

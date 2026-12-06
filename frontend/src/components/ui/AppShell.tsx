@@ -5,11 +5,11 @@ import { usePathname } from 'next/navigation';
 import { AppHeader } from '@/components/ui/AppHeader';
 import { PageScrollProgress } from '@/components/ui/PageScrollProgress';
 
-const OWN_CHROME_ROUTES = ['/', '/start'];
+const OWN_CHROME_ROUTES = ['/'];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() ?? '/';
-  const hasOwnChrome = OWN_CHROME_ROUTES.includes(pathname);
+  const hasOwnChrome = OWN_CHROME_ROUTES.includes(pathname) || pathname.startsWith('/workspace');
   const isClientRoute = pathname.startsWith('/c/');
 
   return (

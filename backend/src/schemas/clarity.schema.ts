@@ -18,19 +18,43 @@ export const clarityTranslationsMapSchema = z.object({
   hi: z.array(translatedQuestionVariantSchema)
 });
 
-export const clarityAnswerByQuestionSchema = z.object({
-  questionId: z.string().min(1),
-  answer: z.string().trim().min(1, 'Answer cannot be empty.').max(2000),
-  isCustom: z.boolean().optional().default(false),
-  language: clarityLanguageSchema.optional()
-});
+export const DELEGATED_ENGLISH_VALUE = "Delegated to freelancer's professional discretion";
 
-export const clarityAnswerByItemSchema = z.object({
-  itemId: z.string().min(1),
-  value: z.string().trim().min(1, 'Answer cannot be empty.').max(2000),
-  isCustom: z.boolean().optional().default(true),
-  language: clarityLanguageSchema.optional()
-});
+export const clarityAnswerByQuestionSchema = z
+  .object({
+    questionId: z.string().min(1),
+    answer: z.string().trim().max(2000).optional().default(''),
+    isCustom: z.boolean().optional().default(false),
+    delegatedToFreelancer: z.boolean().optional().default(false),
+    language: clarityLanguageSchema.optional()
+  })
+  .superRefine((val, ctx) => {
+    if (!val.delegatedToFreelancer && val.answer.trim().length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Answer cannot be empty.',
+        path: ['answer']
+      });
+    }
+  });
+
+export const clarityAnswerByItemSchema = z
+  .object({
+    itemId: z.string().min(1),
+    value: z.string().trim().max(2000).optional().default(''),
+    isCustom: z.boolean().optional().default(true),
+    delegatedToFreelancer: z.boolean().optional().default(false),
+    language: clarityLanguageSchema.optional()
+  })
+  .superRefine((val, ctx) => {
+    if (!val.delegatedToFreelancer && val.value.trim().length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Answer cannot be empty.',
+        path: ['value']
+      });
+    }
+  });
 
 export const clarityAnswerInputSchema = z.union([
   clarityAnswerByQuestionSchema,
@@ -40,8 +64,18 @@ export const clarityAnswerInputSchema = z.union([
 export const claritySubmitSchema = z.object({
   answers: z
     .array(clarityAnswerInputSchema)
-    .min(1, 'At least one question answer must be submitted.')
+    .min(1, 'At least one question answer must be submitted.'),
+  signerName: z.string().trim().max(120).optional(),
+  signerRole: z.string().trim().max(120).optional(),
+  acknowledged: z.boolean().optional(),
+  requireSignOff: z.boolean().optional()
 });
+
+export interface ClarityFlaggedField {
+  questionId: string;
+  itemId: string;
+  reason: string;
+}
 
 export type TranslatedQuestionVariant = z.infer<typeof translatedQuestionVariantSchema>;
 export type ClarityTranslationsMap = z.infer<typeof clarityTranslationsMapSchema>;
@@ -53,6 +87,7 @@ export interface NormalizedClarityAnswer {
   itemId?: string;
   answer: string;
   isCustom: boolean;
+  delegatedToFreelancer?: boolean;
   language?: ClarityLanguage;
   englishGloss?: string | null;
 }
@@ -61,18 +96,21 @@ export function normalizeClarityAnswers(
   answers: ClarityAnswerInput[]
 ): NormalizedClarityAnswer[] {
   return answers.map((a) => {
+    const delegated = Boolean(a.delegatedToFreelancer);
     if ('questionId' in a) {
       return {
         questionId: a.questionId,
-        answer: a.answer,
+        answer: delegated ? DELEGATED_ENGLISH_VALUE : a.answer,
         isCustom: a.isCustom ?? false,
+        delegatedToFreelancer: delegated,
         language: a.language
       };
     }
     return {
       itemId: a.itemId,
-      answer: a.value,
+      answer: delegated ? DELEGATED_ENGLISH_VALUE : a.value,
       isCustom: a.isCustom ?? true,
+      delegatedToFreelancer: delegated,
       language: a.language
     };
   });

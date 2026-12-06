@@ -192,7 +192,8 @@ export function useSpeechToText({
 
       recorder.onstop = async () => {
         stream.getTracks().forEach((track) => track.stop());
-        const blob = new Blob(chunksRef.current, { type: 'audio/webm' });
+        const mimeType = recorder.mimeType || 'audio/webm';
+        const blob = new Blob(chunksRef.current, { type: mimeType });
         if (blob.size === 0) return;
 
         setIsTranscribing(true);

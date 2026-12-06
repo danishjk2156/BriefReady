@@ -46,6 +46,16 @@ export function buildHistory(brief: BriefDetail): HistoryEvent[] {
     if (valid(brief.lockedAt)) {
       out.push({ id: 'lock', at: brief.lockedAt, source: 'Baseline Lock', title: 'Baseline locked' });
     }
+    for (const sc of brief.scopeChecks ?? []) {
+      if (!valid(sc.checkedAt)) continue;
+      out.push({
+        id: `scope:${sc.checkedAt}`,
+        at: sc.checkedAt,
+        source: 'ScopeGuard',
+        title: `Scope check: ${sc.summary.outOfScopeCount} out-of-scope · ${sc.summary.greyAreaCount} grey · ${sc.summary.inScopeCount} in-scope`,
+        detail: `${sc.diffs.length} client clause${sc.diffs.length === 1 ? '' : 's'} checked against baseline`,
+      });
+    }
     return out.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   }
 

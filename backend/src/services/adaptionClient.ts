@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { env } from '../config/env.js';
 import { AppError } from '../middleware/errorHandler.js';
 
@@ -76,6 +77,10 @@ export function extractOutputText(payload: RawResponsesApiOutput): string | null
   }
 
   return null;
+}
+
+export function buildFlatJsonSchema(schema: z.ZodTypeAny): Record<string, unknown> {
+  return z.toJSONSchema(schema, { unrepresentable: 'any' }) as Record<string, unknown>;
 }
 
 export class AdaptionResponsesClient implements VisionOcrRunner, StreamingTextRunner {
@@ -323,6 +328,19 @@ export class AdaptionResponsesClient implements VisionOcrRunner, StreamingTextRu
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  public async generateStructuredJson<T>(
+    schema: z.ZodType<T>,
+    request: Omit<AdaptionTextRequest, 'textFormat'>
+  ): Promise<T> {
+    const raw = await this.generateText({
+      ...request,
+      reasoningEffort: 'none',
+      textFormat: { type: 'json_object' }
+    });
+    const trimmed = raw.trim().replace(/^```(?:json)?\s*\r?\n([\s\S]*?)\r?\n```$/i, '$1').trim();
+    return schema.parse(JSON.parse(trimmed));
   }
 
   public async extractTextFromImage(input: {

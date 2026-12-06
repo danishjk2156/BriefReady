@@ -23,26 +23,38 @@ export function AppHeader({ variant = 'workspace' }: AppHeaderProps) {
                 href="/"
                 className="hidden rounded-[8px] px-3 py-1.5 text-xs font-medium text-[#A7AFAB] transition-colors hover:bg-white/[0.06] hover:text-[#F1F2EE] md:inline-flex"
               >
-                Overview
+                Title
               </Link>
               <Link
-                href="/dashboard"
+                href="/#how-it-works"
+                className="hidden rounded-[8px] px-3 py-1.5 text-xs font-medium text-[#A7AFAB] transition-colors hover:bg-white/[0.06] hover:text-[#F1F2EE] lg:inline-flex"
+              >
+                Details
+              </Link>
+              <Link
+                href="/workspace"
                 className="hidden rounded-[8px] px-3 py-1.5 text-xs font-medium text-[#E5EAE8] transition-colors hover:bg-white/[0.06] hover:text-[#2BC0AE] sm:inline-flex"
               >
-                Command Center
+                Main
               </Link>
               <Link
-                href="/start"
-                className="hidden rounded-[8px] px-3 py-1.5 text-xs font-medium text-[#A7AFAB] transition-colors hover:bg-white/[0.06] hover:text-[#F1F2EE] md:inline-flex"
+                href="/workflow-3d"
+                className="hidden rounded-[8px] px-3 py-1.5 text-xs font-medium text-[#E5EAE8] transition-colors hover:bg-white/[0.06] hover:text-[#2BC0AE] sm:inline-flex"
               >
-                Preferences
+                3D Workflow
               </Link>
               <Link
-                href="/new"
-                className="inline-flex h-9 items-center gap-1.5 rounded-[9px] bg-[var(--brand)] max-md:h-11 px-3.5 text-xs font-semibold text-[var(--on-brand)] transition-colors hover:bg-[var(--brand-hover)]"
+                href="/#trust"
+                className="hidden rounded-[8px] px-3 py-1.5 text-xs font-medium text-[#A7AFAB] transition-colors hover:bg-white/[0.06] hover:text-[#F1F2EE] lg:inline-flex"
+              >
+                Extra Details
+              </Link>
+              <Link
+                href="/workspace/new"
+                className="inline-flex h-9 items-center gap-1.5 rounded-[9px] bg-[var(--brand)] px-3.5 text-xs font-semibold text-[var(--on-brand)] transition-colors hover:bg-[var(--brand-hover)]"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>New Brief</span>
+                <span>New Project</span>
               </Link>
             </>
           ) : (

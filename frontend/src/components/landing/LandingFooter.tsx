@@ -25,11 +25,8 @@ export function LandingFooter() {
                 {link.label}
               </a>
             ))}
-            <Link href="/start" className="font-semibold text-[var(--on-ink)] hover:underline">
-              Start Your Brief
-            </Link>
-            <Link href="/new" className="text-[var(--on-ink-muted)] hover:text-[var(--on-ink)]">
-              Skip to intake
+            <Link href="/workspace" className="font-semibold text-[var(--on-ink)] hover:underline">
+              Open Workspace
             </Link>
           </nav>
         </div>

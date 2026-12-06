@@ -5,13 +5,23 @@ import type {
   AuditRequestPayload,
   BackendHealthResponse,
   BriefDetail,
+  ClarityDraftState,
   ClarityLanguage,
   ClarityLinkLoadResponse,
   ClaritySubmitPayload,
   ClaritySubmitResponse,
+  ClientQuestion,
   FollowUpResponse,
   PatchBriefPayload,
+  ProjectSummary,
+  ProjectType,
+  ReplySyncProposal,
   ScopeCheckResponse,
+  ScopeReplyTone,
+  SendWorkspaceMessageResponse,
+  WorkspaceChat,
+  WorkspaceMessage,
+  WorkspaceProject,
 } from '@/types/brief';
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || '/api').replace(/\/$/, '');
@@ -80,7 +90,8 @@ function toSarvamLocale(languageCode: string): 'en-IN' | 'ta-IN' | 'hi-IN' {
  */
 export function normalizeBriefDetail(raw: Partial<BriefDetail> & { id: string }): BriefDetail {
   const items = Array.isArray(raw.items) ? raw.items : [];
-  const readiness = summarizeReadiness(items);
+  const collisions = Array.isArray(raw.collisions) ? raw.collisions : [];
+  const readiness = summarizeReadiness(items, collisions, raw.readinessBreakdown);
   return {
     id: raw.id,
     title: raw.title ?? 'Untitled Scope Brief',
@@ -88,7 +99,8 @@ export function normalizeBriefDetail(raw: Partial<BriefDetail> & { id: string })
     detectedLanguage: raw.detectedLanguage ?? 'en',
     outputLanguage: raw.outputLanguage ?? 'en',
     analysisEngine: raw.analysisEngine ?? (IS_EXTERNAL_BACKEND ? 'adaption' : 'rules'),
-    readinessScore: typeof raw.readinessScore === 'number' ? raw.readinessScore : readiness.score,
+    readinessScore:
+      typeof raw.readinessScore === 'number' ? raw.readinessScore : readiness.score,
     isLocked: Boolean(raw.isLocked),
     lockedAt: raw.lockedAt ?? null,
     items,
@@ -101,6 +113,12 @@ export function normalizeBriefDetail(raw: Partial<BriefDetail> & { id: string })
           options: q.options ?? undefined,
         }))
       : [],
+    rubricCoverage: raw.rubricCoverage,
+    collisions,
+    explicitExclusions: Array.isArray(raw.explicitExclusions) ? raw.explicitExclusions : [],
+    acceptanceCriteria: Array.isArray(raw.acceptanceCriteria) ? raw.acceptanceCriteria : [],
+    readinessBreakdown: raw.readinessBreakdown,
+    clarityDraft: raw.clarityDraft ?? null,
     activeClarityLink: raw.activeClarityLink ?? null,
     clarityReceipt: Array.isArray(raw.clarityReceipt) ? raw.clarityReceipt : [],
     events: Array.isArray(raw.events) ? raw.events : undefined,
@@ -262,7 +280,15 @@ export const apiClient = {
       } catch {
         // ignore non-json error bodies
       }
-      throw new ApiError(message, response.status, undefined, undefined, code);
+      const retryHeader = response.headers.get('Retry-After');
+      const retryAfterSeconds = retryHeader ? Number.parseInt(retryHeader, 10) : undefined;
+      throw new ApiError(
+        message,
+        response.status,
+        Number.isFinite(retryAfterSeconds) ? retryAfterSeconds : undefined,
+        undefined,
+        code
+      );
     }
 
     const contentType = response.headers.get('content-type') || '';
@@ -345,15 +371,35 @@ export const apiClient = {
       const nextItems = base.items.map((item) => {
         if (item.id !== itemId) return item;
         if (leaveUndecided) {
-          return { ...item };
+          return {
+            ...item,
+            confirmationState: 'UNDECIDED' as const,
+            provenance: {
+              source: 'Manual Edit' as const,
+              timestamp: now,
+            },
+          };
         }
-        const nextTier = asAssumption
-          ? ('UNCLEAR' as const)
-          : tier ?? (value.trim().toLowerCase() !== 'to be confirmed' ? ('CONFIRMED' as const) : item.tier);
+        if (asAssumption) {
+          return {
+            ...item,
+            value: value.trim(),
+            tier: 'UNCLEAR' as const,
+            confirmationState: 'FREELANCER_ASSUMPTION' as const,
+            provenance: {
+              source: 'Freelancer Draft' as const,
+              timestamp: now,
+            },
+          };
+        }
+        const nextTier =
+          tier ?? (value.trim().toLowerCase() !== 'to be confirmed' ? ('CONFIRMED' as const) : item.tier);
         return {
           ...item,
           value: value.trim(),
           tier: nextTier,
+          confirmationState:
+            nextTier === 'CONFIRMED' ? ('CLIENT_CONFIRMED' as const) : item.confirmationState,
           provenance: {
             source: 'Manual Edit' as const,
             timestamp: now,
@@ -362,6 +408,8 @@ export const apiClient = {
       });
 
       const nextQuestions = leaveUndecided
+        ? base.questions.map((q) => (q.itemId === itemId ? { ...q, deferred: true } : q))
+        : asAssumption
         ? base.questions
         : base.questions.filter((q) => q.itemId !== itemId);
 
@@ -376,6 +424,9 @@ export const apiClient = {
         questions: nextQuestions,
         unsettledDecisions: nextDecisions,
         checklist: payload.checklist,
+        collisions: payload.collisions,
+        explicitExclusions: payload.explicitExclusions,
+        acceptanceCriteria: payload.acceptanceCriteria,
       };
     }
 
@@ -398,17 +449,45 @@ export const apiClient = {
     });
   },
 
-  async lockBrief(id: string): Promise<BriefDetail> {
+  draftClarityLink(id: string): Promise<ClarityDraftState> {
+    return request<ClarityDraftState>(`/briefs/${encodeURIComponent(id)}/clarity/draft`, {
+      method: 'POST',
+    });
+  },
+
+  publishClarityLink(id: string, questions?: ClientQuestion[]): Promise<ActiveClarityLink> {
+    return request<ActiveClarityLink>(`/briefs/${encodeURIComponent(id)}/clarity/publish`, {
+      method: 'PATCH',
+      body: JSON.stringify(questions ? { questions } : {}),
+    });
+  },
+
+  syncClientReply(id: string, replyText: string): Promise<ReplySyncProposal> {
+    return request<ReplySyncProposal>(`/briefs/${encodeURIComponent(id)}/sync-reply`, {
+      method: 'POST',
+      body: JSON.stringify({ replyText }),
+    });
+  },
+
+  async lockBrief(
+    id: string,
+    options?: { waiveCritical?: boolean; waiverReason?: string }
+  ): Promise<BriefDetail> {
     const raw = await request<BriefDetail>(`/briefs/${encodeURIComponent(id)}/lock`, {
       method: 'POST',
+      body: options ? JSON.stringify(options) : undefined,
     });
     return normalizeBriefDetail(raw);
   },
 
-  checkScopeCreep(id: string, newMessage: string): Promise<ScopeCheckResponse> {
+  checkScopeCreep(
+    id: string,
+    newMessage: string,
+    tone: ScopeReplyTone = 'collaborative'
+  ): Promise<ScopeCheckResponse> {
     return request<ScopeCheckResponse>(`/briefs/${encodeURIComponent(id)}/scope-check`, {
       method: 'POST',
-      body: JSON.stringify({ newMessage }),
+      body: JSON.stringify({ newMessage, tone }),
     });
   },
 
@@ -469,4 +548,168 @@ export const apiClient = {
       body: formData,
     });
   },
+
+  async listProjects(): Promise<ProjectSummary[]> {
+    const res = await request<{ projects: ProjectSummary[] }>('/projects', {
+      method: 'GET',
+      cache: 'no-store',
+    });
+    return res.projects ?? [];
+  },
+
+  createProject(payload?: {
+    title?: string;
+    outputLanguage?: ClarityLanguage;
+    initialChatTitle?: string;
+  }): Promise<WorkspaceProject> {
+    return request<WorkspaceProject>('/projects', {
+      method: 'POST',
+      body: JSON.stringify(payload ?? {}),
+    });
+  },
+
+  getProject(projectId: string): Promise<WorkspaceProject> {
+    return request<WorkspaceProject>(`/projects/${encodeURIComponent(projectId)}`, {
+      method: 'GET',
+      cache: 'no-store',
+    });
+  },
+
+  patchProject(
+    projectId: string,
+    patch: {
+      expectedVersion?: number;
+      title?: string;
+      outputLanguage?: ClarityLanguage;
+      projectType?: ProjectType;
+      items?: BriefDetail['items'];
+      checklist?: BriefDetail['checklist'];
+      questions?: BriefDetail['questions'];
+      explicitExclusions?: BriefDetail['explicitExclusions'];
+      acceptanceCriteria?: BriefDetail['acceptanceCriteria'];
+      collisions?: BriefDetail['collisions'];
+    }
+  ): Promise<WorkspaceProject> {
+    return request<WorkspaceProject>(`/projects/${encodeURIComponent(projectId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  },
+
+  deleteProject(projectId: string): Promise<void> {
+    return request<void>(`/projects/${encodeURIComponent(projectId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  createProjectChat(projectId: string, title?: string): Promise<WorkspaceChat> {
+    return request<WorkspaceChat>(`/projects/${encodeURIComponent(projectId)}/chats`, {
+      method: 'POST',
+      body: JSON.stringify(title ? { title } : {}),
+    });
+  },
+
+  async listChatMessages(projectId: string, chatId: string): Promise<WorkspaceMessage[]> {
+    const res = await request<{ messages: WorkspaceMessage[] }>(
+      `/projects/${encodeURIComponent(projectId)}/chats/${encodeURIComponent(chatId)}/messages`,
+      { method: 'GET', cache: 'no-store' }
+    );
+    return res.messages ?? [];
+  },
+
+  sendProjectChatMessage(
+    projectId: string,
+    chatId: string,
+    payload: {
+      content: string;
+      sourceType?: 'paste' | 'dictate' | 'ocr' | 'instruction' | 'clarity_sync';
+      outputLanguage?: ClarityLanguage;
+      tone?: ScopeReplyTone;
+      applyChangeOrder?: boolean;
+    }
+  ): Promise<SendWorkspaceMessageResponse> {
+    return request<SendWorkspaceMessageResponse>(
+      `/projects/${encodeURIComponent(projectId)}/chats/${encodeURIComponent(chatId)}/message`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    );
+  },
+
+  lockProject(
+    projectId: string,
+    options?: { waiveCritical?: boolean; waiverReason?: string }
+  ): Promise<WorkspaceProject> {
+    return request<WorkspaceProject>(`/projects/${encodeURIComponent(projectId)}/lock`, {
+      method: 'POST',
+      body: options ? JSON.stringify(options) : undefined,
+    });
+  },
+
+  publishProjectClarityLink(
+    projectId: string,
+    questions?: BriefDetail['questions']
+  ): Promise<ActiveClarityLink & { whatsAppInviteText?: string }> {
+    return request<ActiveClarityLink & { whatsAppInviteText?: string }>(
+      `/projects/${encodeURIComponent(projectId)}/clarity/publish`,
+      {
+        method: 'POST',
+        body: JSON.stringify(questions && questions.length > 0 ? { questions } : {}),
+      }
+    );
+  },
+
+  async downloadProjectDocx(projectId: string, fallbackSlug = 'BriefReady_Scope'): Promise<void> {
+    const url = `${API_BASE}/projects/${encodeURIComponent(projectId)}/export/docx`;
+    const response = await fetch(url, {
+      method: 'GET',
+      credentials: 'include',
+    });
+    if (!response.ok) {
+      throw new ApiError('Could not compile .docx export.', response.status, undefined, undefined, 'DOCX_EXPORT_FAILED');
+    }
+    const blob = await response.blob();
+    const disposition = response.headers.get('Content-Disposition') ?? '';
+    const match = /filename="([^"]+)"/.exec(disposition);
+    const filename = match?.[1] ?? `${fallbackSlug}.docx`;
+
+    const objectUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = objectUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(objectUrl);
+  },
 };
+
+export function workspaceProjectToBriefDetail(project: WorkspaceProject): BriefDetail {
+  return normalizeBriefDetail({
+    id: project.id,
+    title: project.title,
+    rawMessage: project.rawMessage,
+    detectedLanguage: 'en',
+    outputLanguage: project.outputLanguage,
+    isLocked: project.status === 'locked' || Boolean(project.briefData.isLocked),
+    lockedAt: project.briefData.lockedAt ?? null,
+    items: project.briefData.items,
+    vagueTerms: project.briefData.vagueTerms,
+    unsettledDecisions: project.briefData.unsettledDecisions,
+    checklist: project.briefData.checklist,
+    questions: project.briefData.questions,
+    rubricCoverage: project.briefData.rubricCoverage,
+    collisions: project.briefData.collisions,
+    explicitExclusions: project.briefData.explicitExclusions,
+    acceptanceCriteria: project.briefData.acceptanceCriteria,
+    readinessBreakdown: project.briefData.readinessBreakdown,
+    clarityDraft: project.briefData.clarityDraft,
+    activeClarityLink: project.activeClarityLink,
+    clarityReceipt: project.clarityReceipt,
+    provenanceLogs: project.provenanceLogs,
+    scopeChecks: project.briefData.scopeChecks,
+    createdAt: project.createdAt,
+    updatedAt: project.updatedAt,
+  });
+}

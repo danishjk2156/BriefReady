@@ -23,7 +23,7 @@ export function SamplePromptChips({ onSelect, disabled = false }: SamplePromptCh
             type="button"
             disabled={disabled}
             onClick={() => onSelect(sample)}
-            className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-3.5 py-1.5 max-md:min-h-11 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--brand)] hover:bg-[var(--brand-soft)] disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--brand)] hover:bg-[var(--brand-soft)] disabled:opacity-50"
           >
             <span>{sample.title}</span>
             <span className="rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">

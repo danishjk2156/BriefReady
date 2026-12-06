@@ -25,10 +25,10 @@ export function HeroSection() {
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Link
-                href="/new"
+                href="/workspace"
                 className="inline-flex h-12 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-[10px] bg-[var(--brand)] px-6 text-[15px] font-semibold text-[var(--on-brand)] transition-colors duration-200 hover:bg-[var(--brand-hover)]"
               >
-                Build Your Scope Atlas
+                Open Workspace
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
               <a
@@ -39,13 +39,9 @@ export function HeroSection() {
               </a>
             </div>
             <p className="mt-5 text-[12.5px] text-[#8E9895]">
-              Direct intake at{' '}
-              <Link href="/new" className="font-medium text-[#C9D2CF] hover:text-white">
-                /new
-              </Link>{' '}
-              · Optional personalisation at{' '}
-              <Link href="/start" className="font-medium text-[#C9D2CF] underline decoration-[#4C585B] underline-offset-4 hover:text-white">
-                /start
+              Direct intake &amp; live brief editing in{' '}
+              <Link href="/workspace" className="font-medium text-[#C9D2CF] underline decoration-[#4C585B] underline-offset-4 hover:text-white">
+                /workspace
               </Link>
             </p>
           </div>

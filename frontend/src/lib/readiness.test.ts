@@ -45,6 +45,10 @@ describe('readiness helpers', () => {
       missingCount: 1,
       totalCount: 3,
       score: 33,
+      openCriticalCount: 0,
+      openWarningCount: 0,
+      cappedAt79: false,
     });
+    expect(calculateReadinessScore(5, 0, 0, 1, 0)).toBe(79);
   });
 });
