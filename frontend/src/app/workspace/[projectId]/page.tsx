@@ -5,6 +5,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 import { BriefSlideOverPanel, type SlideOverTab } from '@/components/claude-workspace/BriefSlideOverPanel';
 import { ChatCanvas } from '@/components/claude-workspace/ChatCanvas';
+import { ProjectSidebar } from '@/components/claude-workspace/ProjectSidebar';
 import { WorkspaceHeader } from '@/components/claude-workspace/WorkspaceHeader';
 import { LockBaselineDialog } from '@/components/journey/LockBaselineDialog';
 import { useToast } from '@/components/ui/Toast';
@@ -59,6 +60,7 @@ export default function ProjectWorkspacePage() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [activeChatId, setActiveChatId] = useState<string>('');
   const [messages, setMessages] = useState<WorkspaceMessage[]>([]);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isBriefOpen, setIsBriefOpen] = useState(false);
   const [panelTab, setPanelTab] = useState<SlideOverTab>('brief');
   const [changedIds, setChangedIds] = useState<Set<string>>(new Set());
@@ -324,18 +326,55 @@ export default function ProjectWorkspacePage() {
     <div className="flex h-screen flex-col overflow-hidden bg-[var(--bg-canvas)]">
       <WorkspaceHeader
         project={project}
-        projects={projects}
-        activeChatId={activeChatId}
-        onSelectChat={(cid) => setActiveChatId(cid)}
-        onCreateChat={handleCreateChat}
-        onCreateProject={handleCreateProject}
-        onSelectProject={(pid) => router.push(`/workspace/${pid}`)}
+        isSidebarOpen={isSidebarOpen}
+        onToggleSidebar={() => setIsSidebarOpen((v) => !v)}
         isBriefOpen={isBriefOpen}
         onToggleBrief={() => setIsBriefOpen((v) => !v)}
         onRenameProject={(title) => applyInlinePatch({ title }, 'Project renamed.')}
       />
 
       <div className="relative flex h-[calc(100vh-44px)] overflow-hidden">
+        <ProjectSidebar
+          isOpen={isSidebarOpen}
+          projects={projects}
+          activeProject={project}
+          activeChatId={activeChatId}
+          onSelectChat={(cid) => setActiveChatId(cid)}
+          onCreateChat={handleCreateChat}
+          onCreateProject={handleCreateProject}
+          onOpenLiveBrief={() => {
+            setPanelTab('brief');
+            setIsBriefOpen(true);
+          }}
+          onSelectProject={(pid) => router.push(`/workspace/${pid}`)}
+          onRenameProject={async (pid, nextTitle) => {
+            if (pid === project.id) {
+              await applyInlinePatch({ title: nextTitle }, 'Project renamed.');
+              setProjects((prev) =>
+                prev.map((p) => (p.id === pid ? { ...p, title: nextTitle } : p))
+              );
+            } else {
+              await apiClient.patchProject(pid, { title: nextTitle });
+              setProjects((prev) =>
+                prev.map((p) => (p.id === pid ? { ...p, title: nextTitle } : p))
+              );
+              showToast('Project renamed.', 'success');
+            }
+          }}
+          onDeleteProject={async (pid) => {
+            await apiClient.deleteProject(pid);
+            const remaining = projects.filter((p) => p.id !== pid);
+            setProjects(remaining);
+            showToast('Project deleted.', 'success');
+            if (pid === project.id) {
+              if (remaining.length > 0) {
+                router.replace(`/workspace/${remaining[0]!.id}`);
+              } else {
+                router.replace('/workspace');
+              }
+            }
+          }}
+        />
 
         <ChatCanvas
           project={project}
