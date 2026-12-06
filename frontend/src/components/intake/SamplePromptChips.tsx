@@ -1,34 +1,37 @@
-'use client'
+'use client';
 
-import React from 'react'
-import { Sparkles } from 'lucide-react'
-import { SAMPLE_CLIENT_PROMPTS, type SamplePrompt } from '@/lib/i18n'
+import React from 'react';
+import { FileText } from 'lucide-react';
+import { SAMPLE_PROMPTS, type SamplePrompt } from '@/lib/i18n';
 
-interface SamplePromptChipsProps {
-  onSelect: (sample: SamplePrompt) => void
-  disabled?: boolean
+export interface SamplePromptChipsProps {
+  onSelect: (sample: SamplePrompt) => void;
+  disabled?: boolean;
 }
 
 export function SamplePromptChips({ onSelect, disabled = false }: SamplePromptChipsProps) {
   return (
     <div className="space-y-2">
       <p className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-muted)]">
-        <Sparkles className="h-3.5 w-3.5 text-[var(--brand)]" />
-        Try a sample messy client request:
+        <FileText className="h-3.5 w-3.5 text-[var(--brand)]" aria-hidden="true" />
+        Sample requests (illustrative, not real client data):
       </p>
       <div className="flex flex-wrap gap-2">
-        {SAMPLE_CLIENT_PROMPTS.map((sample) => (
+        {SAMPLE_PROMPTS.map((sample) => (
           <button
             key={sample.id}
             type="button"
             disabled={disabled}
             onClick={() => onSelect(sample)}
-            className="rounded-full border border-[var(--border)] bg-[var(--bg-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--brand)] hover:text-[var(--text-primary)] disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--brand)] hover:bg-[var(--brand-soft)] disabled:opacity-50"
           >
-            {sample.label}
+            <span>{sample.title}</span>
+            <span className="rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+              {sample.badge}
+            </span>
           </button>
         ))}
       </div>
     </div>
-  )
+  );
 }

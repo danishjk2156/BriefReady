@@ -1,0 +1,351 @@
+'use client';
+
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Download,
+  FileText,
+  GripVertical,
+  Link2,
+  Lock,
+  MessageSquareWarning,
+  X,
+} from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+import type {
+  AcceptanceCriterion,
+  ActiveClarityLink,
+  ClientQuestion,
+  ExplicitExclusion,
+  ProjectType,
+  WorkspaceProject,
+} from '@/types/brief';
+import { BriefDocxView } from './BriefDocxView';
+import { ClarifyEditorTab } from './ClarifyEditorTab';
+
+export type SlideOverTab = 'brief' | 'clarify';
+
+const MIN_WIDTH_PX = 340;
+const SNAP_CLOSE_THRESHOLD_PX = 220;
+const DEFAULT_WIDTH_PX = 540;
+const WIDTH_STORAGE_KEY = 'briefready_slide_panel_width';
+
+export interface BriefSlideOverPanelProps {
+  project: WorkspaceProject;
+  isOpen: boolean;
+  activeTab: SlideOverTab;
+  onTabChange: (tab: SlideOverTab) => void;
+  onOpen: () => void;
+  onClose: () => void;
+  changedIds: Set<string>;
+  isDownloadingDocx: boolean;
+  isPublishingClarity: boolean;
+  onDownloadDocx: () => Promise<void>;
+  onOpenLockDialog: () => void;
+  onSaveItemEdit: (itemId: string, newValue: string) => Promise<void>;
+  onDeleteItem: (itemId: string) => Promise<void>;
+  onAddExclusion: (text: string, origin?: ExplicitExclusion['origin']) => Promise<void>;
+  onRemoveExclusion: (id: string) => Promise<void>;
+  onSaveAcceptance: (criterion: AcceptanceCriterion) => Promise<void>;
+  onPublishClarity: (
+    questions: ClientQuestion[]
+  ) => Promise<(ActiveClarityLink & { whatsAppInviteText?: string }) | null>;
+  onChangeProjectType: (projectType: ProjectType) => Promise<void>;
+}
+
+export function BriefSlideOverPanel({
+  project,
+  isOpen,
+  activeTab,
+  onTabChange,
+  onOpen,
+  onClose,
+  changedIds,
+  isDownloadingDocx,
+  isPublishingClarity,
+  onDownloadDocx,
+  onOpenLockDialog,
+  onSaveItemEdit,
+  onDeleteItem,
+  onAddExclusion,
+  onRemoveExclusion,
+  onSaveAcceptance,
+  onPublishClarity,
+  onChangeProjectType,
+}: BriefSlideOverPanelProps) {
+  const [panelWidthPx, setPanelWidthPx] = useState<number>(DEFAULT_WIDTH_PX);
+  const [isDragging, setIsDragging] = useState(false);
+  const [isDesktop, setIsDesktop] = useState(true);
+  const dragStateRef = useRef<{ startX: number; startWidth: number; opening: boolean } | null>(null);
+
+  useEffect(() => {
+    const updateViewport = () => setIsDesktop(window.innerWidth >= 1024);
+    updateViewport();
+    try {
+      const saved = Number(window.localStorage.getItem(WIDTH_STORAGE_KEY));
+      if (!Number.isNaN(saved) && saved >= MIN_WIDTH_PX) {
+        setPanelWidthPx(saved);
+      }
+    } catch {
+      // ignore localStorage restrictions
+    }
+    window.addEventListener('resize', updateViewport);
+    return () => window.removeEventListener('resize', updateViewport);
+  }, []);
+
+  const startDrag = (e: React.PointerEvent<HTMLElement>, openingFromEdge = false) => {
+    const target = e.target as HTMLElement;
+    if (!openingFromEdge && target.closest('button, a, input')) return;
+
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setIsDragging(true);
+    dragStateRef.current = {
+      startX: e.clientX,
+      startWidth: openingFromEdge ? 0 : panelWidthPx,
+      opening: openingFromEdge,
+    };
+  };
+
+  const moveDrag = (e: React.PointerEvent<HTMLElement>) => {
+    const state = dragStateRef.current;
+    if (!state) return;
+    const maxW = Math.max(460, Math.round(window.innerWidth * 0.72));
+    // Moving left (smaller clientX) widens the right-side panel; moving right narrows/closes it
+    const deltaLeft = state.startX - e.clientX;
+    const nextW = Math.max(120, Math.min(maxW, state.startWidth + deltaLeft));
+    if (state.opening && nextW > 140 && !isOpen) {
+      onOpen();
+      state.opening = false;
+    }
+    setPanelWidthPx(nextW);
+  };
+
+  const endDrag = (e: React.PointerEvent<HTMLElement>) => {
+    const state = dragStateRef.current;
+    if (!state) return;
+    dragStateRef.current = null;
+    setIsDragging(false);
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore if already released
+    }
+
+    const deltaMoved = Math.abs(state.startX - e.clientX);
+    if (state.opening && deltaMoved < 6) {
+      setPanelWidthPx(DEFAULT_WIDTH_PX);
+      onOpen();
+      return;
+    }
+
+    if (panelWidthPx < SNAP_CLOSE_THRESHOLD_PX) {
+      setPanelWidthPx(DEFAULT_WIDTH_PX);
+      onClose();
+      return;
+    }
+
+    const clamped = Math.max(MIN_WIDTH_PX, panelWidthPx);
+    setPanelWidthPx(clamped);
+    try {
+      window.localStorage.setItem(WIDTH_STORAGE_KEY, String(clamped));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const slug =
+    project.title
+      .replace(/[^a-zA-Z0-9]+/g, '_')
+      .replace(/^_|_$/g, '') || 'BriefReady_Scope';
+  const openCount = project.briefData.items.filter((i) => i.tier !== 'CONFIRMED').length;
+  const clarifyCount = Math.max(openCount, project.briefData.questions.length);
+  const isLocked = project.status === 'locked' || Boolean(project.briefData.isLocked);
+
+  return (
+    <>
+      {/* Subtle pull-left edge tab when Brief is closed */}
+      {!isOpen ? (
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label="Press and drag left or click to open Live Brief"
+          title="Click or drag left to open Brief"
+          onPointerDown={(e) => startDrag(e, true)}
+          onPointerMove={moveDrag}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') onOpen();
+          }}
+          className="fixed right-0 top-1/2 z-20 flex -translate-y-1/2 cursor-grab touch-none select-none flex-col items-center gap-1 rounded-l-[10px] border border-r-0 border-[var(--border)] bg-[var(--bg-surface)] px-1.5 py-3 text-[var(--text-muted)] shadow-subtle transition-colors hover:border-[var(--brand)] hover:text-[var(--brand)] active:cursor-grabbing"
+        >
+          <GripVertical className="h-4 w-4" aria-hidden="true" />
+          <span className="font-mono text-[9px] font-bold tracking-wider [writing-mode:vertical-rl]">
+            BRIEF
+          </span>
+        </div>
+      ) : null}
+
+      <section
+        id="brief-artifact-panel"
+        aria-label="Live Brief Artifact Panel"
+        aria-hidden={!isOpen}
+        style={
+          isDesktop
+            ? {
+                width: isOpen ? `${panelWidthPx}px` : '0px',
+                minWidth: isOpen ? `${Math.min(MIN_WIDTH_PX, panelWidthPx)}px` : '0px',
+              }
+            : undefined
+        }
+        className={`fixed inset-y-[48px] right-0 z-20 flex shrink-0 flex-col bg-[var(--bg-canvas)] lg:static lg:inset-auto ${
+          isDragging ? 'select-none transition-none' : 'transition-all duration-300 ease-in-out'
+        } ${
+          isOpen
+            ? 'w-full translate-x-0 border-l border-[var(--border)] opacity-100'
+            : 'w-0 min-w-0 translate-x-full overflow-hidden border-l-0 opacity-0 pointer-events-none'
+        }`}
+      >
+        {/* Full-height left-edge long-press & drag resizer handle */}
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Hold and drag left or right to move Brief panel"
+          title="Hold & drag left or right"
+          onPointerDown={(e) => startDrag(e, false)}
+          onPointerMove={moveDrag}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+          className="group absolute inset-y-0 left-0 z-30 hidden w-3 -translate-x-1/2 cursor-col-resize touch-none items-center justify-center lg:flex"
+        >
+          <span
+            className={`flex h-12 w-2 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--bg-surface)] transition-colors ${
+              isDragging
+                ? 'border-[var(--brand)] bg-[var(--brand)] text-[var(--on-brand)]'
+                : 'text-[var(--text-muted)] group-hover:border-[var(--brand)] group-hover:text-[var(--brand)]'
+            }`}
+          >
+            <GripVertical className="h-3 w-3" aria-hidden="true" />
+          </span>
+        </div>
+
+        {/* Minimalist Panel Header (also press-and-draggable left/right!) */}
+        <div
+          onPointerDown={(e) => startDrag(e, false)}
+          onPointerMove={moveDrag}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+          title="Drag left/right to resize or slide closed"
+          className="flex shrink-0 cursor-grab touch-none items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg-surface)] px-4 py-2 active:cursor-grabbing"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <GripVertical className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+            <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--brand)]" aria-hidden="true" />
+            <span className="truncate font-mono text-xs font-semibold text-[var(--text-primary)]">
+              {slug}_Brief.docx
+            </span>
+            <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
+              v{project.version}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Live Brief panel"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* 2 Clean Panel Tabs */}
+        <div
+          role="tablist"
+          aria-label="Artifact panel tabs"
+          className="grid shrink-0 grid-cols-2 gap-1 border-b border-[var(--border)] bg-[var(--bg-surface)] px-4 py-1.5"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'brief'}
+            onClick={() => onTabChange('brief')}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-[7px] px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+              activeTab === 'brief'
+                ? 'bg-[var(--brand)] text-[var(--on-brand)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+            }`}
+          >
+            <FileText className="h-3.5 w-3.5" />
+            Brief (.docx)
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'clarify'}
+            onClick={() => onTabChange('clarify')}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-[7px] px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+              activeTab === 'clarify'
+                ? 'bg-[var(--brand)] text-[var(--on-brand)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+            }`}
+          >
+            <MessageSquareWarning className="h-3.5 w-3.5" />
+            Clarify ({clarifyCount})
+          </button>
+        </div>
+
+        {/* Tab Body */}
+        <div className="flex-1 overflow-y-auto p-4">
+          {activeTab === 'brief' ? (
+            <BriefDocxView
+              project={project}
+              changedIds={changedIds}
+              onSaveItemEdit={onSaveItemEdit}
+              onDeleteItem={onDeleteItem}
+              onAddExclusion={onAddExclusion}
+              onRemoveExclusion={onRemoveExclusion}
+              onSaveAcceptance={onSaveAcceptance}
+              onChangeProjectType={onChangeProjectType}
+            />
+          ) : (
+            <ClarifyEditorTab
+              project={project}
+              isPublishing={isPublishingClarity}
+              onPublishClarity={onPublishClarity}
+            />
+          )}
+        </div>
+
+        {/* Sticky 3-Button Footer */}
+        <div className="grid shrink-0 grid-cols-3 gap-2 border-t border-[var(--border)] bg-[var(--bg-surface)] px-4 py-2.5">
+          <Button
+            size="sm"
+            variant="secondary"
+            isLoading={isDownloadingDocx}
+            leftIcon={<Download className="h-3.5 w-3.5" />}
+            onClick={() => void onDownloadDocx()}
+          >
+            Download .docx
+          </Button>
+          <Button
+            size="sm"
+            variant={isLocked ? 'ghost' : 'secondary'}
+            disabled={isLocked || project.briefData.items.length === 0}
+            leftIcon={<Lock className="h-3.5 w-3.5" />}
+            onClick={onOpenLockDialog}
+          >
+            {isLocked ? 'Locked' : 'Lock Baseline'}
+          </Button>
+          <Button
+            size="sm"
+            leftIcon={<Link2 className="h-3.5 w-3.5" />}
+            onClick={() => onTabChange('clarify')}
+          >
+            Clarity Link
+          </Button>
+        </div>
+      </section>
+    </>
+  );
+}

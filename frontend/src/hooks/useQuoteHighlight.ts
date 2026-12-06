@@ -1,29 +1,33 @@
-'use client'
+'use client';
 
-import { useCallback, useState } from 'react'
-import type { VerifiedOffset } from '@/types/brief'
+import { useCallback, useState } from 'react';
+
+export interface ActiveQuoteHighlight {
+  offset: { start: number; end: number };
+  tier: 'CONFIRMED' | 'UNCLEAR';
+}
 
 export function useQuoteHighlight() {
-  const [activeOffset, setActiveOffset] = useState<VerifiedOffset | null>(null)
-  const [activeTier, setActiveTier] = useState<'CONFIRMED' | 'UNCLEAR' | undefined>(undefined)
+  const [activeHighlight, setActiveHighlight] = useState<ActiveQuoteHighlight | null>(null);
 
-  const onHoverStart = useCallback(
-    (offset: VerifiedOffset | null, tier: 'CONFIRMED' | 'UNCLEAR') => {
-      setActiveOffset(offset)
-      setActiveTier(tier)
+  const handleHoverStart = useCallback(
+    (offset: { start: number; end: number } | null, tier: 'CONFIRMED' | 'UNCLEAR') => {
+      if (!offset) {
+        setActiveHighlight(null);
+        return;
+      }
+      setActiveHighlight({ offset, tier });
     },
     []
-  )
+  );
 
-  const onHoverEnd = useCallback(() => {
-    setActiveOffset(null)
-    setActiveTier(undefined)
-  }, [])
+  const handleHoverEnd = useCallback(() => {
+    setActiveHighlight(null);
+  }, []);
 
   return {
-    activeOffset,
-    activeTier,
-    onHoverStart,
-    onHoverEnd,
-  }
+    activeHighlight,
+    handleHoverStart,
+    handleHoverEnd,
+  };
 }

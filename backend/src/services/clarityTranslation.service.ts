@@ -20,6 +20,12 @@ function stripJsonCodeFences(rawText: string): string {
 
 const TAMIL_OR_HINDI_SCRIPT_REGEX = /[\u0B80-\u0BFF\u0900-\u097F]/;
 
+export const DELEGATION_LABELS = {
+  en: "Leave to freelancer's discretion",
+  ta: 'ஃப்ரீலான்ஸரின் விருப்பத்திற்கு விடவும்',
+  hi: 'फ्रीलांसर के विवेक पर छोड़ें'
+} as const;
+
 export function containsTamilOrHindiScript(text: string): boolean {
   return TAMIL_OR_HINDI_SCRIPT_REGEX.test(text);
 }
@@ -75,7 +81,51 @@ export async function translateQuestionsToThreeLanguages(
     );
   }
 
-  return clarityTranslationsMapSchema.parse(parsedJson);
+  const parsed = clarityTranslationsMapSchema.parse(parsedJson);
+  const byIdEn = new Map(parsed.en.map((v) => [v.id, v]));
+  const byIdTa = new Map(parsed.ta.map((v) => [v.id, v]));
+  const byIdHi = new Map(parsed.hi.map((v) => [v.id, v]));
+
+  const reconcileOptions = (
+    sourceOpts: string[] | null | undefined,
+    translatedOpts: string[] | null | undefined
+  ): string[] | null => {
+    if (!sourceOpts || sourceOpts.length === 0) {
+      return translatedOpts && translatedOpts.length > 0 ? translatedOpts : null;
+    }
+    const base = translatedOpts ?? [];
+    return sourceOpts.map((opt, idx) => base[idx]?.trim() || opt);
+  };
+
+  return {
+    en: questions.map((q) => {
+      const tr = byIdEn.get(q.id);
+      return {
+        id: q.id,
+        itemId: q.itemId,
+        question: q.question || tr?.question || '',
+        options: q.options && q.options.length > 0 ? [...q.options] : null
+      };
+    }),
+    ta: questions.map((q) => {
+      const tr = byIdTa.get(q.id);
+      return {
+        id: q.id,
+        itemId: q.itemId,
+        question: tr?.question || q.question,
+        options: reconcileOptions(q.options, tr?.options)
+      };
+    }),
+    hi: questions.map((q) => {
+      const tr = byIdHi.get(q.id);
+      return {
+        id: q.id,
+        itemId: q.itemId,
+        question: tr?.question || q.question,
+        options: reconcileOptions(q.options, tr?.options)
+      };
+    })
+  };
 }
 
 const GLOSS_SCHEMA = z.object({
@@ -115,6 +165,9 @@ export async function enrichAnswersWithEnglishGloss(
 
   return Promise.all(
     answers.map(async (ans) => {
+      if (ans.delegatedToFreelancer) {
+        return { ...ans, englishGloss: '[Client Delegated]' };
+      }
       const matchedQ = ans.questionId
         ? questionById.get(ans.questionId)
         : ans.itemId

@@ -1,69 +1,37 @@
-import React from 'react'
+import React from 'react';
+import { AlertTriangle, CheckCircle2, HelpCircle } from 'lucide-react';
 
 export interface StatusBadgeProps {
-  tier: 'CONFIRMED' | 'UNCLEAR' | 'MISSING' | 'IN_SCOPE' | 'GREY_AREA' | 'OUT_OF_SCOPE'
-  label?: string
+  tier: 'CONFIRMED' | 'UNCLEAR' | 'MISSING' | 'IN_SCOPE' | 'GREY_AREA' | 'OUT_OF_SCOPE';
+  label?: string;
 }
 
-const BADGE_STYLE_MAP: Record<StatusBadgeProps['tier'], { defaultLabel: string; style: React.CSSProperties }> = {
-  CONFIRMED: {
-    defaultLabel: 'Confirmed',
-    style: {
-      backgroundColor: 'var(--tier-confirmed-bg)',
-      color: 'var(--tier-confirmed-text)',
-      borderColor: 'var(--tier-confirmed-border)',
-    },
-  },
-  IN_SCOPE: {
-    defaultLabel: 'In-Scope',
-    style: {
-      backgroundColor: 'var(--tier-confirmed-bg)',
-      color: 'var(--tier-confirmed-text)',
-      borderColor: 'var(--tier-confirmed-border)',
-    },
-  },
-  UNCLEAR: {
-    defaultLabel: 'Unclear',
-    style: {
-      backgroundColor: 'var(--tier-unclear-bg)',
-      color: 'var(--tier-unclear-text)',
-      borderColor: 'var(--tier-unclear-border)',
-    },
-  },
-  GREY_AREA: {
-    defaultLabel: 'Grey Area',
-    style: {
-      backgroundColor: 'var(--tier-unclear-bg)',
-      color: 'var(--tier-unclear-text)',
-      borderColor: 'var(--tier-unclear-border)',
-    },
-  },
-  MISSING: {
-    defaultLabel: 'To be confirmed',
-    style: {
-      backgroundColor: 'var(--tier-missing-bg)',
-      color: 'var(--tier-missing-text)',
-      borderColor: 'var(--tier-missing-border)',
-    },
-  },
-  OUT_OF_SCOPE: {
-    defaultLabel: 'Out-of-Scope',
-    style: {
-      backgroundColor: 'var(--tier-missing-bg)',
-      color: 'var(--tier-missing-text)',
-      borderColor: 'var(--tier-missing-border)',
-    },
-  },
-}
+const CONFIG: Record<
+  StatusBadgeProps['tier'],
+  { defaultLabel: string; className: string; icon: 'check' | 'warn' | 'missing' }
+> = {
+  CONFIRMED: { defaultLabel: 'Confirmed', className: 'tier-confirmed', icon: 'check' },
+  IN_SCOPE: { defaultLabel: 'In-Scope', className: 'tier-confirmed', icon: 'check' },
+  UNCLEAR: { defaultLabel: 'Unclear', className: 'tier-unclear', icon: 'warn' },
+  GREY_AREA: { defaultLabel: 'Grey Area', className: 'tier-unclear', icon: 'warn' },
+  MISSING: { defaultLabel: 'Missing', className: 'tier-missing', icon: 'missing' },
+  OUT_OF_SCOPE: { defaultLabel: 'Out-of-Scope', className: 'tier-danger', icon: 'missing' },
+};
 
 export function StatusBadge({ tier, label }: StatusBadgeProps) {
-  const meta = BADGE_STYLE_MAP[tier]
+  const cfg = CONFIG[tier];
   return (
     <span
-      style={meta.style}
-      className="inline-flex items-center rounded-full border px-2.5 py-0.5 text-[12px] font-medium leading-[1.5]"
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold leading-5 ${cfg.className}`}
     >
-      {label ?? meta.defaultLabel}
+      {cfg.icon === 'check' ? (
+        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      ) : cfg.icon === 'warn' ? (
+        <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      ) : (
+        <HelpCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      )}
+      <span>{label ?? cfg.defaultLabel}</span>
     </span>
-  )
+  );
 }

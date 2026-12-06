@@ -2,123 +2,349 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * BriefReady design tokens.
+ * Status semantics are fixed across the whole app:
+ *   confirmed (green)  unclear (amber)  missing (neutral grey, dashed)
+ *   danger (red: out-of-scope, conflict, high priority, errors)
+ *   proposed (blue)
+ * "Missing" and "Out-of-scope" must never share a style.
+ */
 :root {
-  --bg-app: #F8FAFC;
+  color-scheme: light;
+  --bg-app: #F5F4F0;
   --bg-surface: #FFFFFF;
-  --bg-subtle: #F1F5F9;
-  --text-primary: #0F172A;
-  --text-secondary: #475569;
-  --text-muted: #64748B;
-  --border: #E2E8F0;
-  --brand: #0D9488;
-  --brand-secondary: #0284C7;
-  --brand-hover: #0F766E;
-  --brand-soft: #CCFBF1;
+  --bg-subtle: #EDECE6;
+  --text-primary: #191C1B;
+  --text-secondary: #4F5754;
+  --text-muted: #646B67;
+  --border: #E5E4DF;
+  --brand: #0F766E;
+  --brand-hover: #0B5F58;
+  --brand-soft: #D5EEEA;
+  --brand-highlight: #14A392;
+  --on-brand: #FFFFFF;
+  --amber: #D6A15B;
+  --amber-soft: #F6E7CE;
+  --accent-tertiary: #3B5B8A;
+  --accent-tertiary-soft: #E5EDF7;
+  --accent-tertiary-border: #B3C6E2;
+  --ink: #171A19;
+  --ink-raised: #1F2423;
+  --on-ink: #F1F2EE;
+  --on-ink-muted: #A7AFAB;
+  --ink-border: #2C3230;
+  --danger: #B42318;
 
-  --tier-confirmed-bg: #DCFCE7;
-  --tier-confirmed-text: #166534;
-  --tier-confirmed-border: #86EFAC;
+  --tier-confirmed-bg: #E3F1E6;
+  --tier-confirmed-text: #1E5A32;
+  --tier-confirmed-border: #9CCFAA;
 
-  --tier-unclear-bg: #FEF3C7;
-  --tier-unclear-text: #92400E;
-  --tier-unclear-border: #FCD34D;
+  --tier-unclear-bg: #FAEFD7;
+  --tier-unclear-text: #7A4A0B;
+  --tier-unclear-border: #E5C27F;
 
-  --tier-missing-bg: #FEE2E2;
-  --tier-missing-text: #991B1B;
-  --tier-missing-border: #FCA5A5;
+  --tier-missing-bg: #ECEBE6;
+  --tier-missing-text: #4B534F;
+  --tier-missing-border: #BDBCB3;
+
+  --tier-danger-bg: #FBE4E1;
+  --tier-danger-text: #8F2519;
+  --tier-danger-border: #E9A9A1;
+
+  --tier-proposed-bg: #E2EBF8;
+  --tier-proposed-text: #1F4A8A;
+  --tier-proposed-border: #A9C2E8;
+
+  --shadow-float: 0 12px 32px rgba(23, 26, 25, 0.1);
 }
 
 .dark {
-  --bg-app: #080B1E;
-  --bg-surface: #111B38;
-  --bg-subtle: #0D1330;
-  --text-primary: #F5F7FF;
-  --text-secondary: #CBD5F5;
-  --text-muted: #94A3C8;
-  --border: rgba(56, 107, 255, 0.24);
-  --brand: #00D9FF;
-  --brand-secondary: #386BFF;
-  --brand-hover: #33E1FF;
-  --brand-soft: rgba(0, 217, 255, 0.14);
+  color-scheme: dark;
+  --bg-app: #121514;
+  --bg-surface: #171A19;
+  --bg-subtle: #1F2423;
+  --text-primary: #ECEEEC;
+  --text-secondary: #B4BBB7;
+  --text-muted: #8F9793;
+  --border: #2A2F2D;
+  --brand: #14A392;
+  --brand-hover: #2BC0AE;
+  --brand-soft: rgba(20, 163, 146, 0.16);
+  --brand-highlight: #2BC0AE;
+  --on-brand: #04201C;
+  --amber: #D6A15B;
+  --amber-soft: rgba(214, 161, 91, 0.16);
+  --accent-tertiary: #6D94CC;
+  --accent-tertiary-soft: rgba(109, 148, 204, 0.16);
+  --accent-tertiary-border: rgba(109, 148, 204, 0.36);
+  --ink: #0C0E0D;
+  --ink-raised: #151918;
+  --danger: #F4A39A;
 
-  --tier-confirmed-bg: rgba(16, 185, 129, 0.15);
-  --tier-confirmed-text: #6EE7B7;
-  --tier-confirmed-border: rgba(110, 231, 183, 0.35);
+  --tier-confirmed-bg: rgba(74, 170, 104, 0.16);
+  --tier-confirmed-text: #A5DDB4;
+  --tier-confirmed-border: rgba(165, 221, 180, 0.35);
 
-  --tier-unclear-bg: rgba(245, 158, 11, 0.15);
-  --tier-unclear-text: #FCD34D;
-  --tier-unclear-border: rgba(252, 211, 77, 0.35);
+  --tier-unclear-bg: rgba(214, 161, 91, 0.16);
+  --tier-unclear-text: #EBC98F;
+  --tier-unclear-border: rgba(235, 201, 143, 0.35);
 
-  --tier-missing-bg: rgba(244, 63, 94, 0.15);
-  --tier-missing-text: #FDA4AF;
-  --tier-missing-border: rgba(253, 164, 175, 0.35);
+  --tier-missing-bg: rgba(160, 168, 164, 0.12);
+  --tier-missing-text: #BDC4C0;
+  --tier-missing-border: rgba(189, 196, 192, 0.35);
+
+  --tier-danger-bg: rgba(226, 100, 86, 0.16);
+  --tier-danger-text: #F4A39A;
+  --tier-danger-border: rgba(244, 163, 154, 0.38);
+
+  --tier-proposed-bg: rgba(96, 148, 224, 0.16);
+  --tier-proposed-text: #A9C6F2;
+  --tier-proposed-border: rgba(169, 198, 242, 0.35);
+
+  --shadow-float: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+/*
+ * Scope Atlas. The 3D environment stays graphite in both themes; the cards keep a warm
+ * paper surface so text reads the same everywhere. Status hues match the spec.
+ */
+:root {
+  --atlas-bg: #181E20;
+  --atlas-grid: #232B2E;
+  --atlas-grid-major: #2C3639;
+  --atlas-card: #F1EEE8;
+  --atlas-card-ink: #1B2226;
+  --atlas-card-muted: #55605D;
+  --atlas-edge: #56635F;
+  --atlas-edge-strong: #8D9A96;
+  --atlas-primary: #176F64;
+  --atlas-confirmed: #26845D;
+  --atlas-unclear: #C58B3B;
+  --atlas-missing: #818A87;
+  --atlas-conflict: #B84B48;
+  --atlas-proposed: #6D94CC;
+  --atlas-superseded: #6C7673;
+  --atlas-excluded: #7B6A8F;
+}
+
+@keyframes atlas-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* One short entrance the first time the Atlas mounts; delay is set per card inline. */
+.atlas-intro {
+  animation: atlas-in 0.45s ease-out both;
+}
+
+@keyframes atlas-status-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(20, 163, 146, 0.7), 0 8px 22px rgba(0, 0, 0, 0.38);
+    transform: scale(1.04);
+  }
+
+  55% {
+    box-shadow: 0 0 0 9px rgba(20, 163, 146, 0), 0 8px 22px rgba(0, 0, 0, 0.38);
+    transform: scale(1);
+  }
+
+  100% {
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38);
+    transform: scale(1);
+  }
+}
+
+.atlas-status-pulse {
+  animation: atlas-status-pulse 0.9s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 @layer base {
-  html,
+  html {
+    background-color: var(--bg-app);
+    color: var(--text-primary);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    scroll-behavior: smooth;
+    scroll-padding-top: 96px;
+  }
+
   body {
     background-color: var(--bg-app);
     color: var(--text-primary);
-    font-family: var(--font-inter), system-ui, sans-serif;
-    scroll-behavior: smooth;
+    min-height: 100vh;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
-  h1,
-  h2,
-  h3 {
-    font-family: var(--font-display), var(--font-inter), system-ui, sans-serif;
-  }
-
-  button:focus-visible,
-  a:focus-visible,
-  input:focus-visible,
-  textarea:focus-visible,
-  select:focus-visible {
+  :focus-visible {
     outline: 2px solid var(--brand);
     outline-offset: 2px;
   }
 }
 
-.dark .br-grid-bg {
-  background-image:
-    radial-gradient(circle at 18% 0%, rgba(56, 107, 255, 0.15), transparent 42%),
-    radial-gradient(circle at 85% 10%, rgba(0, 217, 255, 0.11), transparent 36%),
-    linear-gradient(to right, rgba(56, 107, 255, 0.05) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(56, 107, 255, 0.05) 1px, transparent 1px);
-  background-size: auto, auto, 48px 48px, 48px 48px;
+.tier-confirmed {
+  background-color: var(--tier-confirmed-bg);
+  color: var(--tier-confirmed-text);
+  border-color: var(--tier-confirmed-border);
 }
 
-.br-surface-card {
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  transition: border-color 150ms ease;
+.tier-unclear {
+  background-color: var(--tier-unclear-bg);
+  color: var(--tier-unclear-text);
+  border-color: var(--tier-unclear-border);
 }
 
-.dark .br-surface-card {
-  background: linear-gradient(180deg, rgba(17, 27, 56, 0.9) 0%, rgba(13, 19, 48, 0.94) 100%);
-  box-shadow: 0 10px 28px -12px rgba(2, 6, 23, 0.65);
-  backdrop-filter: blur(12px);
+.tier-missing {
+  background-color: var(--tier-missing-bg);
+  color: var(--tier-missing-text);
+  border-color: var(--tier-missing-border);
+  border-style: dashed;
 }
 
-.br-glow-card {
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: 14px;
+.tier-danger {
+  background-color: var(--tier-danger-bg);
+  color: var(--tier-danger-text);
+  border-color: var(--tier-danger-border);
 }
 
-.dark .br-glow-card {
-  background: linear-gradient(180deg, rgba(17, 27, 56, 0.94) 0%, rgba(13, 19, 48, 0.96) 100%);
-  border: 1px solid rgba(0, 217, 255, 0.28);
-  box-shadow:
-    0 0 28px -10px rgba(0, 217, 255, 0.2),
-    0 14px 34px -14px rgba(2, 6, 23, 0.78);
-  backdrop-filter: blur(14px);
+.tier-proposed {
+  background-color: var(--tier-proposed-bg);
+  color: var(--tier-proposed-text);
+  border-color: var(--tier-proposed-border);
 }
 
-.br-quote-block {
-  font-family: var(--font-jetbrains-mono), ui-monospace, monospace;
+.quote-block-confirmed {
+  border-inline-start: 3px solid var(--tier-confirmed-border);
   background-color: var(--bg-subtle);
-  border-radius: 8px;
+}
+
+.quote-block-unclear {
+  border-inline-start: 3px solid var(--tier-unclear-border);
+  background-color: var(--bg-subtle);
+}
+
+@keyframes voicePulse {
+
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(180, 35, 24, 0.4);
+  }
+
+  50% {
+    box-shadow: 0 0 0 8px rgba(180, 35, 24, 0);
+  }
+}
+
+.voice-recording-pulse {
+  animation: voicePulse 1.4s ease-in-out infinite;
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(90deg,
+      var(--bg-subtle) 25%,
+      var(--border) 50%,
+      var(--bg-subtle) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite linear;
+}
+
+/* Marketing surfaces */
+.ink-section {
+  color-scheme: dark;
+  background-color: var(--ink);
+  color: var(--on-ink);
+  background-image:
+    radial-gradient(ellipse 70% 55% at 75% 15%, rgba(20, 163, 146, 0.14), transparent 65%),
+    radial-gradient(ellipse 60% 50% at 15% 85%, rgba(109, 148, 204, 0.11), transparent 65%),
+    linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 64px 64px, 64px 64px;
+}
+
+/* Crisp, solid architectural surfaces (high-contrast, zero glassmorphism) */
+.stage-shell {
+  color-scheme: dark;
+  background-color: #111415;
+  border: 1px solid #242b2d;
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.28);
+}
+
+.stage-pane {
+  background-color: #171b1d;
+  border: 1px solid #262e30;
+}
+
+.stage-card {
+  background-color: #121617;
+  border: 1px solid #252d2f;
+}
+
+.reveal {
+  opacity: 0;
+  transform: translate3d(0, 14px, 0);
+  transition:
+    opacity 0.5s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.reveal.is-visible {
+  opacity: 1;
+  transform: none;
+}
+
+@keyframes stepIn {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.step-in {
+  animation: stepIn 0.35s ease both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+
+  .voice-recording-pulse,
+  .skeleton-shimmer {
+    animation: none;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }

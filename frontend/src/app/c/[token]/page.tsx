@@ -1,199 +1,407 @@
-'use client'
+'use client';
 
-import React, { use, useCallback, useEffect, useState } from 'react'
-import { AlertTriangle, Send, ShieldCheck } from 'lucide-react'
-import { AppHeader } from '@/components/ui/AppHeader'
-import { Button } from '@/components/ui/Button'
-import { ClarityQuestionCard } from '@/components/clarity/ClarityQuestionCard'
-import { ExpiredLinkView } from '@/components/clarity/ExpiredLinkView'
-import { ReceiptSummary } from '@/components/clarity/ReceiptSummary'
-import { useToast } from '@/components/ui/Toast'
-import { ApiClientError, apiClient } from '@/lib/apiClient'
+import React, { useEffect, useMemo, useState } from 'react';
+import { useParams } from 'next/navigation';
+import { CheckCircle2, Clock, Globe, ShieldCheck } from 'lucide-react';
+import { ClarityQuestionCard } from '@/components/clarity/ClarityQuestionCard';
+import { ExpiredLinkView } from '@/components/clarity/ExpiredLinkView';
+import { ReceiptSummary } from '@/components/clarity/ReceiptSummary';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { ProgressBar } from '@/components/ui/ProgressBar';
+import { useToast } from '@/components/ui/Toast';
+import { ApiError, apiClient } from '@/lib/apiClient';
 import type {
-  ClaritySessionResponse,
-  ClaritySubmitAnswer,
-} from '@/types/brief'
+  ClarityLanguage,
+  ClarityLinkLoadResponse,
+  ClarityReceiptEntry,
+  ClientQuestion,
+} from '@/types/brief';
 
-export default function ClientClarityPage({
-  params,
-}: {
-  params: Promise<{ token: string }>
-}) {
-  const { token } = use(params)
-  const { showToast } = useToast()
+const CLIENT_LANGS: { code: ClarityLanguage; label: string }[] = [
+  { code: 'en', label: 'English' },
+  { code: 'ta', label: 'தமிழ் (Tamil)' },
+  { code: 'hi', label: 'हिन्दी (Hindi)' },
+];
 
-  const [session, setSession] = useState<ClaritySessionResponse | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [expiredReason, setExpiredReason] = useState<string | null>(null)
-  const [fetchError, setFetchError] = useState<string | null>(null)
-  const [answers, setAnswers] = useState<Record<string, { value: string; isCustom: boolean }>>({})
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
-  const [isSubmitting, setIsSubmitting] = useState(false)
+export default function ClarityLinkPage() {
+  const params = useParams<{ token: string }>();
+  const token = params?.token;
+  const { showToast } = useToast();
 
-  const loadSession = useCallback(async () => {
-    setLoading(true)
-    setExpiredReason(null)
-    setFetchError(null)
-    try {
-      const data = await apiClient.getClaritySession(token)
-      setSession(data)
-    } catch (err) {
-      if (err instanceof ApiClientError && err.status === 410) {
-        setExpiredReason(err.message)
-      } else {
-        setFetchError(
-          err instanceof Error
-            ? err.message
-            : 'Unable to load Clarity Link (/api/clarity/:token).'
-        )
-      }
-    } finally {
-      setLoading(false)
-    }
-  }, [token])
+  const [data, setData] = useState<ClarityLinkLoadResponse | null>(null);
+  const [activeLang, setActiveLang] = useState<ClarityLanguage>('en');
+  const [isLoading, setIsLoading] = useState(true);
+  const [isExpired, setIsExpired] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [answers, setAnswers] = useState<
+    Record<string, { value: string; isCustom: boolean; delegated?: boolean }>
+  >({});
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [clarificationHints, setClarificationHints] = useState<Record<string, string>>({});
+  const [signerName, setSignerName] = useState('');
+  const [signerRole, setSignerRole] = useState('');
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submittedReceipt, setSubmittedReceipt] = useState<{
+    submittedAt: string;
+    receipt: ClarityReceiptEntry[];
+    signerName?: string | null;
+    signerRole?: string | null;
+  } | null>(null);
 
   useEffect(() => {
-    void loadSession()
-  }, [loadSession])
+    if (!token) return;
+    let cancelled = false;
 
-  const handleAnswerChange = (itemId: string, value: string, isCustom: boolean) => {
-    setAnswers((prev) => ({ ...prev, [itemId]: { value, isCustom } }))
+    const load = async () => {
+      setIsLoading(true);
+      try {
+        const res = await apiClient.getClarityLink(token);
+        if (cancelled) return;
+        setData(res);
+        if (res.outputLanguage === 'ta' || res.outputLanguage === 'hi' || res.outputLanguage === 'en') {
+          setActiveLang(res.outputLanguage);
+        }
+        if (res.status === 'SUBMITTED' && res.receipt) {
+          setSubmittedReceipt({
+            submittedAt: res.submittedAt ?? new Date().toISOString(),
+            receipt: res.receipt,
+          });
+        }
+      } catch (err) {
+        if (cancelled) return;
+        if (err instanceof ApiError && (err.status === 410 || err.status === 404)) {
+          setIsExpired(true);
+        } else {
+          setLoadError(err instanceof Error ? err.message : 'Unable to load Clarity Link.');
+        }
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
+    };
+
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
+  const displayQuestions = useMemo<ClientQuestion[]>(() => {
+    if (!data) return [];
+    const variants = data.translations?.[activeLang];
+    if (!variants || variants.length === 0) return data.questions;
+    const byId = new Map(variants.map((v) => [v.id, v]));
+    const byItem = new Map(variants.map((v) => [v.itemId, v]));
+    return data.questions.map((q) => {
+      const tr = byId.get(q.id) ?? byItem.get(q.itemId);
+      if (!tr) return q;
+      return {
+        ...q,
+        question: tr.question || q.question,
+        options: tr.options?.length ? tr.options : q.options,
+      };
+    });
+  }, [data, activeLang]);
+
+  const handleAnswerChange = (questionId: string, value: string, isCustom: boolean) => {
+    setAnswers((prev) => ({ ...prev, [questionId]: { value, isCustom, delegated: false } }));
     setFieldErrors((prev) => {
-      if (!prev[itemId]) return prev
-      const next = { ...prev }
-      delete next[itemId]
-      return next
-    })
-  }
+      if (!prev[questionId]) return prev;
+      const copy = { ...prev };
+      delete copy[questionId];
+      return copy;
+    });
+  };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!session) return
+  const handleToggleDelegate = (questionId: string) => {
+    setAnswers((prev) => {
+      const currentlyDelegated = Boolean(prev[questionId]?.delegated);
+      if (currentlyDelegated) {
+        return { ...prev, [questionId]: { value: '', isCustom: false, delegated: false } };
+      }
+      return {
+        ...prev,
+        [questionId]: {
+          value: "Delegated to freelancer's professional discretion",
+          isCustom: false,
+          delegated: true,
+        },
+      };
+    });
+    setFieldErrors((prev) => {
+      if (!prev[questionId]) return prev;
+      const copy = { ...prev };
+      delete copy[questionId];
+      return copy;
+    });
+  };
 
-    const nextErrors: Record<string, string> = {}
-    const payload: ClaritySubmitAnswer[] = []
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!data || !token) return;
 
-    for (const q of session.questions) {
-      const entry = answers[q.itemId]
-      if (!entry || !entry.value.trim()) {
-        nextErrors[q.itemId] = 'Please select an option or provide a custom clarification.'
+    const nextErrors: Record<string, string> = {};
+    const payloadAnswers: {
+      questionId: string;
+      itemId: string;
+      value: string;
+      answer: string;
+      isCustom: boolean;
+      delegatedToFreelancer?: boolean;
+      language: ClarityLanguage;
+    }[] = [];
+
+    for (const q of displayQuestions) {
+      const entry = answers[q.id];
+      const val = entry?.value.trim() ?? '';
+      const isDelegated = Boolean(entry?.delegated);
+      if (!val && !isDelegated) {
+        nextErrors[q.id] = 'Please pick an option or enter a brief custom note.';
       } else {
-        payload.push({
+        payloadAnswers.push({
+          questionId: q.id,
           itemId: q.itemId,
-          value: entry.value.trim(),
-          isCustom: entry.isCustom,
-        })
+          value: isDelegated ? "Delegated to freelancer's professional discretion" : val,
+          answer: isDelegated ? "Delegated to freelancer's professional discretion" : val,
+          isCustom: isDelegated ? false : Boolean(entry?.isCustom),
+          delegatedToFreelancer: isDelegated,
+          language: activeLang,
+        });
       }
     }
 
     if (Object.keys(nextErrors).length > 0) {
-      setFieldErrors(nextErrors)
-      showToast('Please complete all open items before submitting.', 'warning')
-      return
+      setFieldErrors(nextErrors);
+      showToast('Please confirm all open items before submitting.', 'error');
+      return;
     }
 
-    setIsSubmitting(true)
+    if (!signerName.trim() || !signerRole.trim() || !acknowledged) {
+      showToast(
+        'Please enter your Full Name, Role / Decision-Maker, and check the scope alignment box.',
+        'error'
+      );
+      return;
+    }
+
+    setClarificationHints({});
+    setIsSubmitting(true);
     try {
-      const result = await apiClient.submitClarityAnswers(token, payload)
-      setSession((prev) =>
-        prev
-          ? {
-              ...prev,
-              status: result.status,
-              submittedAt: result.submittedAt,
-              receipt: result.receipt,
-            }
-          : prev
-      )
-      showToast('Clarification confirmed! Read-only receipt generated.', 'success')
-    } catch (err) {
-      if (err instanceof ApiClientError && err.status === 410) {
-        setExpiredReason(err.message)
-      } else {
+      const res = await apiClient.submitClarityLink(token, {
+        answers: payloadAnswers,
+        signerName: signerName.trim(),
+        signerRole: signerRole.trim(),
+        acknowledged: true,
+        requireSignOff: true,
+      });
+      if (res.status === 'needs_clarification') {
+        const hints: Record<string, string> = {};
+        for (const f of res.flaggedFields ?? []) {
+          hints[f.questionId ?? f.itemId] = f.reason;
+        }
+        setClarificationHints(hints);
         showToast(
-          err instanceof Error ? err.message : 'Unable to submit clarifications.',
+          'One or more custom notes still look ambiguous — please clarify highlighted fields.',
           'error'
-        )
+        );
+        return;
+      }
+      setSubmittedReceipt({
+        submittedAt: res.submittedAt ?? new Date().toISOString(),
+        receipt: res.receipt ?? [],
+        signerName: res.signerName ?? signerName.trim(),
+        signerRole: res.signerRole ?? signerRole.trim(),
+      });
+      showToast('Confirmations saved! Your freelancer workspace has been updated.', 'success');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 410) {
+        setIsExpired(true);
+      } else {
+        showToast(err instanceof Error ? err.message : 'Failed to submit answers.', 'error');
       }
     } finally {
-      setIsSubmitting(false)
+      setIsSubmitting(false);
     }
-  }
+  };
 
   return (
-    <div className="min-h-screen bg-[var(--bg-app)] text-[var(--text-primary)]">
-      <AppHeader
-        rightSlot={
-          <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg-subtle)] px-2.5 py-1 font-mono text-[11px] text-[var(--text-secondary)]">
-            <ShieldCheck className="h-3.5 w-3.5 text-[var(--brand)]" />
-            No login required
-          </span>
-        }
-      />
-
-      <main className="mx-auto max-w-[640px] px-4 py-6 sm:py-10">
-        {loading ? (
-          <div className="space-y-4">
-            <div className="h-10 w-2/3 animate-pulse rounded-[8px] bg-[var(--bg-subtle)]" />
-            <div className="h-44 animate-pulse rounded-[12px] bg-[var(--bg-subtle)]" />
-            <div className="h-44 animate-pulse rounded-[12px] bg-[var(--bg-subtle)]" />
-          </div>
-        ) : expiredReason || session?.status === 'EXPIRED' || session?.status === 'REVOKED' ? (
-          <ExpiredLinkView reason={expiredReason ?? undefined} />
-        ) : fetchError ? (
-          <div className="br-surface-card p-6 text-center">
-            <AlertTriangle className="mx-auto h-9 w-9 text-amber-500" />
-            <h1 className="mt-3 text-lg font-bold">Unable to Load Clarity Link</h1>
-            <p className="mt-1.5 text-sm text-[var(--text-secondary)]">{fetchError}</p>
-            <Button variant="secondary" size="sm" className="mt-4" onClick={() => void loadSession()}>
-              Retry
-            </Button>
-          </div>
-        ) : !session ? null : session.status === 'SUBMITTED' ? (
-          <ReceiptSummary
-            briefTitle={session.briefTitle}
-            submittedAt={session.submittedAt}
-            receipt={session.receipt ?? []}
-          />
-        ) : (
-          <div className="space-y-5">
-            <div>
-              <p className="font-mono text-xs font-semibold uppercase text-[var(--brand)]">
-                ~60 Second Scope Sign-Off
-              </p>
-              <h1 className="mt-1 text-[24px] font-bold leading-[1.2] text-[var(--text-primary)]">
-                {session.briefTitle}
-              </h1>
-              <p className="mt-1.5 text-sm text-[var(--text-secondary)]">
-                Confirm the open items below so we can lock your exact project brief without
-                guesswork.
-              </p>
+    <div className="mx-auto max-w-[640px] px-4 py-8 sm:py-10">
+      {isLoading ? (
+        <div className="space-y-4">
+          <div className="skeleton-shimmer h-28 rounded-[12px]" />
+          <div className="skeleton-shimmer h-44 rounded-[12px]" />
+          <div className="skeleton-shimmer h-44 rounded-[12px]" />
+        </div>
+      ) : isExpired ? (
+        <ExpiredLinkView />
+      ) : loadError || !data ? (
+        <Card className="p-6 text-center">
+          <p className="text-sm font-medium text-[var(--danger)]">
+            {loadError ?? 'Unable to load Clarity Link.'}
+          </p>
+        </Card>
+      ) : submittedReceipt ? (
+        <ReceiptSummary
+          briefTitle={data.briefTitle}
+          submittedAt={submittedReceipt.submittedAt}
+          receipt={submittedReceipt.receipt}
+          signerName={submittedReceipt.signerName}
+          signerRole={submittedReceipt.signerRole}
+        />
+      ) : (
+        <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+          <header className="rounded-[12px] border border-[var(--border)] bg-[var(--bg-surface)] p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-muted)]">
+              <span className="inline-flex items-center gap-1.5 font-mono font-medium text-[var(--brand)]">
+                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                NO-LOGIN CLARITY LINK
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                ~60 seconds · {data.questions.length} open item
+                {data.questions.length === 1 ? '' : 's'}
+              </span>
             </div>
+            <h1 className="mt-2 text-2xl font-bold leading-snug text-[var(--text-primary)]">
+              {data.briefTitle}
+            </h1>
+            <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+              Please confirm these remaining scope details so we can lock your quote with zero
+              surprises. Every question accepts a quick tap or your own custom note.
+            </p>
+            {data.translations ? (
+              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-3">
+                <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-[var(--text-muted)]">
+                  <Globe className="h-3.5 w-3.5 text-[var(--brand)]" aria-hidden="true" />
+                  View &amp; answer in:
+                </span>
+                <div role="group" aria-label="Clarity Link language" className="flex flex-wrap gap-1.5">
+                  {CLIENT_LANGS.map((lang) => (
+                    <button
+                      key={lang.code}
+                      type="button"
+                      aria-pressed={activeLang === lang.code}
+                      onClick={() => setActiveLang(lang.code)}
+                      className={`rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                        activeLang === lang.code
+                          ? 'border-[var(--brand)] bg-[var(--brand)] text-[var(--on-brand)]'
+                          : 'border-[var(--border)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:border-[var(--brand)]'
+                      }`}
+                    >
+                      {lang.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
 
-            <form onSubmit={handleSubmit} className="space-y-4">
-              {session.questions.map((q) => (
-                <ClarityQuestionCard
-                  key={q.id}
-                  question={q}
-                  value={answers[q.itemId]?.value ?? ''}
-                  onChange={(val, isCustom) => handleAnswerChange(q.itemId, val, isCustom)}
-                  error={fieldErrors[q.itemId]}
-                />
-              ))}
+            {displayQuestions.length > 0 ? (() => {
+              const answeredCount = displayQuestions.filter(
+                (q) => Boolean(answers[q.id]?.value?.trim())
+              ).length;
+              const pct = Math.round((answeredCount / displayQuestions.length) * 100);
+              return (
+                <div className="mt-4 space-y-1.5 border-t border-[var(--border)] pt-3">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-[var(--text-secondary)]">
+                      Answered {answeredCount} of {displayQuestions.length}
+                    </span>
+                    <span className="font-mono text-[11px] font-semibold text-[var(--brand)]">
+                      {pct}%
+                    </span>
+                  </div>
+                  <ProgressBar value={pct} label={`Answered ${answeredCount} of ${displayQuestions.length}`} />
+                </div>
+              );
+            })() : null}
+          </header>
 
-              <Button
-                type="submit"
-                size="lg"
-                isLoading={isSubmitting}
-                className="w-full"
-                leftIcon={<Send className="h-4 w-4" />}
-              >
-                {isSubmitting ? 'Submitting Sign-Off…' : 'Confirm & Submit Answers'}
-              </Button>
-            </form>
-          </div>
-        )}
-      </main>
+          {displayQuestions.length === 0 ? (
+            <Card>
+              <p className="text-sm text-[var(--text-secondary)]">
+                All scope items for this project have already been confirmed!
+              </p>
+            </Card>
+          ) : (
+            <div className="space-y-4 pb-12">
+              <div className="space-y-4">
+                {displayQuestions.map((question, idx) => (
+                  <ClarityQuestionCard
+                    key={`${question.id}-${activeLang}`}
+                    question={question}
+                    index={idx}
+                    total={displayQuestions.length}
+                    value={answers[question.id]?.value ?? ''}
+                    delegated={Boolean(answers[question.id]?.delegated)}
+                    onToggleDelegate={() => handleToggleDelegate(question.id)}
+                    onChange={(val, isCustom) => handleAnswerChange(question.id, val, isCustom)}
+                    languageCode={activeLang === 'ta' ? 'ta-IN' : activeLang === 'hi' ? 'hi-IN' : 'en-US'}
+                    error={fieldErrors[question.id]}
+                    clarificationHint={clarificationHints[question.id]}
+                  />
+                ))}
+              </div>
+
+              <Card title="Sign-Off Attestation" className="space-y-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label className="block space-y-1 text-xs">
+                    <span className="font-semibold text-[var(--text-primary)]">
+                      Confirmed by (Full Name) *
+                    </span>
+                    <input
+                      type="text"
+                      required
+                      value={signerName}
+                      onChange={(e) => setSignerName(e.target.value)}
+                      placeholder="e.g., Maya Patel"
+                      className="min-h-[42px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)]"
+                    />
+                  </label>
+                  <label className="block space-y-1 text-xs">
+                    <span className="font-semibold text-[var(--text-primary)]">
+                      Role / Decision-Maker *
+                    </span>
+                    <input
+                      type="text"
+                      required
+                      value={signerRole}
+                      onChange={(e) => setSignerRole(e.target.value)}
+                      placeholder="e.g., Founder / Owner"
+                      className="min-h-[42px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)]"
+                    />
+                  </label>
+                </div>
+                <label className="flex items-start gap-2.5 text-xs text-[var(--text-secondary)]">
+                  <input
+                    type="checkbox"
+                    checked={acknowledged}
+                    onChange={(e) => setAcknowledged(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-[var(--border)] accent-[var(--brand)]"
+                  />
+                  <span>
+                    I confirm these answers represent an <strong>Aligned Scope Baseline</strong>{' '}
+                    (practical project alignment — not a formal legal contract).
+                  </span>
+                </label>
+              </Card>
+
+              <div className="rounded-[12px] border border-[var(--border)] bg-[var(--bg-surface)] p-4 shadow-subtle">
+                <Button
+                  type="submit"
+                  size="lg"
+                  isLoading={isSubmitting}
+                  leftIcon={<CheckCircle2 className="h-4 w-4" />}
+                  className="min-h-[46px] w-full"
+                >
+                  Confirm &amp; Lock Scope Answers
+                </Button>
+              </div>
+            </div>
+          )}
+        </form>
+      )}
     </div>
-  )
+  );
 }

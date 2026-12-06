@@ -1,93 +1,58 @@
-'use client'
+'use client';
 
-import React from 'react'
-import { Languages } from 'lucide-react'
-import { OUTPUT_LANGUAGES, SPEECH_LANGUAGES, SUPPORTED_LANGUAGES } from '@/lib/i18n'
+import React from 'react';
+import { Globe } from 'lucide-react';
+import { OUTPUT_LANGUAGES, SOURCE_LANGUAGES } from '@/lib/i18n';
 
 export interface LanguageSelectorProps {
-  sourceLanguage: string
-  outputLanguage: string
-  speechLanguage?: 'en' | 'ta' | 'hi'
-  onSourceChange: (code: string) => void
-  onOutputChange: (code: string) => void
-  onSpeechLanguageChange?: (code: 'en' | 'ta' | 'hi') => void
+  sourceLanguage: string;
+  outputLanguage: string;
+  onSourceChange: (code: string) => void;
+  onOutputChange: (code: string) => void;
 }
 
 export function LanguageSelector({
   sourceLanguage,
   outputLanguage,
-  speechLanguage,
   onSourceChange,
   onOutputChange,
-  onSpeechLanguageChange,
 }: LanguageSelectorProps) {
   return (
-    <div className={`grid gap-3 ${onSpeechLanguageChange ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
-      <div>
-        <label
-          htmlFor="source-language-select"
-          className="mb-1 flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)]"
-        >
-          <Languages className="h-3.5 w-3.5 text-[var(--brand)]" />
-          Request Language
-        </label>
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <label className="flex flex-col gap-1.5">
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)]">
+          <Globe className="h-3.5 w-3.5 text-[var(--text-muted)]" aria-hidden="true" />
+          Client Message Language
+        </span>
         <select
-          id="source-language-select"
           value={sourceLanguage}
           onChange={(e) => onSourceChange(e.target.value)}
-          className="w-full rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-sm text-[var(--text-primary)]"
+          className="h-10 rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)]"
         >
-          {SUPPORTED_LANGUAGES.map((lang) => (
+          {SOURCE_LANGUAGES.map((lang) => (
             <option key={lang.code} value={lang.code}>
               {lang.label} ({lang.nativeLabel})
             </option>
           ))}
         </select>
-      </div>
+      </label>
 
-      <div>
-        <label
-          htmlFor="output-language-select"
-          className="mb-1 block text-xs font-medium text-[var(--text-secondary)]"
-        >
-          Form / Brief Language
-        </label>
+      <label className="flex flex-col gap-1.5">
+        <span className="text-xs font-medium text-[var(--text-secondary)]">
+          Questions &amp; Clarity Link Language
+        </span>
         <select
-          id="output-language-select"
           value={outputLanguage}
           onChange={(e) => onOutputChange(e.target.value)}
-          className="w-full rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-sm text-[var(--text-primary)]"
+          className="h-10 rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)]"
         >
           {OUTPUT_LANGUAGES.map((lang) => (
             <option key={lang.code} value={lang.code}>
-              {lang.label} ({lang.nativeLabel})
+              {lang.label}
             </option>
           ))}
         </select>
-      </div>
-
-      {onSpeechLanguageChange && speechLanguage && (
-        <div>
-          <label
-            htmlFor="speech-language-select"
-            className="mb-1 block text-xs font-medium text-[var(--text-secondary)]"
-          >
-            Voice Input (EN / TA / HI)
-          </label>
-          <select
-            id="speech-language-select"
-            value={speechLanguage}
-            onChange={(e) => onSpeechLanguageChange(e.target.value as 'en' | 'ta' | 'hi')}
-            className="w-full rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-sm text-[var(--text-primary)]"
-          >
-            {SPEECH_LANGUAGES.map((lang) => (
-              <option key={lang.code} value={lang.code}>
-                {lang.label} ({lang.nativeLabel})
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
+      </label>
     </div>
-  )
+  );
 }

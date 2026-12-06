@@ -1,68 +1,77 @@
-import type { BriefDetail, ClientQuestion } from '@/types/brief'
+import type { BriefDetail, ClientQuestion } from '@/types/brief';
 
-export async function copyTextToClipboard(text: string): Promise<boolean> {
-  if (typeof navigator === 'undefined' || !navigator.clipboard) {
-    return false
-  }
-  try {
-    await navigator.clipboard.writeText(text)
-    return true
-  } catch {
-    return false
-  }
-}
-
-export function formatQuestionsForClient(questions: ClientQuestion[]): string {
-  if (questions.length === 0) return ''
-  const lines = ['Hi! Quick questions to finalize your project scope:', '']
-  questions.forEach((q, idx) => {
-    lines.push(`${idx + 1}. [${q.priority}] ${q.question}`)
-    if (q.quotedContext) {
-      lines.push(`   Context: "${q.quotedContext}"`)
+export async function copyToClipboard(text: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fallback below
     }
-  })
-  return lines.join('\n')
+  }
+
+  try {
+    const el = document.createElement('textarea');
+    el.value = text;
+    el.setAttribute('readonly', '');
+    el.style.position = 'fixed';
+    el.style.left = '-9999px';
+    document.body.appendChild(el);
+    el.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(el);
+    return ok;
+  } catch {
+    return false;
+  }
 }
 
-export function formatBriefAsMarkdown(brief: BriefDetail): string {
-  const confirmed = brief.items.filter((i) => i.tier === 'CONFIRMED')
-  const unclear = brief.items.filter((i) => i.tier === 'UNCLEAR')
-  const missing = brief.items.filter((i) => i.tier === 'MISSING')
+export function formatQuestionsForCopy(questions: ClientQuestion[], briefTitle?: string): string {
+  const header = briefTitle
+    ? `Quick scope clarifications for "${briefTitle}":\n\n`
+    : 'Quick scope clarifications before we finalize your quote:\n\n';
 
-  const sections: string[] = [
+  const body = questions
+    .map((q, index) => {
+      const quoteLine = q.quotedContext ? `\n   (Context: "${q.quotedContext}")` : '';
+      return `${index + 1}. [${q.priority}] ${q.question}${quoteLine}`;
+    })
+    .join('\n\n');
+
+  return `${header}${body}\n\nReply inline or use our 60-second Clarity Link to lock these in.`;
+}
+
+export function formatBriefMarkdown(brief: BriefDetail): string {
+  const lines: string[] = [
     `# ${brief.title}`,
-    `Scope Readiness: ${brief.readinessScore}% | Status: ${brief.isLocked ? 'Baseline Locked' : 'Draft'}`,
     '',
-    '## Confirmed Requirements',
-    ...(confirmed.length > 0
-      ? confirmed.map(
-          (i) =>
-            `- **[${i.category}] ${i.label}:** ${i.value}${
-              i.verbatimQuote ? ` — _"${i.verbatimQuote}"_` : ''
-            } (${i.provenance.source})`
-        )
-      : ['- None yet']),
+    `- **Scope Readiness:** ${brief.readinessScore}%`,
+    `- **Status:** ${brief.isLocked ? `Baseline Locked (${brief.lockedAt ?? ''})` : 'Draft Audit'}`,
     '',
-    '## Unclear Requirements',
-    ...(unclear.length > 0
-      ? unclear.map(
-          (i) =>
-            `- **[${i.category}] ${i.label}:** ${i.value}${
-              i.vagueTerm ? ` (Flagged: "${i.vagueTerm}")` : ''
-            }`
-        )
-      : ['- None']),
+    '## Confirmed & Audited Requirements',
     '',
-    '## Missing (To be confirmed)',
-    ...(missing.length > 0
-      ? missing.map((i) => `- **[${i.category}] ${i.label}:** To be confirmed`)
-      : ['- None']),
-    '',
-    '## Deliverables Checklist',
-    ...brief.checklist.map(
-      (c) => `- [${c.completed ? 'x' : ' '}] ${c.text}${c.isConfirmed ? '' : ' _(To be confirmed)_'}`
-    ),
-  ]
+  ];
 
-  return sections.join('\n')
+  for (const item of brief.items) {
+    const quote = item.verbatimQuote ? ` — Quote: "${item.verbatimQuote}"` : '';
+    lines.push(
+      `- **[${item.tier}] ${item.category} — ${item.label}:** ${item.value}${quote} _[${item.provenance.source}]_`
+    );
+  }
+
+  lines.push('', '## Deliverables Checklist', '');
+  for (const entry of brief.checklist) {
+    const check = entry.completed ? 'x' : ' ';
+    const statusTag = entry.isConfirmed ? '' : ' *(To be confirmed)*';
+    lines.push(`- [${check}] ${entry.text}${statusTag}`);
+  }
+
+  if (brief.questions.length > 0) {
+    lines.push('', '## Open Clarifying Questions', '');
+    brief.questions.forEach((q, idx) => {
+      lines.push(`${idx + 1}. **[${q.priority}]** ${q.question}`);
+    });
+  }
+
+  return lines.join('\n');
 }

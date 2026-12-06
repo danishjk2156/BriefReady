@@ -1,6 +1,5 @@
 import path from 'node:path';
 import mammoth from 'mammoth';
-import { PDFParse } from 'pdf-parse';
 import { AppError } from '../middleware/errorHandler.js';
 import {
   defaultAdaptionClient,
@@ -72,6 +71,7 @@ export function classifyAttachment(
 }
 
 async function defaultParsePdf(buffer: Buffer): Promise<string> {
+  const { PDFParse } = await import('pdf-parse');
   const parser = new PDFParse({ data: buffer });
   try {
     const result = await parser.getText();

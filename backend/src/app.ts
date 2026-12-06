@@ -4,8 +4,8 @@ import express, { type Express, type RequestHandler } from 'express';
 import { env } from './config/env.js';
 import { AppError, errorHandler } from './middleware/errorHandler.js';
 import { createAttachmentsRouter } from './routes/attachments.routes.js';
-import { createBriefsRouter } from './routes/briefs.routes.js';
 import { createClarityRouter } from './routes/clarity.routes.js';
+import { createProjectsRouter } from './routes/projects.routes.js';
 import { createSpeechRouter } from './routes/speech.routes.js';
 import {
   defaultAdaptionClient,
@@ -13,15 +13,14 @@ import {
 } from './services/adaptionClient.js';
 import { type AttachmentParsers } from './services/attachment.service.js';
 import {
-  defaultBriefRepository,
-  type BriefRepository
-} from './services/brief.repository.js';
+  defaultProjectRepository,
+  type ProjectRepository
+} from './services/project.repository.js';
 import { type SpeechProvider } from './services/sarvamSpeech.service.js';
 
 export interface AppDependencies {
-  repo?: BriefRepository;
+  projectRepo?: ProjectRepository;
   streamingRunner?: StreamingTextRunner;
-  auditRateLimiter?: RequestHandler;
   claritySubmitRateLimiter?: RequestHandler;
   speechProvider?: SpeechProvider;
   attachmentParsers?: AttachmentParsers;
@@ -29,7 +28,7 @@ export interface AppDependencies {
 
 export function createApp(deps: AppDependencies = {}): Express {
   const app = express();
-  const repo = deps.repo ?? defaultBriefRepository;
+  const projectRepo = deps.projectRepo ?? defaultProjectRepository;
   const streamingRunner = deps.streamingRunner ?? defaultAdaptionClient;
 
   const allowedOrigins = env.CORS_ORIGIN.split(',')
@@ -49,7 +48,7 @@ export function createApp(deps: AppDependencies = {}): Express {
     res.status(200).json({
       status: 'ok',
       service: 'briefready-backend',
-      phase: 4
+      phase: 7
     });
   });
 
@@ -59,17 +58,16 @@ export function createApp(deps: AppDependencies = {}): Express {
     createAttachmentsRouter({ parsers: deps.attachmentParsers })
   );
   app.use(
-    '/api/briefs',
-    createBriefsRouter({
-      repo,
-      streamingRunner,
-      auditRateLimiter: deps.auditRateLimiter
+    '/api/projects',
+    createProjectsRouter({
+      projectRepo,
+      streamingRunner
     })
   );
   app.use(
     '/api/clarity',
     createClarityRouter({
-      repo,
+      projectRepo,
       llmRunner: streamingRunner,
       submitRateLimiter: deps.claritySubmitRateLimiter
     })
