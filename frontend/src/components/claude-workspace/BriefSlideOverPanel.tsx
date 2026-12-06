@@ -224,7 +224,7 @@ export function BriefSlideOverPanel({
               }
             : undefined
         }
-        className={`fixed inset-y-[44px] right-0 z-20 flex shrink-0 flex-col bg-[var(--bg-canvas)] lg:static lg:inset-auto ${
+        className={`fixed inset-y-[56px] right-0 z-20 flex shrink-0 flex-col bg-[var(--bg-canvas)] sm:inset-y-[64px] lg:static lg:inset-auto ${
           isDragging ? 'select-none transition-none' : 'transition-all duration-300 ease-in-out'
         } ${
           isOpen
@@ -261,16 +261,19 @@ export function BriefSlideOverPanel({
           onPointerMove={moveDrag}
           onPointerUp={endDrag}
           onPointerCancel={endDrag}
-          title="Drag left/right to resize or slide closed"
-          className="flex shrink-0 cursor-grab touch-none items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg-surface)] px-4 py-2 active:cursor-grabbing"
+          title={`Drag left/right to resize · Export file: ${slug}_Brief.docx`}
+          className="flex shrink-0 cursor-grab touch-none items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg-surface)] px-4 py-2.5 active:cursor-grabbing"
         >
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <GripVertical className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
-            <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--brand)]" aria-hidden="true" />
-            <span className="min-w-0 truncate font-sans text-[12.5px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
-              {slug}_Brief.docx
+            <FileText className="h-4 w-4 shrink-0 text-[var(--brand)]" aria-hidden="true" />
+            <span
+              title={project.title}
+              className="min-w-0 truncate font-sans text-[13.5px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]"
+            >
+              {project.title}
             </span>
-            <span className="shrink-0 rounded-[5px] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--text-secondary)]">
+            <span className="shrink-0 rounded-full border border-[var(--border)] bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-[10px] font-medium text-[var(--text-secondary)]">
               v{project.version}
             </span>
           </div>
@@ -279,7 +282,7 @@ export function BriefSlideOverPanel({
             type="button"
             onClick={onClose}
             aria-label="Close Live Brief panel"
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -331,17 +334,17 @@ export function BriefSlideOverPanel({
         <div
           role="tablist"
           aria-label="Project content views"
-          className="grid shrink-0 grid-cols-3 gap-1 border-b border-[var(--border)] bg-[var(--bg-surface)] px-4 py-1.5"
+          className="grid shrink-0 grid-cols-3 gap-1.5 border-b border-[var(--border)] bg-[var(--bg-surface)] px-4 py-2"
         >
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'brief'}
             onClick={() => onTabChange('brief')}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-[7px] px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+            className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-[8px] px-2.5 font-sans text-[12.5px] font-semibold transition-colors ${
               activeTab === 'brief'
                 ? 'bg-[var(--brand)] text-[var(--on-brand)]'
-                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
             }`}
           >
             <FileText className="h-3.5 w-3.5 shrink-0" />
@@ -352,10 +355,10 @@ export function BriefSlideOverPanel({
             role="tab"
             aria-selected={activeTab === 'clarify'}
             onClick={() => onTabChange('clarify')}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-[7px] px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+            className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-[8px] px-2.5 font-sans text-[12.5px] font-semibold transition-colors ${
               activeTab === 'clarify'
                 ? 'bg-[var(--brand)] text-[var(--on-brand)]'
-                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
             }`}
           >
             <MessageSquareWarning className="h-3.5 w-3.5 shrink-0" />
@@ -366,10 +369,10 @@ export function BriefSlideOverPanel({
             role="tab"
             aria-selected={activeTab === 'atlas'}
             onClick={() => onTabChange('atlas')}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-[7px] px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+            className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-[8px] px-2.5 font-sans text-[12.5px] font-semibold transition-colors ${
               activeTab === 'atlas'
                 ? 'bg-[var(--brand)] text-[var(--on-brand)]'
-                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
             }`}
           >
             <Box className="h-3.5 w-3.5 shrink-0" />
@@ -421,19 +424,21 @@ export function BriefSlideOverPanel({
         </div>
 
         {/* Fixed 3-Button Footer */}
-        <div className="grid shrink-0 grid-cols-3 gap-2 border-t border-[var(--border)] bg-[var(--bg-surface)] px-4 py-2.5">
+        <div className="grid shrink-0 grid-cols-3 gap-2 border-t border-[var(--border)] bg-[var(--bg-surface)] px-4 py-3">
           <Button
             size="sm"
             variant="secondary"
+            className="h-10"
             isLoading={isDownloadingDocx}
             leftIcon={<Download className="h-3.5 w-3.5" />}
             onClick={() => void onDownloadDocx()}
           >
-            Download Brief
+            Download
           </Button>
           <Button
             size="sm"
             variant={isLocked ? 'ghost' : 'secondary'}
+            className="h-10"
             disabled={isLocked || project.briefData.items.length === 0}
             leftIcon={<Lock className="h-3.5 w-3.5" />}
             onClick={onOpenLockDialog}
@@ -442,6 +447,8 @@ export function BriefSlideOverPanel({
           </Button>
           <Button
             size="sm"
+            variant="appPrimary"
+            className="h-10"
             leftIcon={<Link2 className="h-3.5 w-3.5" />}
             onClick={() => onTabChange('clarify')}
           >

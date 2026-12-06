@@ -50,7 +50,7 @@ export function VoiceInputButton({
             ? 'Stop voice dictation'
             : 'Dictate short client snippet (max 60s)'
         }
-        className={`inline-flex h-8 items-center gap-1.5 rounded-[7px] border px-2.5 font-sans text-[13px] font-medium tracking-[-0.01em] transition-all disabled:cursor-not-allowed disabled:opacity-50 ${
+        className={`inline-flex h-9 items-center gap-1.5 rounded-[9px] border px-3 font-sans text-[13px] font-medium tracking-[-0.01em] transition-all disabled:cursor-not-allowed disabled:opacity-50 ${
           isRecording
             ? 'voice-recording-pulse tier-danger'
             : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--brand)] hover:text-[var(--text-primary)]'

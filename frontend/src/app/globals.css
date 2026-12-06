@@ -43,24 +43,24 @@
   --type-body: 1rem; /* 16px (15–17px) */
   --type-meta: 0.71875rem; /* 11.5px (11–12px) */
 
-  /* Restrained Warm Linen application surfaces */
+  /* Restrained Warm Linen editorial light surfaces */
   --bg-app: #F4EFE8;
   --bg-canvas: #F4EFE8;
-  --bg-surface: #FBF8F3;
-  --bg-subtle: #EAE2D7;
-  --text-primary: #171311;
-  --text-secondary: #534640;
-  --text-muted: #76675F;
-  --border: #DED4C7;
-  --border-strong: #C7B9A8;
+  --bg-surface: #FFFCF7;
+  --bg-subtle: #EAE1D5;
+  --text-primary: #241A17;
+  --text-secondary: #66574F;
+  --text-muted: #7C6B62;
+  --border: #D9CFC2;
+  --border-strong: #C5B7A7;
 
-  /* Application primary accent: Burnt Vermilion */
+  /* Application primary accent: Burnt Vermilion / Terracotta */
   --brand: #B8422B;
   --brand-hover: #9C3420;
   --brand-signal: #F05A36;
-  --brand-soft: #F7E5DF;
+  --brand-soft: #F7E6DF;
   --brand-highlight: #E5A18D;
-  --on-brand: #FBF8F3;
+  --on-brand: #FFFCF7;
 
   --sage: #D8DC79;
   --copper: #B8422B;
@@ -108,24 +108,24 @@
 
 .dark {
   color-scheme: dark;
-  --bg-app: #171311;
-  --bg-canvas: #171311;
-  --bg-surface: #221916;
-  --bg-subtle: #2D211D;
-  --text-primary: #F4EFE8;
-  --text-secondary: #CBBDB3;
-  --text-muted: #9D8D82;
-  --border: #3A2B25;
-  --border-strong: #4E3B33;
-  --brand: #B8422B;
-  --brand-hover: #F05A36;
+  --bg-app: #201A18;
+  --bg-canvas: #201A18;
+  --bg-surface: #29211E;
+  --bg-subtle: #332824;
+  --text-primary: #F3EAE1;
+  --text-secondary: #C8B8AD;
+  --text-muted: #A19085;
+  --border: #4A3931;
+  --border-strong: #5E4A40;
+  --brand: #B9472F;
+  --brand-hover: #D2553A;
   --brand-signal: #F05A36;
-  --brand-soft: rgba(184, 66, 43, 0.2);
-  --brand-highlight: #E5A18D;
-  --on-brand: #FBF8F3;
+  --brand-soft: rgba(185, 71, 47, 0.2);
+  --brand-highlight: #D99A7D;
+  --on-brand: #FFFCF7;
   --sage: #D8DC79;
-  --copper: #E5A18D;
-  --copper-soft: rgba(184, 66, 43, 0.2);
+  --copper: #D99A7D;
+  --copper-soft: rgba(185, 71, 47, 0.2);
   --brass: #D5B46A;
   --brass-soft: rgba(213, 180, 106, 0.16);
   --brass-text: #E9D29B;

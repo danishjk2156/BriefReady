@@ -6,7 +6,7 @@ import {
   FileText,
   HelpCircle,
   Lock,
-  MoreVertical,
+  PanelLeft,
   PanelRightClose,
   PanelRightOpen,
   Pencil,
@@ -53,32 +53,33 @@ export function WorkspaceHeader({
   };
 
   return (
-    <header className="sticky top-0 z-30 flex h-11 shrink-0 items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--bg-canvas)] px-3 sm:px-5">
-      <div className="flex min-w-0 items-center gap-2">
+    <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-4 border-b border-[var(--border)] bg-[var(--bg-surface)] px-4 sm:h-16 sm:px-6">
+      <div className="flex min-w-0 items-center gap-3">
         <button
           type="button"
           onClick={onToggleSidebar}
           aria-expanded={isSidebarOpen}
           aria-label="Toggle projects sidebar"
-          title="Toggle Projects Sidebar"
-          className={`inline-flex h-8 w-8 items-center justify-center rounded-[7px] transition-colors ${
+          title={isSidebarOpen ? 'Collapse Sidebar' : 'Open Sidebar'}
+          className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border transition-colors ${
             isSidebarOpen
-              ? 'bg-[var(--brand-soft)] text-[var(--brand)]'
-              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+              ? 'border-[var(--brand)]/40 bg-[var(--brand-soft)] text-[var(--brand)]'
+              : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
           }`}
         >
-          <MoreVertical className="h-4 w-4" aria-hidden="true" />
+          <PanelLeft className="h-4 w-4" aria-hidden="true" />
         </button>
 
         <BrandMark
           href="/"
-          ariaLabel="BriefReady Overview"
-          className="hidden opacity-85 hover:opacity-100 sm:inline-flex"
+          ariaLabel="BriefReady Home"
+          className="hidden shrink-0 sm:inline-flex"
         />
-        <span className="hidden text-[var(--border-strong)] sm:inline">/</span>
+
+        <span className="hidden h-5 w-px bg-[var(--border)] sm:inline-block" aria-hidden="true" />
 
         {editing ? (
-          <div className="flex items-center gap-1.5">
+          <div className="flex min-w-0 items-center gap-1.5">
             <input
               type="text"
               value={titleDraft}
@@ -91,53 +92,57 @@ export function WorkspaceHeader({
                   setEditing(false);
                 }
               }}
-              className="h-7 w-48 rounded-[6px] border border-[var(--brand)] bg-[var(--bg-surface)] px-2 text-sm font-semibold text-[var(--text-primary)]"
+              className="h-9 w-52 rounded-[8px] border border-[var(--brand)] bg-[var(--bg-canvas)] px-3 font-sans text-[14px] font-semibold text-[var(--text-primary)] focus:outline-none sm:w-64"
               autoFocus
             />
             <button
               type="button"
               onClick={() => void commitRename()}
               aria-label="Save title"
-              className="inline-flex h-7 items-center rounded-[6px] bg-[var(--brand)] px-2 text-xs text-[var(--on-brand)]"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-[8px] bg-[var(--brand)] text-[var(--on-brand)] hover:bg-[var(--brand-hover)]"
             >
-              <Check className="h-3.5 w-3.5" />
+              <Check className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         ) : (
-          <div className="flex min-w-0 items-center gap-1.5">
-            <h1 className="truncate font-sans text-[14px] font-semibold leading-[1.35] tracking-[-0.015em] text-[var(--text-primary)]">
+          <div className="flex min-w-0 items-center gap-2">
+            <h1
+              title={project.title}
+              className="max-w-[160px] truncate font-sans text-[15px] font-semibold leading-[1.3] tracking-[-0.015em] text-[var(--text-primary)] sm:max-w-[260px] md:max-w-[340px]"
+            >
               {project.title}
             </h1>
             {!isLocked ? (
               <button
                 type="button"
                 aria-label="Rename project"
+                title="Rename project"
                 onClick={() => {
                   setTitleDraft(project.title);
                   setEditing(true);
                 }}
-                className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
               >
-                <Pencil className="h-3 w-3" />
+                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             ) : null}
-            <span className="rounded-full border border-[var(--border)] bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[11px] font-medium tracking-[0.04em] text-[var(--text-secondary)]">
+            <span className="shrink-0 rounded-full border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-0.5 font-mono text-[11px] font-medium tracking-[0.04em] text-[var(--text-secondary)]">
               v{project.version}
             </span>
           </div>
         )}
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex shrink-0 items-center gap-2.5">
         {isLocked ? (
-          <span className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-mono text-[11px] font-semibold tier-confirmed">
-            <Lock className="h-3 w-3" aria-hidden="true" />
-            Locked
+          <span className="inline-flex h-9 items-center gap-1.5 rounded-full border px-3 font-mono text-[11.5px] font-semibold tier-confirmed">
+            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+            Locked Baseline
           </span>
         ) : (
           <div
             title={formulaTooltip}
-            className={`inline-flex cursor-help items-center gap-1.5 rounded-full border px-2.5 py-1 font-sans text-[12.5px] font-medium tabular-nums tracking-[-0.01em] ${
+            className={`hidden h-9 cursor-help items-center gap-1.5 rounded-full border px-3.5 font-sans text-[13px] font-medium tabular-nums tracking-[-0.01em] md:inline-flex ${
               score >= 85
                 ? 'tier-confirmed'
                 : bd?.cappedAt79
@@ -150,25 +155,25 @@ export function WorkspaceHeader({
           </div>
         )}
 
-        <ThemeToggle />
+        <ThemeToggle size="sm" />
 
         <button
           type="button"
           onClick={onToggleBrief}
           aria-expanded={isBriefOpen}
           aria-controls="brief-artifact-panel"
-          className={`inline-flex h-8 items-center gap-1.5 rounded-[8px] border px-2.5 font-sans text-[13px] font-medium tracking-[-0.01em] transition-colors ${
+          className={`inline-flex h-10 items-center gap-2 rounded-[10px] border px-3.5 font-sans text-[13.5px] font-medium tracking-[-0.01em] transition-colors ${
             isBriefOpen
               ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)]'
-              : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--brand)]'
+              : 'border-[var(--border-strong)] bg-transparent text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
           }`}
         >
           {isBriefOpen ? (
-            <PanelRightClose className="h-3.5 w-3.5" aria-hidden="true" />
+            <PanelRightClose className="h-4 w-4 shrink-0" aria-hidden="true" />
           ) : (
-            <PanelRightOpen className="h-3.5 w-3.5" aria-hidden="true" />
+            <PanelRightOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
           )}
-          <FileText className="hidden h-3.5 w-3.5 sm:inline" aria-hidden="true" />
+          <FileText className="hidden h-4 w-4 shrink-0 sm:inline" aria-hidden="true" />
           <span>{isBriefOpen ? 'Hide Brief' : 'Brief'}</span>
         </button>
       </div>

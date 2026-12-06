@@ -38,17 +38,24 @@ function sanitizeOptions(opts?: string[] | null): string[] | undefined {
   return cleaned.length > 0 ? cleaned : undefined;
 }
 
-function ownershipMeta(item?: AuditItem): { label: string; tone: string } {
+function ownershipMeta(item?: AuditItem): { label: string; shortLabel: string; tone: string } {
   if (!item) {
-    return { label: 'Pending Client Approval', tone: 'tier-unclear' };
+    return { label: 'Unresolved · Pending Client', shortLabel: 'Unresolved', tone: 'tier-unclear' };
   }
   if (item.confirmationState === 'CLIENT_CONFIRMED' && item.tier === 'CONFIRMED') {
-    return { label: 'Client Confirmed', tone: 'tier-confirmed' };
+    return { label: 'Client Confirmed', shortLabel: 'Confirmed', tone: 'tier-confirmed' };
+  }
+  if (item.confirmationState === 'CLIENT_DELEGATED') {
+    return { label: 'Deferred Decision', shortLabel: 'Deferred', tone: 'tier-proposed' };
   }
   if (item.confirmationState === 'FREELANCER_ASSUMPTION') {
-    return { label: 'Freelancer Draft · Needs Client Approval', tone: 'tier-proposed' };
+    return {
+      label: 'Freelancer Proposed · Needs Approval',
+      shortLabel: 'Draft',
+      tone: 'tier-proposed',
+    };
   }
-  return { label: 'Pending Client Approval', tone: 'tier-unclear' };
+  return { label: 'Unresolved · Pending Client', shortLabel: 'Unresolved', tone: 'tier-unclear' };
 }
 
 export function ClarifyEditorTab({
@@ -242,20 +249,21 @@ export function ClarifyEditorTab({
       ) : null}
 
       {/* Clarification Header & Publish Action */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-[var(--bg-surface)] px-4 py-3">
-        <div>
-          <h3 className="font-display text-sm font-bold text-[var(--text-primary)]">
-            Adaptive Clarification ({questions.length} open item{questions.length === 1 ? '' : 's'})
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[var(--border)] bg-[var(--bg-surface)] px-4 py-3.5">
+        <div className="min-w-0">
+          <h3 className="font-sans text-[15px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
+            Clarification Studio ({questions.length} open item{questions.length === 1 ? '' : 's'})
           </h3>
-          <p className="text-xs text-[var(--text-secondary)]">
-            Review each question with its evidence, save a freelancer draft, or publish a Clarity Link for client sign-off.
+          <p className="mt-0.5 font-sans text-[12.5px] leading-[1.5] text-[var(--text-secondary)]">
+            Review one decision at a time with source evidence, propose a draft, or publish a Clarity Link.
           </p>
         </div>
         {!isLocked && questions.length > 0 ? (
           <Button
-            size="sm"
+            variant="appPrimary"
+            size="md"
             isLoading={isPublishing}
-            leftIcon={<Link2 className="h-3.5 w-3.5" />}
+            leftIcon={<Link2 className="h-4 w-4" />}
             onClick={() => void handlePublish()}
           >
             {activeLink?.status === 'ACTIVE' ? 'Re-Publish Link' : 'Publish Clarity Link'}
@@ -323,7 +331,7 @@ export function ClarifyEditorTab({
                     <span
                       className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[9.5px] font-semibold ${meta.tone}`}
                     >
-                      {item?.confirmationState === 'FREELANCER_ASSUMPTION' ? 'Draft' : 'Open'}
+                      {meta.shortLabel}
                     </span>
                   </button>
                 );

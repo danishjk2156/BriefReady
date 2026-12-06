@@ -8,7 +8,7 @@ import {
   ChevronDown,
   FileText,
   FolderOpen,
-  Home,
+  LayoutGrid,
   Lock,
   MessageSquare,
   MoreVertical,
@@ -31,8 +31,8 @@ const PROJECT_TYPE_HEADINGS: Record<ProjectType, string> = {
 
 function inferHeading(title: string): string {
   const lower = title.toLowerCase();
-  if (/shop|store|ecom|cart|bakery/.test(lower)) return 'E-Commerce Store';
-  if (/book|appoint|salon|clinic|reserv/.test(lower)) return 'Booking / Service';
+  if (/shop|store|ecom|cart|bakery|boutique/.test(lower)) return 'E-Commerce Store';
+  if (/book|appoint|salon|clinic|reserv|gym/.test(lower)) return 'Booking / Service';
   if (/saas|app|dashboard|portal/.test(lower)) return 'SaaS / Web App';
   if (/blog|cms|magazine|docs/.test(lower)) return 'Content / CMS';
   if (/portfolio|agency|brochure|landing/.test(lower)) return 'Portfolio / Brochure';
@@ -111,15 +111,20 @@ export function ProjectSidebar({
     activeProject.id
   );
 
+  const activeIsUntitledEmpty =
+    activeProject.briefData.items.length === 0 &&
+    activeProject.title.trim().toLowerCase() === 'untitled scope brief';
+
   const primaryProjects = [
     {
       id: activeProject.id,
       title: activeProject.title,
       status: activeProject.status,
       readinessScore: activeProject.briefData.readinessBreakdown?.finalScore ?? 0,
-      heading:
-        PROJECT_TYPE_HEADINGS[activeProject.briefData.projectType ?? 'GENERAL'] ??
-        inferHeading(activeProject.title),
+      heading: activeIsUntitledEmpty
+        ? 'New Draft'
+        : PROJECT_TYPE_HEADINGS[activeProject.briefData.projectType ?? 'GENERAL'] ??
+          inferHeading(activeProject.title),
       isActive: true,
     },
     ...otherActiveProjects.map((p) => ({
@@ -135,261 +140,266 @@ export function ProjectSidebar({
   const draftProjects = emptyDrafts.map((p, idx) => ({
     id: p.id,
     title: p.title,
-    displayLabel: `Empty draft #${idx + 1}`,
+    displayLabel: `Untitled draft #${idx + 1}`,
     status: p.status,
     readinessScore: p.readinessScore,
-    heading: 'Draft',
     updatedAt: p.updatedAt,
-    isActive: false,
   }));
 
   return (
     <aside
-      aria-label="Projects and chats"
-      className={`fixed inset-y-[44px] left-0 z-30 flex shrink-0 flex-col border-r border-[var(--border)] bg-[var(--bg-canvas)] transition-all duration-300 ease-in-out lg:static lg:inset-auto lg:bg-[var(--bg-subtle)]/35 ${
+      aria-label="Workspace navigation"
+      className={`fixed inset-y-[56px] left-0 z-30 flex shrink-0 flex-col border-r border-[var(--border)] bg-[var(--bg-canvas)] transition-all duration-300 ease-in-out sm:inset-y-[64px] lg:static lg:inset-auto lg:bg-[var(--bg-subtle)]/40 ${
         isOpen
-          ? 'w-[224px] translate-x-0 opacity-100'
-          : 'w-0 -translate-x-full overflow-hidden border-r-0 opacity-0 pointer-events-none'
+          ? 'w-[252px] translate-x-0 opacity-100'
+          : 'pointer-events-none w-0 -translate-x-full overflow-hidden border-r-0 opacity-0'
       }`}
     >
-      <div className="p-2.5">
+      {/* Primary Sidebar Action */}
+      <div className="p-4 pb-3">
         <Button
-          size="sm"
-          className="h-8 w-full text-xs"
-          leftIcon={<Plus className="h-3.5 w-3.5" />}
+          variant="appPrimary"
+          size="md"
+          className="w-full"
+          leftIcon={<Plus className="h-4 w-4" />}
           onClick={() => void onCreateProject()}
         >
           New Project
         </Button>
       </div>
 
-      <div ref={menuContainerRef} className="flex-1 space-y-1.5 overflow-y-auto px-2 pb-4">
-        <div className="flex items-center justify-between px-2 pt-1.5 pb-0.5">
-          <span className="font-sans text-[11px] font-semibold tracking-[0.01em] text-[var(--text-muted)]">
-            Projects
-          </span>
-          <span className="font-sans text-[11px] font-medium tabular-nums text-[var(--text-muted)]">
-            {primaryProjects.length}
-          </span>
-        </div>
+      {/* Structured Scrollable Navigation */}
+      <div ref={menuContainerRef} className="flex-1 space-y-5 overflow-y-auto px-3 pb-4">
+        {/* Active Projects Section */}
+        <section aria-label="Active Projects" className="space-y-1.5">
+          <div className="flex items-center justify-between px-2 pb-1">
+            <span className="font-mono text-[10.5px] font-medium uppercase tracking-[0.12em] text-[var(--text-muted)]">
+              Active Projects
+            </span>
+            <span className="font-mono text-[10.5px] font-medium tabular-nums text-[var(--text-muted)]">
+              {primaryProjects.length}
+            </span>
+          </div>
 
-        {primaryProjects.map((proj) => {
-          const isRenaming = renamingId === proj.id;
-          const isMenuOpen = openMenuId === proj.id;
+          {primaryProjects.map((proj) => {
+            const isRenaming = renamingId === proj.id;
+            const isMenuOpen = openMenuId === proj.id;
 
-          return (
-            <div
-              key={proj.id}
-              className={`rounded-[9px] transition-colors ${
-                proj.isActive
-                  ? 'border border-[var(--border)] bg-[var(--bg-surface)] p-2'
-                  : 'border border-transparent px-2 py-1.5 hover:bg-[var(--bg-surface)]/80'
-              }`}
-            >
-              <div className="group relative flex items-start justify-between gap-1.5">
-                {isRenaming ? (
-                  <div className="flex flex-1 items-center gap-1">
-                    <input
-                      type="text"
-                      value={renameDraft}
-                      onChange={(e) => setRenameDraft(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          void commitRename(proj.id, proj.title);
-                        } else if (e.key === 'Escape') {
-                          setRenamingId(null);
-                        }
-                      }}
-                      className="h-7 flex-1 rounded-[6px] border border-[var(--brand)] bg-[var(--bg-canvas)] px-2 text-xs text-[var(--text-primary)]"
-                      autoFocus
-                    />
-                    <button
-                      type="button"
-                      aria-label="Save project name"
-                      onClick={() => void commitRename(proj.id, proj.title)}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] bg-[var(--brand)] text-[var(--on-brand)]"
-                    >
-                      <Check className="h-3 w-3" />
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!proj.isActive) onSelectProject(proj.id);
-                      }}
-                      className="min-w-0 flex-1 text-left"
-                    >
-                      <p className="truncate font-sans text-[10.5px] font-medium text-[var(--text-muted)]">
-                        {proj.heading}
-                      </p>
-                      <p
-                        className={`truncate font-sans text-[12.5px] tracking-[-0.01em] ${
-                          proj.isActive
-                            ? 'font-semibold text-[var(--text-primary)]'
-                            : 'font-medium text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]'
-                        }`}
-                      >
-                        {proj.title}
-                      </p>
-                    </button>
-
-                    <div className="flex shrink-0 items-center gap-1">
-                      <span className="font-mono text-[10px] text-[var(--text-muted)]">
-                        {proj.status === 'locked' ? (
-                          <Lock className="h-3 w-3 text-[var(--brand)]" aria-label="Locked" />
-                        ) : (
-                          `${proj.readinessScore}%`
-                        )}
-                      </span>
-
+            return (
+              <div
+                key={proj.id}
+                className={`rounded-[10px] transition-colors ${
+                  proj.isActive
+                    ? 'border border-[var(--border)] border-l-[3px] border-l-[var(--brand)] bg-[var(--bg-surface)] p-2.5 shadow-[0_2px_10px_rgba(36,26,23,0.05)]'
+                    : 'border border-transparent px-2.5 py-2 hover:bg-[var(--bg-surface)]/80'
+                }`}
+              >
+                <div className="group relative flex items-center justify-between gap-2">
+                  {isRenaming ? (
+                    <div className="flex flex-1 items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={renameDraft}
+                        onChange={(e) => setRenameDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void commitRename(proj.id, proj.title);
+                          } else if (e.key === 'Escape') {
+                            setRenamingId(null);
+                          }
+                        }}
+                        className="h-8 flex-1 rounded-[7px] border border-[var(--brand)] bg-[var(--bg-canvas)] px-2 font-sans text-[12.5px] text-[var(--text-primary)] focus:outline-none"
+                        autoFocus
+                      />
                       <button
                         type="button"
-                        aria-label={`Actions for ${proj.title}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setOpenMenuId(isMenuOpen ? null : proj.id);
-                        }}
-                        className={`inline-flex h-5 w-5 items-center justify-center rounded text-[var(--text-muted)] transition-opacity hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] ${
-                          isMenuOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
-                        }`}
+                        aria-label="Save project name"
+                        onClick={() => void commitRename(proj.id, proj.title)}
+                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] bg-[var(--brand)] text-[var(--on-brand)]"
                       >
-                        <MoreVertical className="h-3 w-3" aria-hidden="true" />
+                        <Check className="h-3.5 w-3.5" />
                       </button>
                     </div>
-                  </>
-                )}
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        title={proj.title}
+                        onClick={() => {
+                          if (!proj.isActive) onSelectProject(proj.id);
+                        }}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <p className="truncate font-sans text-[11px] font-medium text-[var(--text-muted)]">
+                          {proj.heading}
+                        </p>
+                        <p
+                          className={`mt-0.5 truncate font-sans text-[13px] leading-[1.35] tracking-[-0.01em] ${
+                            proj.isActive
+                              ? 'font-semibold text-[var(--text-primary)]'
+                              : 'font-medium text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          {proj.title}
+                        </p>
+                      </button>
 
-                {isMenuOpen ? (
-                  <div
-                    role="menu"
-                    className="absolute right-0 top-7 z-40 w-32 rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] p-1 shadow-md"
-                  >
+                      <div className="flex shrink-0 items-center gap-1">
+                        <span className="rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[10.5px] font-medium tabular-nums text-[var(--text-secondary)]">
+                          {proj.status === 'locked' ? (
+                            <Lock className="h-3 w-3 text-[var(--brand)]" aria-label="Locked" />
+                          ) : (
+                            `${proj.readinessScore}%`
+                          )}
+                        </span>
+
+                        <button
+                          type="button"
+                          aria-label={`Actions for ${proj.title}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOpenMenuId(isMenuOpen ? null : proj.id);
+                          }}
+                          className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-muted)] transition-opacity hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] ${
+                            isMenuOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
+                          }`}
+                        >
+                          <MoreVertical className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </>
+                  )}
+
+                  {isMenuOpen ? (
+                    <div
+                      role="menu"
+                      className="absolute right-0 top-8 z-40 w-36 rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)] p-1 shadow-[var(--shadow-float)]"
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setOpenMenuId(null);
+                          setRenameDraft(proj.title);
+                          setRenamingId(proj.id);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-[7px] px-2.5 py-2 text-left font-sans text-[12.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                      >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        Rename
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setOpenMenuId(null);
+                          void onDeleteProject(proj.id);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-[7px] px-2.5 py-2 text-left font-sans text-[12.5px] font-medium text-[var(--danger)] hover:bg-[var(--danger-soft)]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        Delete
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+
+                {/* Selected Project: Live Scope Brief + Recent Chats */}
+                {proj.isActive ? (
+                  <div className="mt-3 space-y-2.5 border-t border-[var(--border)]/70 pt-2.5">
                     <button
                       type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setOpenMenuId(null);
-                        setRenameDraft(proj.title);
-                        setRenamingId(proj.id);
-                      }}
-                      className="flex w-full items-center gap-2 rounded-[6px] px-2 py-1.5 text-left text-xs text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                      onClick={onOpenLiveBrief}
+                      className="flex h-9 w-full items-center justify-between gap-2 rounded-[8px] border border-[var(--border)] bg-[var(--brand-soft)]/55 px-2.5 text-left font-sans text-[12.5px] font-medium text-[var(--brand)] transition-colors hover:bg-[var(--brand-soft)]"
                     >
-                      <Pencil className="h-3 w-3" aria-hidden="true" />
-                      Rename
+                      <span className="inline-flex min-w-0 items-center gap-2">
+                        <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span className="truncate">Live Scope Brief</span>
+                      </span>
+                      <span className="shrink-0 font-mono text-[10.5px]">v{activeProject.version}</span>
                     </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setOpenMenuId(null);
-                        void onDeleteProject(proj.id);
-                      }}
-                      className="flex w-full items-center gap-2 rounded-[6px] px-2 py-1.5 text-left text-xs text-[var(--danger)] hover:bg-[var(--danger-soft)]"
-                    >
-                      <Trash2 className="h-3 w-3" aria-hidden="true" />
-                      Delete
-                    </button>
+
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between px-1 pb-0.5">
+                        <span className="font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-[var(--text-muted)]">
+                          Recent Chats ({activeProject.chats.length})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setNewChatMode((v) => !v)}
+                          className="inline-flex items-center gap-0.5 font-sans text-[11.5px] font-medium text-[var(--brand)] hover:underline"
+                        >
+                          <Plus className="h-3 w-3" aria-hidden="true" />
+                          New
+                        </button>
+                      </div>
+
+                      {newChatMode ? (
+                        <div className="flex gap-1.5 pb-1">
+                          <input
+                            type="text"
+                            value={chatTitleDraft}
+                            onChange={(e) => setChatTitleDraft(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void handleAddChat();
+                              } else if (e.key === 'Escape') {
+                                setNewChatMode(false);
+                              }
+                            }}
+                            placeholder="e.g., WhatsApp Reply"
+                            className="h-8 flex-1 rounded-[7px] border border-[var(--brand)] bg-[var(--bg-canvas)] px-2 font-sans text-[12px]"
+                            autoFocus
+                          />
+                          <Button
+                            size="sm"
+                            isLoading={isCreatingChat}
+                            onClick={() => void handleAddChat()}
+                            className="h-8 px-2.5 text-xs"
+                          >
+                            Add
+                          </Button>
+                        </div>
+                      ) : null}
+
+                      {activeProject.chats.map((chat) => {
+                        const selected = chat.id === activeChatId;
+                        return (
+                          <button
+                            key={chat.id}
+                            type="button"
+                            onClick={() => onSelectChat(chat.id)}
+                            className={`flex h-8 w-full items-center gap-2 rounded-[7px] px-2.5 text-left font-sans text-[12.5px] transition-colors ${
+                              selected
+                                ? 'bg-[var(--bg-subtle)] font-semibold text-[var(--text-primary)]'
+                                : 'font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/60 hover:text-[var(--text-primary)]'
+                            }`}
+                          >
+                            <MessageSquare className="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
+                            <span className="truncate">{chat.title}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 ) : null}
               </div>
+            );
+          })}
+        </section>
 
-              {/* Active Project Only: Live Brief + Chats */}
-              {proj.isActive ? (
-                <div className="mt-2 space-y-2 border-t border-[var(--border)]/70 pt-2">
-                  <button
-                    type="button"
-                    onClick={onOpenLiveBrief}
-                    className="flex w-full items-center justify-between gap-2 rounded-[7px] border border-[var(--border)] bg-[var(--brand-soft)]/50 px-2 py-1.5 text-left text-xs font-medium text-[var(--brand)] transition-colors hover:bg-[var(--brand-soft)]"
-                  >
-                    <span className="inline-flex items-center gap-1.5 truncate">
-                      <FileText className="h-3.5 w-3.5 shrink-0" />
-                      <span className="truncate">Live Brief (.docx)</span>
-                    </span>
-                    <span className="font-mono text-[10px]">v{activeProject.version}</span>
-                  </button>
-
-                  <div className="space-y-0.5">
-                    <div className="flex items-center justify-between px-1 pb-0.5">
-                      <span className="font-sans text-[11px] font-medium text-[var(--text-muted)]">
-                        Chats ({activeProject.chats.length})
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setNewChatMode((v) => !v)}
-                        className="inline-flex items-center gap-0.5 text-[11px] font-medium text-[var(--brand)] hover:underline"
-                      >
-                        <Plus className="h-3 w-3" />
-                        New Chat
-                      </button>
-                    </div>
-
-                    {newChatMode ? (
-                      <div className="flex gap-1 pb-1">
-                        <input
-                          type="text"
-                          value={chatTitleDraft}
-                          onChange={(e) => setChatTitleDraft(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              void handleAddChat();
-                            } else if (e.key === 'Escape') {
-                              setNewChatMode(false);
-                            }
-                          }}
-                          placeholder="e.g., WhatsApp Reply"
-                          className="h-7 flex-1 rounded-[6px] border border-[var(--brand)] bg-[var(--bg-canvas)] px-2 text-xs"
-                          autoFocus
-                        />
-                        <Button
-                          size="sm"
-                          isLoading={isCreatingChat}
-                          onClick={() => void handleAddChat()}
-                          className="h-7 px-2 text-xs"
-                        >
-                          Add
-                        </Button>
-                      </div>
-                    ) : null}
-
-                    {activeProject.chats.map((chat) => {
-                      const selected = chat.id === activeChatId;
-                      return (
-                        <button
-                          key={chat.id}
-                          type="button"
-                          onClick={() => onSelectChat(chat.id)}
-                          className={`flex w-full items-center gap-2 rounded-[6px] px-2 py-1.5 text-left text-xs transition-colors ${
-                            selected
-                              ? 'bg-[var(--bg-subtle)] font-medium text-[var(--text-primary)]'
-                              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/60 hover:text-[var(--text-primary)]'
-                          }`}
-                        >
-                          <MessageSquare className="h-3 w-3 shrink-0 opacity-70" />
-                          <span className="truncate">{chat.title}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ) : null}
-            </div>
-          );
-        })}
-
-        {/* Collapsible Empty Drafts Section (Preserves All Records Without Clutter) */}
+        {/* Collapsible Drafts Section (Groups Empty Drafts Cleanly Without Deleting Data) */}
         {draftProjects.length > 0 ? (
-          <div className="mt-3 border-t border-[var(--border)] pt-2.5">
+          <section aria-label="Drafts" className="border-t border-[var(--border)] pt-3">
             <button
               type="button"
               aria-expanded={draftsOpen}
               onClick={() => setDraftsOpen((v) => !v)}
-              className="flex w-full items-center justify-between gap-2 rounded-[7px] px-2 py-1.5 text-left font-sans text-[11.5px] font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+              className="flex h-9 w-full items-center justify-between gap-2 rounded-[8px] px-2 text-left font-mono text-[10.5px] font-medium uppercase tracking-[0.12em] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
             >
-              <span className="inline-flex items-center gap-1.5">
+              <span className="inline-flex items-center gap-2">
                 <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
                 Drafts ({draftProjects.length})
               </span>
@@ -404,14 +414,15 @@ export function ProjectSidebar({
                 {draftProjects.map((draft) => (
                   <div
                     key={draft.id}
-                    className="group flex items-center justify-between gap-1.5 rounded-[7px] px-2 py-1.5 hover:bg-[var(--bg-surface)]/80"
+                    className="group flex h-10 items-center justify-between gap-2 rounded-[8px] px-2.5 hover:bg-[var(--bg-surface)]/80"
                   >
                     <button
                       type="button"
+                      title={draft.title}
                       onClick={() => onSelectProject(draft.id)}
                       className="min-w-0 flex-1 text-left"
                     >
-                      <p className="truncate text-xs font-medium text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]">
+                      <p className="truncate font-sans text-[12.5px] font-medium text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]">
                         {draft.displayLabel}
                       </p>
                       <p className="truncate font-mono text-[10px] text-[var(--text-muted)]">
@@ -424,35 +435,38 @@ export function ProjectSidebar({
                       type="button"
                       aria-label={`Delete ${draft.displayLabel}`}
                       onClick={() => void onDeleteProject(draft.id)}
-                      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-[var(--text-muted)] opacity-0 transition-opacity hover:bg-[var(--danger-soft)] hover:text-[var(--danger)] group-hover:opacity-100 focus:opacity-100"
+                      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] opacity-0 transition-opacity hover:bg-[var(--danger-soft)] hover:text-[var(--danger)] group-hover:opacity-100 focus:opacity-100"
                     >
-                      <Trash2 className="h-3 w-3" aria-hidden="true" />
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
                   </div>
                 ))}
               </div>
             ) : null}
-          </div>
+          </section>
         ) : null}
       </div>
 
-      {/* Bottom Utility Links */}
-      <div className="flex items-center justify-between border-t border-[var(--border)] px-3 py-2 text-xs">
+      {/* Bottom Utility Navigation: Overview + Scope Atlas */}
+      <nav
+        aria-label="Workspace destinations"
+        className="grid grid-cols-2 gap-1.5 border-t border-[var(--border)] bg-[var(--bg-surface)]/60 p-3"
+      >
         <Link
-          href="/"
-          className="inline-flex items-center gap-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          href="/workspace"
+          className="inline-flex h-9 items-center justify-center gap-1.5 rounded-[8px] font-sans text-[12.5px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
         >
-          <Home className="h-3.5 w-3.5" />
+          <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
           Overview
         </Link>
         <Link
           href={`/workflow-3d?projectId=${activeProject.id}`}
-          className="inline-flex items-center gap-1 text-[var(--brand)] hover:underline"
+          className="inline-flex h-9 items-center justify-center gap-1.5 rounded-[8px] font-sans text-[12.5px] font-medium text-[var(--brand)] transition-colors hover:bg-[var(--brand-soft)]"
         >
-          <Box className="h-3.5 w-3.5" />
-          3D Atlas
+          <Box className="h-3.5 w-3.5" aria-hidden="true" />
+          Scope Atlas
         </Link>
-      </div>
+      </nav>
     </aside>
   );
 }

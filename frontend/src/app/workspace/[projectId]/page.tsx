@@ -359,7 +359,7 @@ export default function ProjectWorkspacePage() {
         onRenameProject={(title) => applyInlinePatch({ title }, 'Project renamed.')}
       />
 
-      <div className="relative flex h-[calc(100vh-44px)] overflow-hidden">
+      <div className="relative flex h-[calc(100vh-56px)] overflow-hidden sm:h-[calc(100vh-64px)]">
         <ProjectSidebar
           isOpen={isSidebarOpen}
           projects={projects}

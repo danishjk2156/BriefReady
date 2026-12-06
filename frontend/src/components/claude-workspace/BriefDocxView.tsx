@@ -87,7 +87,17 @@ export function BriefDocxView({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftVal, setDraftVal] = useState('');
   const [showHistory, setShowHistory] = useState(false);
+  const [showFileDetails, setShowFileDetails] = useState(false);
   const recentChanges = [...project.provenanceLogs].reverse().slice(0, 4);
+  const exportFilename = `${
+    project.title
+      .replace(/[^a-zA-Z0-9]+/g, '_')
+      .replace(/^_|_$/g, '') || 'BriefReady_Scope'
+  }_Brief.docx`;
+  const objectiveText =
+    project.rawMessage?.trim()
+      ? project.rawMessage.trim().split(/(?<=[.!?])\s+/).slice(0, 2).join(' ')
+      : null;
 
   const commitEdit = async (item: AuditItem) => {
     const trimmed = draftVal.trim();
@@ -101,54 +111,85 @@ export function BriefDocxView({
 
   return (
     <div className="mx-auto max-w-3xl space-y-3">
-      {/* Paper Sheet */}
-      <article className="rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)] p-5 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border)] pb-4">
-          <div className="space-y-1.5">
+      {/* Editorial Paper Sheet */}
+      <article className="rounded-[14px] border border-[var(--border)] bg-[var(--bg-surface)] p-5 shadow-[0_6px_24px_rgba(36,26,23,0.04)] sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border)] pb-5">
+          <div className="min-w-0 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
-              <p className="font-mono text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
-                LIVE SCOPE DOCUMENT · v{project.version}
+              <p className="font-mono text-[10.5px] font-medium uppercase tracking-[0.14em] text-[var(--brand)]">
+                Scope Brief · v{project.version}
               </p>
               <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
                 <Check className="h-2.5 w-2.5 text-[var(--brand)]" aria-hidden="true" />
                 Auto-saved
               </span>
             </div>
-            <h2 className="font-editorial text-[24px] font-medium leading-[1.15] text-[var(--text-primary)]">
+            <h2 className="font-editorial text-[26px] font-medium leading-[1.08] tracking-[-0.02em] text-[var(--text-primary)] sm:text-[30px]">
               {project.title}
             </h2>
-            {onChangeProjectType ? (
-              <div className="flex items-center gap-1.5 pt-0.5">
-                <label
-                  htmlFor="brief-project-type"
-                  className="text-[11px] text-[var(--text-muted)]"
-                >
-                  Archetype:
-                </label>
-                <select
-                  id="brief-project-type"
-                  disabled={isLocked}
-                  value={briefData.projectType ?? 'GENERAL'}
-                  onChange={(e) => void onChangeProjectType(e.target.value as ProjectType)}
-                  className="rounded-full border border-[var(--border)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] focus:border-[var(--brand)] focus:outline-none disabled:opacity-60"
-                >
-                  {PROJECT_TYPE_LABELS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <div className="flex flex-wrap items-center gap-3 pt-0.5">
+              {onChangeProjectType ? (
+                <div className="flex items-center gap-1.5">
+                  <label
+                    htmlFor="brief-project-type"
+                    className="font-sans text-[11.5px] font-medium text-[var(--text-muted)]"
+                  >
+                    Archetype:
+                  </label>
+                  <select
+                    id="brief-project-type"
+                    disabled={isLocked}
+                    value={briefData.projectType ?? 'GENERAL'}
+                    onChange={(e) => void onChangeProjectType(e.target.value as ProjectType)}
+                    className="rounded-full border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-0.5 font-sans text-[11.5px] font-medium text-[var(--text-secondary)] focus:border-[var(--brand)] focus:outline-none disabled:opacity-60"
+                  >
+                    {PROJECT_TYPE_LABELS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+              <button
+                type="button"
+                aria-expanded={showFileDetails}
+                onClick={() => setShowFileDetails((v) => !v)}
+                className="inline-flex items-center gap-1 font-mono text-[10.5px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              >
+                <span>File details</span>
+                <ChevronDown
+                  className={`h-3 w-3 transition-transform ${showFileDetails ? 'rotate-180' : ''}`}
+                  aria-hidden="true"
+                />
+              </button>
+            </div>
+            {showFileDetails ? (
+              <p className="rounded-[8px] border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-1.5 font-mono text-[11px] text-[var(--text-secondary)]">
+                Export filename: {exportFilename}
+              </p>
             ) : null}
           </div>
           <span
-            className={`rounded-full border px-2 py-0.5 font-mono text-[11px] font-semibold ${
+            className={`shrink-0 rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] font-semibold ${
               isLocked ? 'tier-confirmed' : 'tier-unclear'
             }`}
           >
             {isLocked ? 'LOCKED BASELINE' : 'DRAFT BRIEF'}
           </span>
         </div>
+
+        {/* Project Objective (Grounded Strictly in Client Source Wording) */}
+        {objectiveText ? (
+          <section className="mt-5 border-b border-[var(--border)] pb-4">
+            <h3 className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">
+              Project Objective · Client Source
+            </h3>
+            <p className="mt-2 font-sans text-[13.5px] leading-[1.6] text-[var(--text-secondary)]">
+              &ldquo;{objectiveText}&rdquo;
+            </p>
+          </section>
+        ) : null}
 
         {/* Open Scope Collisions (if any) */}
         {openCollisions.length > 0 ? (
@@ -232,11 +273,15 @@ export function BriefDocxView({
                               </span>
                               {item.confirmationState === 'CLIENT_DELEGATED' ? (
                                 <span className="rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium tier-proposed">
-                                  Client Delegated
+                                  Deferred Decision
                                 </span>
                               ) : item.confirmationState === 'FREELANCER_ASSUMPTION' ? (
                                 <span className="rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium tier-unclear">
                                   Freelancer Draft
+                                </span>
+                              ) : item.tier === 'CONFIRMED' && item.matchStatus === 'exact' ? (
+                                <span className="rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium tier-confirmed">
+                                  Verified Quote
                                 </span>
                               ) : item.matchStatus === 'paraphrased' ? (
                                 <span className="rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium tier-unclear">
