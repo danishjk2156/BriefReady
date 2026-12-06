@@ -3,11 +3,11 @@
 import React, { useMemo, useState } from 'react';
 import { LazyAtlas } from '@/components/atlas/LazyAtlas';
 import { ChangeOrderReplyCard } from '@/components/guard/ChangeOrderReplyCard';
-import { ScopeDiffCard } from '@/components/guard/ScopeDiffCard';
 import { EvidenceText, type EvidenceMark } from '@/components/landing/EvidenceText';
 import { IllustrativeTag, SectionHeading } from '@/components/landing/LandingSection';
 import { SCOPE_GUARD_DEMO } from '@/components/landing/demoData';
 import { buildScopeGuardAtlas } from '@/components/landing/scopeGuardAtlas';
+import { ScopeCardDeck, type ScopeDeckCardData } from '@/components/ui/ScopeCardDeck';
 
 function marksFor(text: string, pick: (d: (typeof SCOPE_GUARD_DEMO.diffs)[number]) => string | null | undefined) {
   const marks: EvidenceMark[] = [];
@@ -23,6 +23,63 @@ function marksFor(text: string, pick: (d: (typeof SCOPE_GUARD_DEMO.diffs)[number
 
 const BASELINE_MARKS = marksFor(SCOPE_GUARD_DEMO.baseline, (d) => d.baselineQuote);
 const NEW_MARKS = marksFor(SCOPE_GUARD_DEMO.newMessage, (d) => d.newMessageQuote);
+
+const VERDICT_DECK_CARDS: [ScopeDeckCardData, ScopeDeckCardData, ScopeDeckCardData] = [
+  {
+    id: SCOPE_GUARD_DEMO.diffs[0].id,
+    title: 'In-Scope',
+    badge: 'Covered',
+    tone: 'teal',
+    eyebrow: SCOPE_GUARD_DEMO.diffs[0].requestedText,
+    quote: SCOPE_GUARD_DEMO.diffs[0].newMessageQuote,
+    summary: SCOPE_GUARD_DEMO.diffs[0].rationale,
+    highlights: [`Baseline match: "${SCOPE_GUARD_DEMO.diffs[0].baselineQuote}"`],
+    stats: [
+      { label: 'Verdict', value: 'In-Scope', icon: 'check' },
+      { label: 'Impact', value: 'None', icon: 'layers' },
+      { label: 'Baseline', value: 'Matched', icon: 'lock' },
+      { label: 'Action', value: 'Include', icon: 'file' },
+    ],
+    footerTag: 'BRIEFREADY · SCOPEGUARD',
+    edition: '1/3',
+  },
+  {
+    id: SCOPE_GUARD_DEMO.diffs[2].id,
+    title: 'Out-of-Scope',
+    badge: 'Blocked',
+    tone: 'crimson',
+    eyebrow: SCOPE_GUARD_DEMO.diffs[2].requestedText,
+    quote: SCOPE_GUARD_DEMO.diffs[2].newMessageQuote,
+    summary: SCOPE_GUARD_DEMO.diffs[2].rationale,
+    highlights: ['No matching requirement in locked baseline'],
+    stats: [
+      { label: 'Verdict', value: 'Out', icon: 'shield' },
+      { label: 'Impact', value: 'New Quote', icon: 'warn' },
+      { label: 'Baseline', value: 'Unmatched', icon: 'missing' },
+      { label: 'Action', value: 'Change Order', icon: 'file' },
+    ],
+    footerTag: 'BRIEFREADY · SCOPEGUARD',
+    edition: '2/3',
+  },
+  {
+    id: SCOPE_GUARD_DEMO.diffs[1].id,
+    title: 'Grey Area',
+    badge: 'Clarify',
+    tone: 'amber',
+    eyebrow: SCOPE_GUARD_DEMO.diffs[1].requestedText,
+    quote: SCOPE_GUARD_DEMO.diffs[1].newMessageQuote,
+    summary: SCOPE_GUARD_DEMO.diffs[1].rationale,
+    highlights: [`Partial overlap: "${SCOPE_GUARD_DEMO.diffs[1].baselineQuote}"`],
+    stats: [
+      { label: 'Verdict', value: 'Grey Area', icon: 'warn' },
+      { label: 'Impact', value: 'Estimate', icon: 'layers' },
+      { label: 'Baseline', value: 'Partial', icon: 'lock' },
+      { label: 'Action', value: 'Clarify', icon: 'sparkle' },
+    ],
+    footerTag: 'BRIEFREADY · SCOPEGUARD',
+    edition: '3/3',
+  },
+];
 
 type VerdictView = 'cards' | 'atlas';
 
@@ -71,16 +128,18 @@ export function ScopeGuardShowcase() {
               view === option ? 'bg-[var(--brand)] text-[var(--on-brand)]' : 'text-[var(--text-secondary)]'
             }`}
           >
-            {option === 'cards' ? 'Cards' : 'Scope Atlas'}
+            {option === 'cards' ? 'Card Deck' : 'Scope Atlas'}
           </button>
         ))}
       </div>
 
       {view === 'cards' ? (
-        <div className="mt-4 space-y-3">
-          {SCOPE_GUARD_DEMO.diffs.map((diff) => (
-            <ScopeDiffCard key={diff.id} diff={diff} />
-          ))}
+        <div className="mt-6">
+          <ScopeCardDeck
+            cards={VERDICT_DECK_CARDS}
+            defaultActiveIndex={1}
+            ariaLabel="ScopeGuard verdict card deck"
+          />
         </div>
       ) : (
         <div className="mt-4">
@@ -88,7 +147,7 @@ export function ScopeGuardShowcase() {
         </div>
       )}
 
-      <div className="mt-4">
+      <div className="mt-8">
         <ChangeOrderReplyCard initialReply={SCOPE_GUARD_DEMO.changeOrderReply} />
       </div>
       <p className="mt-3 text-sm text-[var(--text-muted)]">

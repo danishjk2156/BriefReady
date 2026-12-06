@@ -260,8 +260,8 @@ export default function ClarityLinkPage() {
               </span>
               <span className="inline-flex items-center gap-1">
                 <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                ~60 seconds · {data.questions.length} open item
-                {data.questions.length === 1 ? '' : 's'}
+                {data.questions.length} open item
+                {data.questions.length === 1 ? '' : 's'} to confirm
               </span>
             </div>
             <h1 className="mt-2 text-2xl font-bold leading-snug text-[var(--text-primary)]">

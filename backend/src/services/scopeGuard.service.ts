@@ -38,6 +38,67 @@ export function isConversationalFiller(clause: string): boolean {
   return false;
 }
 
+const BUSINESS_DOMAIN_STOPWORDS = new Set([
+  'bakery',
+  'cafe',
+  'coffee',
+  'restaurant',
+  'store',
+  'shop',
+  'boutique',
+  'studio',
+  'agency',
+  'brand',
+  'business',
+  'company',
+  'client',
+  'clinic',
+  'salon',
+  'project',
+  'online',
+  'build',
+  'create',
+  'make',
+  'need',
+  'want',
+  'also',
+  'with',
+  'that',
+  'this',
+  'from',
+  'your',
+  'their',
+]);
+
+const SEPARATE_PLATFORM_REGEX =
+  /\b(?:native\s+)?(?:ios|iphone|ipad|android)\s+(?:app(?:lication)?|build|client)|native\s+mobile\s+app(?:lication)?|\bmobile\s+app(?:lication)?\b|\bdesktop\s+app(?:lication)?\b/i;
+
+const WEBSITE_BASELINE_REGEX =
+  /\b(website|web\s+site|storefront|landing\s+page|web\s+app|brochure\s+site|portfolio\s+site)\b/i;
+
+const MOBILE_BASELINE_REGEX =
+  /\b(ios|iphone|ipad|android|mobile\s+app|native\s+app|app\s+store|play\s+store|react\s+native|flutter)\b/i;
+
+function isWebsiteOnlyBaseline(brief: BriefDetail): boolean {
+  const confirmedText = brief.items
+    .filter((i) => i.tier === 'CONFIRMED')
+    .map((i) => `${i.label} ${i.value} ${i.verbatimQuote ?? ''}`)
+    .join(' ');
+  const combined = `${brief.title} ${confirmedText}`;
+  return WEBSITE_BASELINE_REGEX.test(combined) && !MOBILE_BASELINE_REGEX.test(combined);
+}
+
+function isSeparateProductRequest(clause: string, websiteOnly: boolean): boolean {
+  return websiteOnly && SEPARATE_PLATFORM_REGEX.test(clause);
+}
+
+function tokenizeScope(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 3 && !BUSINESS_DOMAIN_STOPWORDS.has(w));
+}
+
 export function buildThreeOptionReply(
   brief: BriefDetail,
   diffs: ScopeDiffItem[],
@@ -46,6 +107,10 @@ export function buildThreeOptionReply(
   const inScopeCount = diffs.filter((d) => d.verdict === 'IN_SCOPE').length;
   const outDiffs = diffs.filter((d) => d.verdict === 'OUT_OF_SCOPE');
   const greyDiffs = diffs.filter((d) => d.verdict === 'GREY_AREA');
+  const websiteOnly = isWebsiteOnlyBaseline(brief);
+  const hasSeparateProduct = outDiffs.some((d) =>
+    isSeparateProductRequest(d.requestedText, websiteOnly)
+  );
   const flaggedLines = [...outDiffs, ...greyDiffs]
     .map((d) =>
       d.matchedExclusionText
@@ -54,19 +119,22 @@ export function buildThreeOptionReply(
     )
     .join('\n');
 
-  const option1Phase2 =
-    'Option 1 — Park as a Phase 2 add-on: We keep our current launch date and locked budget untouched, and schedule these additions right after v1 ships.';
-  const option2Swap =
-    'Option 2 — Trade-off swap: We fit one new request into the existing timeline by swapping out an equal-effort feature from the current sprint.';
-  const option3AddNow =
-    'Option 3 — Add to Phase 1 now: I will send a brief Change Order with updated fee and target launch date before starting those items.';
+  const option1Phase2 = hasSeparateProduct
+    ? 'Option 1 — Scope as a separate project proposal: Keep our approved website baseline and launch schedule completely untouched, and prepare a standalone scope and quote for the separate product.'
+    : 'Option 1 — Park as a Phase 2 add-on: We keep our current launch date and locked budget untouched, and schedule these items right after v1 ships.';
+  const option2Swap = hasSeparateProduct
+    ? 'Option 2 — Defer to a future roadmap phase: Complete and launch the approved website baseline first, then plan the separate application as its own engagement afterward.'
+    : 'Option 2 — Trade-off swap: We fit one new request into the existing timeline by swapping out an equal-effort feature from the current sprint.';
+  const option3AddNow = hasSeparateProduct
+    ? 'Option 3 — Pause & draft a separate agreement: Hold the current schedule if you want to formally scope and contract this separate platform before continuing.'
+    : 'Option 3 — Add to Phase 1 now: I will send a brief Change Order with updated fee and target launch date before starting those items.';
 
   const header =
     tone === 'concise'
       ? `Scope check for "${brief.title}":`
       : tone === 'formal'
         ? `Re: Scope Alignment Update for "${brief.title}"`
-        : `Hi! Thanks for sharing these updates for "${brief.title}". I compared them against our agreed baseline:`;
+        : `Hi! Thanks for sharing this message regarding "${brief.title}". I reviewed it against our approved baseline:`;
 
   const body =
     flaggedLines.length > 0
@@ -76,7 +144,9 @@ export function buildThreeOptionReply(
             ? [`- Covered in current baseline: ${inScopeCount} item(s) — happy to proceed.`]
             : []),
           '',
-          'Needs scope alignment (outside baseline or explicitly excluded):',
+          hasSeparateProduct
+            ? 'Separate product outside our approved website-only baseline (your approved website scope remains preserved and untouched):'
+            : 'Needs scope alignment (outside baseline or explicitly excluded):',
           flaggedLines,
           '',
           'Three clean ways forward:',
@@ -122,14 +192,16 @@ export function evaluateScopeDiff(
       .filter((w) => w.length > 3)
   }));
 
+  const websiteOnly = isWebsiteOnlyBaseline(brief);
+  const primaryDeliverable = brief.items.find(
+    (i) => i.tier === 'CONFIRMED' && i.category === 'DELIVERABLE'
+  ) ?? brief.items.find((i) => i.tier === 'CONFIRMED');
+
   const normalizedBaseline = brief.items
     .filter((i) => i.tier === 'CONFIRMED')
     .map((i) => ({
       item: i,
-      tokens: `${i.label} ${i.value} ${i.verbatimQuote ?? ''}`
-        .toLowerCase()
-        .split(/[^a-z0-9]+/)
-        .filter((w) => w.length > 3)
+      tokens: tokenizeScope(`${i.label} ${i.value} ${i.verbatimQuote ?? ''}`)
     }));
 
   const targetClauses =
@@ -141,14 +213,15 @@ export function evaluateScopeDiff(
   const diffs: ScopeDiffItem[] = [];
 
   for (const clause of targetClauses) {
-    const clauseWords = clause
+    const rawClauseWords = clause
       .toLowerCase()
       .split(/[^a-z0-9]+/)
       .filter((w) => w.length > 3);
+    const clauseWords = tokenizeScope(clause);
 
     let matchedExclusion: { id: string; text: string; overlap: number } | null = null;
     for (const entry of exclusions) {
-      const overlap = clauseWords.filter((w) => entry.tokens.includes(w)).length;
+      const overlap = rawClauseWords.filter((w) => entry.tokens.includes(w)).length;
       if (overlap >= 2 || (entry.tokens.length === 1 && overlap === 1)) {
         if (!matchedExclusion || overlap > matchedExclusion.overlap) {
           matchedExclusion = { id: entry.exc.id, text: entry.exc.text, overlap };
@@ -167,6 +240,29 @@ export function evaluateScopeDiff(
         matchedExclusionText: matchedExclusion.text,
         rationale: `Matches explicit exclusion "${matchedExclusion.text}" recorded in your baseline.`,
         suggestedImpact: 'Quote as a separate Change Order or schedule into Phase 2.'
+      });
+      continue;
+    }
+
+    // Separate native/mobile/desktop application against a website-only baseline is ALWAYS a distinct product, never an addition to the website.
+    if (isSeparateProductRequest(clause, websiteOnly)) {
+      const websiteBaselineQuote =
+        primaryDeliverable?.verbatimQuote ??
+        (primaryDeliverable
+          ? `${primaryDeliverable.label}: ${primaryDeliverable.value}`
+          : `${brief.title} (website-only baseline)`);
+      diffs.push({
+        id: `dif_${crypto.randomBytes(4).toString('hex')}`,
+        requestedText: clause,
+        verdict: 'OUT_OF_SCOPE',
+        newMessageQuote: clause,
+        baselineQuote: websiteBaselineQuote,
+        matchedExclusionId: null,
+        matchedExclusionText: null,
+        rationale:
+          'This requests a distinct separate product/platform (native mobile application) rather than a website feature. Sharing the same business does not make it part of the approved website-only baseline, which remains preserved untouched.',
+        suggestedImpact:
+          'Scope as a separate project proposal — approved website baseline remains preserved.'
       });
       continue;
     }

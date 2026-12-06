@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Box,
   Download,
   FileText,
   GripVertical,
@@ -10,7 +11,10 @@ import {
   MessageSquareWarning,
   X,
 } from 'lucide-react';
+import { LazyAtlas } from '@/components/atlas/LazyAtlas';
 import { Button } from '@/components/ui/Button';
+import { workspaceProjectToBriefDetail } from '@/lib/apiClient';
+import { briefToAtlas } from '@/lib/atlas/briefToAtlas';
 import type {
   AcceptanceCriterion,
   ActiveClarityLink,
@@ -22,11 +26,11 @@ import type {
 import { BriefDocxView } from './BriefDocxView';
 import { ClarifyEditorTab } from './ClarifyEditorTab';
 
-export type SlideOverTab = 'brief' | 'clarify';
+export type SlideOverTab = 'brief' | 'clarify' | 'atlas';
 
-const MIN_WIDTH_PX = 340;
+const MIN_WIDTH_PX = 380;
 const SNAP_CLOSE_THRESHOLD_PX = 220;
-const DEFAULT_WIDTH_PX = 540;
+const DEFAULT_WIDTH_PX = 600;
 const WIDTH_STORAGE_KEY = 'briefready_slide_panel_width';
 
 export interface BriefSlideOverPanelProps {
@@ -41,7 +45,11 @@ export interface BriefSlideOverPanelProps {
   isPublishingClarity: boolean;
   onDownloadDocx: () => Promise<void>;
   onOpenLockDialog: () => void;
-  onSaveItemEdit: (itemId: string, newValue: string) => Promise<void>;
+  onSaveItemEdit: (
+    itemId: string,
+    newValue: string,
+    confirmationState?: 'CLIENT_CONFIRMED' | 'FREELANCER_ASSUMPTION'
+  ) => Promise<void>;
   onDeleteItem: (itemId: string) => Promise<void>;
   onAddExclusion: (text: string, origin?: ExplicitExclusion['origin']) => Promise<void>;
   onRemoveExclusion: (id: string) => Promise<void>;
@@ -106,10 +114,15 @@ export function BriefSlideOverPanel({
     };
   };
 
+  const atlasGraph = useMemo(
+    () => briefToAtlas(workspaceProjectToBriefDetail(project)),
+    [project]
+  );
+
   const moveDrag = (e: React.PointerEvent<HTMLElement>) => {
     const state = dragStateRef.current;
     if (!state) return;
-    const maxW = Math.max(460, Math.round(window.innerWidth * 0.72));
+    const maxW = Math.max(520, Math.round(window.innerWidth * 0.76));
     // Moving left (smaller clientX) widens the right-side panel; moving right narrows/closes it
     const deltaLeft = state.startX - e.clientX;
     const nextW = Math.max(120, Math.min(maxW, state.startWidth + deltaLeft));
@@ -299,11 +312,11 @@ export function BriefSlideOverPanel({
           </div>
         </div>
 
-        {/* 2 Clean Panel Tabs */}
+        {/* 3 Clean Panel Tabs: Brief, Clarify, Scope Atlas */}
         <div
           role="tablist"
           aria-label="Artifact panel tabs"
-          className="grid shrink-0 grid-cols-2 gap-1 border-b border-[var(--border)] bg-[var(--bg-surface)] px-4 py-1.5"
+          className="grid shrink-0 grid-cols-3 gap-1 border-b border-[var(--border)] bg-[var(--bg-surface)] px-4 py-1.5"
         >
           <button
             type="button"
@@ -333,26 +346,61 @@ export function BriefSlideOverPanel({
             <MessageSquareWarning className="h-3.5 w-3.5" />
             Clarify ({clarifyCount})
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'atlas'}
+            onClick={() => onTabChange('atlas')}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-[7px] px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+              activeTab === 'atlas'
+                ? 'bg-[var(--brand)] text-[var(--on-brand)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
+            }`}
+          >
+            <Box className="h-3.5 w-3.5" />
+            Scope Atlas
+          </button>
         </div>
 
-        {/* Tab Body */}
-        <div className="flex-1 overflow-y-auto p-4">
+        {/* Single Unified Scroll Surface (no nested scroll traps) */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5">
           {activeTab === 'brief' ? (
             <BriefDocxView
               project={project}
               changedIds={changedIds}
-              onSaveItemEdit={onSaveItemEdit}
+              onSaveItemEdit={(id, val) => onSaveItemEdit(id, val, 'CLIENT_CONFIRMED')}
               onDeleteItem={onDeleteItem}
               onAddExclusion={onAddExclusion}
               onRemoveExclusion={onRemoveExclusion}
               onSaveAcceptance={onSaveAcceptance}
               onChangeProjectType={onChangeProjectType}
             />
-          ) : (
+          ) : activeTab === 'clarify' ? (
             <ClarifyEditorTab
               project={project}
               isPublishing={isPublishingClarity}
               onPublishClarity={onPublishClarity}
+              onSaveDraftAnswer={(itemId, answer) =>
+                onSaveItemEdit(itemId, answer, 'FREELANCER_ASSUMPTION')
+              }
+            />
+          ) : project.briefData.items.length === 0 ? (
+            <div className="flex min-h-[280px] flex-col items-center justify-center rounded-[14px] border border-dashed border-[var(--border)] bg-[var(--bg-surface)] p-6 text-center">
+              <Box className="h-7 w-7 text-[var(--brand)]" aria-hidden="true" />
+              <p className="mt-3 font-display text-sm font-semibold text-[var(--text-primary)]">
+                Scope Atlas populates after your first audit
+              </p>
+              <p className="mt-1 max-w-sm text-xs text-[var(--text-secondary)]">
+                Paste a client request in the composer to generate interactive 3D requirement
+                clusters, evidence cards, and question connectors.
+              </p>
+            </div>
+          ) : (
+            <LazyAtlas
+              eager
+              graph={atlasGraph}
+              variant="workspace"
+              badge={`Live Scope Atlas · v${project.version}`}
             />
           )}
         </div>

@@ -17,6 +17,7 @@ import type { AtlasEdge, AtlasGraph, AtlasNode, AtlasStatus } from './types';
  * shown across all landing demonstrations.
  */
 const SAMPLE_ONLY: { id: string; category: ItemCategory; status: AtlasStatus; label: string; detail: string }[] = [
+  { id: 's-design', category: 'DESIGN', status: 'UNCLEAR', label: 'Visual system & references', detail: 'Needs 2 reference URLs to anchor the "modern" aesthetic.' },
   { id: 's-proposed', category: 'DELIVERABLE', status: 'PROPOSED', label: 'Case-study layout', detail: 'Suggested by the freelancer, pending client sign-off.' },
   { id: 's-superseded', category: 'DELIVERABLE', status: 'SUPERSEDED', label: 'Four pages', detail: 'Replaced by "five pages" in the client brief.' },
   { id: 's-excluded', category: 'FEATURE', status: 'EXCLUDED', label: 'Online store for prints', detail: 'Explicitly excluded from Phase 1 baseline.' },
@@ -61,10 +62,34 @@ export function buildSampleAtlas(): AtlasGraph {
   ];
 
   const nodes = [...base.nodes, ...extras, ...scope].map((n) => ({ ...n, sample: true }));
-  const categories = base.categories.map((c) => ({
-    ...c,
-    detail: statusSummary(nodes.filter((n) => n.kind === 'requirement' && n.parentId === c.id).map((n) => n.status)),
-  }));
+  const presentCategories = new Set(base.categories.map((c) => c.category));
+  const extraCategories: AtlasNode[] = [];
+  for (const s of SAMPLE_ONLY) {
+    if (!presentCategories.has(s.category)) {
+      presentCategories.add(s.category);
+      extraCategories.push({
+        id: `cat:${s.category}`,
+        kind: 'category',
+        label: s.category === 'DESIGN' ? 'Design' : s.category,
+        detail: '',
+        status: null,
+        category: s.category,
+        parentId: 'hub',
+        sample: true,
+      });
+      edges.push({ id: `hub>cat:${s.category}`, from: 'hub', to: `cat:${s.category}`, kind: 'contains' });
+    }
+  }
+  const orderIndex = (cat?: ItemCategory) => {
+    const order: ItemCategory[] = ['DELIVERABLE', 'FEATURE', 'DESIGN', 'CONSTRAINT', 'DATE', 'RESPONSIBILITY', 'RISK'];
+    return cat ? order.indexOf(cat) : 99;
+  };
+  const categories = [...base.categories, ...extraCategories]
+    .sort((a, b) => orderIndex(a.category) - orderIndex(b.category))
+    .map((c) => ({
+      ...c,
+      detail: statusSummary(nodes.filter((n) => n.kind === 'requirement' && n.parentId === c.id).map((n) => n.status)),
+    }));
   return {
     hub: { ...base.hub, detail: 'Illustrative sample, not a live result', sample: true },
     categories,

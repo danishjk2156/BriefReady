@@ -6,47 +6,58 @@ import { HeroAtlas } from '@/components/landing/HeroAtlas';
 export function HeroSection() {
   return (
     <section id="hero" className="ink-section relative overflow-hidden">
-      <div className="mx-auto max-w-6xl px-4 pb-20 pt-24 sm:px-6 sm:pt-28 lg:pb-24 lg:pt-32">
-        <div className="grid grid-cols-[minmax(0,1fr)] items-center gap-10 lg:grid-cols-[minmax(0,5.2fr)_minmax(0,6.3fr)] lg:gap-12">
-          <div>
-            <p className="inline-flex items-center gap-2 rounded-full border border-[var(--ink-border)] bg-[var(--ink-raised)] px-3.5 py-1.5 text-[11.5px] font-semibold uppercase tracking-[0.14em] text-[#35CCB8]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#35CCB8]" aria-hidden="true" />
-              Evidence-Backed Scope Blueprints
+      <div className="mx-auto max-w-[1280px] px-4 pb-20 pt-24 sm:px-6 sm:pt-28 lg:px-8 lg:pb-24 lg:pt-32">
+        <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-12">
+          {/* Deliberate 5-column editorial hierarchy */}
+          <div className="lg:col-span-5">
+            <p className="font-mono text-xs font-medium tracking-[0.08em] text-[#83B49B]">
+              BriefReady · Scope Architecture
             </p>
-            <h1 className="mt-5 font-display text-[36px] font-bold leading-[1.06] tracking-[-0.03em] text-[var(--on-ink)] sm:text-[46px] lg:text-[46px] xl:text-[54px]">
-              Every project starts with a conversation. Make sure it ends with{' '}
-              <span className="font-serif text-[1.12em] font-normal italic tracking-[-0.01em] text-[#45D6C3]">
-                clarity.
+            <h1 className="mt-4 font-editorial text-[42px] font-medium leading-[1.04] tracking-[-0.02em] text-[#F3EFE5] sm:text-[52px] lg:text-[54px] xl:text-[60px]">
+              Every project starts with a conversation.
+              <span className="mt-2 block">
+                Make sure it ends with{' '}
+                <em className="font-normal italic text-[#D2AD70]">clarity.</em>
               </span>
             </h1>
-            <p className="mt-5 max-w-xl text-[16.5px] leading-[1.7] text-[#B3BCB9]">
-              Turn informal client messages into evidence-backed project blueprints. Understand
-              every requirement, clarify missing decisions and protect your agreed scope.
+            <p className="mt-6 max-w-md font-sans text-[16px] leading-[1.65] text-[#B4C2BC]">
+              Turn informal client messages into structured, evidence-backed project blueprints.
+              Verify every requirement against exact source wording, resolve open decisions, and
+              protect your approved baseline.
             </p>
+
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Link
                 href="/workspace"
-                className="inline-flex h-12 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-[10px] bg-[var(--brand)] px-6 text-[15px] font-semibold text-[var(--on-brand)] transition-colors duration-200 hover:bg-[var(--brand-hover)]"
+                className="inline-flex h-12 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-[10px] bg-[#1B6B58] px-6 font-sans text-[15px] font-semibold text-[#FFFCF6] transition-colors duration-200 hover:bg-[#145445]"
               >
                 Open Workspace
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
               <a
-                href="#flow"
-                className="inline-flex h-12 shrink-0 items-center justify-center whitespace-nowrap rounded-[10px] border border-[var(--ink-border)] bg-[var(--ink-raised)] px-6 text-[15px] font-semibold text-[var(--on-ink)] transition-colors duration-200 hover:border-[#3B4649]"
+                href="#atlas"
+                className="inline-flex h-12 shrink-0 items-center justify-center whitespace-nowrap rounded-[10px] border border-[#2C423B] bg-[#1B2A25] px-6 font-sans text-[15px] font-medium text-[#F3EFE5] transition-colors duration-200 hover:border-[#83B49B]"
               >
-                Explore the Experience
+                Explore Scope Atlas
               </a>
             </div>
-            <p className="mt-5 text-[12.5px] text-[#8E9895]">
-              Direct intake &amp; live brief editing in{' '}
-              <Link href="/workspace" className="font-medium text-[#C9D2CF] underline decoration-[#4C585B] underline-offset-4 hover:text-white">
-                /workspace
+
+            <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-[#263832] pt-5 font-mono text-[11.5px] text-[#8FA099]">
+              <span>Exact quote offsets</span>
+              <span>Six scope clusters</span>
+              <Link
+                href="/workspace/new"
+                className="text-[#D2AD70] underline decoration-[#D2AD70]/45 underline-offset-4 hover:text-[#F3EFE5]"
+              >
+                Start blank audit →
               </Link>
-            </p>
+            </div>
           </div>
 
-          <HeroAtlas />
+          {/* Deliberate 7-column expansive architectural 3D Scope Atlas */}
+          <div className="lg:col-span-7">
+            <HeroAtlas />
+          </div>
         </div>
       </div>
     </section>

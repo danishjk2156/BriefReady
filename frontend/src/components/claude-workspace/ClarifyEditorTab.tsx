@@ -4,16 +4,20 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   Check,
+  CheckCircle2,
   Copy,
   ExternalLink,
   Link2,
   MessageCircle,
   Plus,
+  Quote,
+  ShieldCheck,
   Trash2,
+  UserCheck,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { copyToClipboard } from '@/lib/clipboard';
-import type { ActiveClarityLink, ClientQuestion, WorkspaceProject } from '@/types/brief';
+import type { ActiveClarityLink, AuditItem, ClientQuestion, WorkspaceProject } from '@/types/brief';
 
 export interface ClarifyEditorTabProps {
   project: WorkspaceProject;
@@ -21,6 +25,7 @@ export interface ClarifyEditorTabProps {
   onPublishClarity: (
     questions: ClientQuestion[]
   ) => Promise<(ActiveClarityLink & { whatsAppInviteText?: string }) | null>;
+  onSaveDraftAnswer?: (itemId: string, answer: string) => Promise<void>;
 }
 
 const OTHER_REGEX = /^other(?:\s*\(please specify\))?$/i;
@@ -33,13 +38,30 @@ function sanitizeOptions(opts?: string[] | null): string[] | undefined {
   return cleaned.length > 0 ? cleaned : undefined;
 }
 
+function ownershipMeta(item?: AuditItem): { label: string; tone: string } {
+  if (!item) {
+    return { label: 'Pending Client Approval', tone: 'tier-unclear' };
+  }
+  if (item.confirmationState === 'CLIENT_CONFIRMED' && item.tier === 'CONFIRMED') {
+    return { label: 'Client Confirmed', tone: 'tier-confirmed' };
+  }
+  if (item.confirmationState === 'FREELANCER_ASSUMPTION') {
+    return { label: 'Freelancer Draft · Needs Client Approval', tone: 'tier-proposed' };
+  }
+  return { label: 'Pending Client Approval', tone: 'tier-unclear' };
+}
+
 export function ClarifyEditorTab({
   project,
   isPublishing,
   onPublishClarity,
+  onSaveDraftAnswer,
 }: ClarifyEditorTabProps) {
   const [questions, setQuestions] = useState<ClientQuestion[]>([]);
+  const [activeId, setActiveId] = useState<string>('');
   const [newPillByQ, setNewPillByQ] = useState<Record<string, string>>({});
+  const [draftAnswer, setDraftAnswer] = useState('');
+  const [isSavingDraft, setIsSavingDraft] = useState(false);
   const [publishedInvite, setPublishedInvite] = useState<string | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
@@ -78,13 +100,32 @@ export function ClarifyEditorTab({
         collisionId: col.id,
       }));
 
-    setQuestions(
-      [...colQs, ...baseQs].map((q) => ({
-        ...q,
-        options: sanitizeOptions(q.options),
-      }))
+    const nextQuestions = [...colQs, ...baseQs].map((q) => ({
+      ...q,
+      options: sanitizeOptions(q.options),
+    }));
+    setQuestions(nextQuestions);
+    setActiveId((prev) =>
+      nextQuestions.some((q) => q.id === prev) ? prev : nextQuestions[0]?.id ?? ''
     );
   }, [project.version, project.briefData.items, project.briefData.questions, project.briefData.collisions]);
+
+  const activeQuestion = questions.find((q) => q.id === activeId) ?? questions[0] ?? null;
+  const linkedItem = activeQuestion
+    ? project.briefData.items.find((i) => i.id === activeQuestion.itemId)
+    : undefined;
+  const ownership = ownershipMeta(linkedItem);
+  const evidenceQuote = activeQuestion?.quotedContext ?? linkedItem?.verbatimQuote ?? null;
+
+  useEffect(() => {
+    setDraftAnswer(
+      linkedItem &&
+        linkedItem.value.trim().toLowerCase() !== 'to be confirmed' &&
+        linkedItem.confirmationState === 'FREELANCER_ASSUMPTION'
+        ? linkedItem.value
+        : ''
+    );
+  }, [activeQuestion?.id, linkedItem]);
 
   const withAddedOption = (q: ClientQuestion, rawVal: string): ClientQuestion => {
     const val = rawVal.trim();
@@ -115,6 +156,16 @@ export function ClarifyEditorTab({
     );
   };
 
+  const handleSaveFreelancerDraft = async (value: string) => {
+    if (!activeQuestion || !onSaveDraftAnswer || !value.trim() || isLocked) return;
+    setIsSavingDraft(true);
+    try {
+      await onSaveDraftAnswer(activeQuestion.itemId, value.trim());
+    } finally {
+      setIsSavingDraft(false);
+    }
+  };
+
   const handlePublish = async () => {
     const flushed = questions.map((q) =>
       newPillByQ[q.id] ? withAddedOption(q, newPillByQ[q.id]!) : q
@@ -129,8 +180,9 @@ export function ClarifyEditorTab({
 
   return (
     <div className="space-y-4">
+      {/* Published Clarity Link Banner */}
       {activeLink ? (
-        <div className="rounded-[12px] border border-[var(--border)] bg-[var(--bg-surface)] p-4 space-y-3">
+        <div className="space-y-3 rounded-[12px] border border-[var(--border)] bg-[var(--bg-surface)] p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span
               className={`rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
@@ -175,7 +227,7 @@ export function ClarifyEditorTab({
               const txt =
                 publishedInvite ??
                 [
-                  `Hi! Here is a quick 60-second Clarity Link for "${project.title}" (no login required, available in English, Tamil & Hindi):`,
+                  `Hi! Here is a Clarity Link for "${project.title}" (${questions.length} open item${questions.length === 1 ? '' : 's'} — no login required, available in English, Tamil & Hindi):`,
                   activeLink.url,
                 ].join('\n');
               if (await copyToClipboard(txt)) {
@@ -184,133 +236,301 @@ export function ClarifyEditorTab({
               }
             }}
           >
-            {copiedInvite ? 'Copied WhatsApp / Email Text' : '1-Click Copy WhatsApp / Email Text'}
+            {copiedInvite ? 'Copied WhatsApp / Email Text' : 'Copy Client Invite Text'}
           </Button>
         </div>
       ) : null}
 
-      <div className="rounded-[12px] border border-[var(--border)] bg-[var(--bg-surface)] p-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-bold text-[var(--text-primary)]">
-              Review Open Questions ({questions.length})
-            </h3>
-            <p className="text-xs text-[var(--text-muted)]">
-              Edit phrasing or customize quick-tap pills, then publish in EN · தமிழ் · हिन्दी.
-            </p>
-          </div>
-          {!isLocked && questions.length > 0 ? (
-            <Button
-              size="sm"
-              isLoading={isPublishing}
-              leftIcon={<Link2 className="h-3.5 w-3.5" />}
-              onClick={() => void handlePublish()}
-            >
-              {activeLink?.status === 'ACTIVE' ? 'Re-Publish Link' : 'Publish & Share Clarity Link'}
-            </Button>
-          ) : null}
-        </div>
-
-        {questions.length === 0 ? (
-          <p className="rounded-[8px] border border-dashed border-[var(--border)] p-4 text-center text-xs text-[var(--text-muted)]">
-            All open items are confirmed — zero Clarity Link questions remain!
+      {/* Clarification Header & Publish Action */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[var(--border)] bg-[var(--bg-surface)] px-4 py-3">
+        <div>
+          <h3 className="font-display text-sm font-bold text-[var(--text-primary)]">
+            Adaptive Clarification ({questions.length} open item{questions.length === 1 ? '' : 's'})
+          </h3>
+          <p className="text-xs text-[var(--text-secondary)]">
+            Review each question with its evidence, save a freelancer draft, or publish a Clarity Link for client sign-off.
           </p>
-        ) : (
-          <div className="space-y-3">
-            {questions.map((q, idx) => (
-              <div
-                key={q.id}
-                className="rounded-[8px] border border-[var(--border)] bg-[var(--bg-subtle)]/40 p-3 text-xs"
-              >
-                <div className="mb-1.5 flex items-center justify-between gap-2">
-                  <span className="font-mono text-[10px] font-semibold uppercase text-[var(--text-muted)]">
-                    Q{idx + 1} · {q.inputType.replace('_', ' ')}
-                  </span>
-                  {!isLocked ? (
-                    <button
-                      type="button"
-                      aria-label="Remove question"
-                      onClick={() => setQuestions((prev) => prev.filter((item) => item.id !== q.id))}
-                      className="rounded p-1 text-[var(--text-muted)] hover:text-[var(--danger)]"
+        </div>
+        {!isLocked && questions.length > 0 ? (
+          <Button
+            size="sm"
+            isLoading={isPublishing}
+            leftIcon={<Link2 className="h-3.5 w-3.5" />}
+            onClick={() => void handlePublish()}
+          >
+            {activeLink?.status === 'ACTIVE' ? 'Re-Publish Link' : 'Publish Clarity Link'}
+          </Button>
+        ) : null}
+      </div>
+
+      {questions.length === 0 ? (
+        <div className="flex flex-col items-center justify-center gap-2 rounded-[12px] border border-dashed border-[var(--border)] bg-[var(--bg-surface)] p-6 text-center">
+          <CheckCircle2 className="h-6 w-6 text-[var(--brand)]" aria-hidden="true" />
+          <p className="text-sm font-semibold text-[var(--text-primary)]">
+            All open items are resolved
+          </p>
+          <p className="text-xs text-[var(--text-secondary)]">
+            Zero clarification questions remain. Review your brief and lock the baseline when ready.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {/* 1. Question Queue */}
+          <div className="rounded-[12px] border border-[var(--border)] bg-[var(--bg-surface)] p-3">
+            <p className="mb-2 px-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+              Question Queue ({questions.length})
+            </p>
+            <div className="space-y-1.5" role="listbox" aria-label="Clarification question queue">
+              {questions.map((q, idx) => {
+                const item = project.briefData.items.find((i) => i.id === q.itemId);
+                const meta = ownershipMeta(item);
+                const selected = q.id === activeQuestion?.id;
+                return (
+                  <button
+                    key={q.id}
+                    type="button"
+                    role="option"
+                    aria-selected={selected}
+                    onClick={() => setActiveId(q.id)}
+                    className={`flex w-full items-start justify-between gap-2 rounded-[9px] border px-3 py-2 text-left transition-colors ${
+                      selected
+                        ? 'border-[var(--brand)] bg-[var(--brand-soft)]/50'
+                        : 'border-transparent bg-[var(--bg-canvas)] hover:border-[var(--border)]'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-[10px] font-bold text-[var(--brand)]">
+                          Q{idx + 1}
+                        </span>
+                        <span
+                          className={`rounded-full border px-1.5 py-0 font-mono text-[9.5px] font-semibold ${
+                            q.priority === 'HIGH' ? 'tier-danger' : 'tier-unclear'
+                          }`}
+                        >
+                          {q.priority}
+                        </span>
+                        {item ? (
+                          <span className="truncate font-mono text-[10px] text-[var(--text-secondary)]">
+                            {item.label}
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="mt-0.5 line-clamp-1 text-xs font-medium text-[var(--text-primary)]">
+                        {q.question}
+                      </p>
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[9.5px] font-semibold ${meta.tone}`}
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                      {item?.confirmationState === 'FREELANCER_ASSUMPTION' ? 'Draft' : 'Open'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 2. Active Question Detail Workspace */}
+          {activeQuestion ? (
+            <div className="space-y-4 rounded-[12px] border border-[var(--border)] bg-[var(--bg-surface)] p-4">
+              {/* Ownership & Approval State Header */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] font-semibold ${ownership.tone}`}
+                  >
+                    <UserCheck className="h-3 w-3" aria-hidden="true" />
+                    {ownership.label}
+                  </span>
+                  {linkedItem ? (
+                    <span className="rounded bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
+                      {linkedItem.category}
+                    </span>
                   ) : null}
                 </div>
+                {!isLocked ? (
+                  <button
+                    type="button"
+                    aria-label="Remove active question"
+                    onClick={() => {
+                      const remaining = questions.filter((item) => item.id !== activeQuestion.id);
+                      setQuestions(remaining);
+                      setActiveId(remaining[0]?.id ?? '');
+                    }}
+                    className="inline-flex items-center gap-1 rounded-[6px] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    Dismiss
+                  </button>
+                ) : null}
+              </div>
 
-                <input
-                  type="text"
+              {/* Active Question Phrasing */}
+              <div className="space-y-1.5">
+                <label
+                  htmlFor={`q-text-${activeQuestion.id}`}
+                  className="block font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]"
+                >
+                  Active Question
+                </label>
+                <textarea
+                  id={`q-text-${activeQuestion.id}`}
+                  rows={2}
                   disabled={isLocked}
-                  value={q.question}
+                  value={activeQuestion.question}
                   onChange={(e) =>
                     setQuestions((prev) =>
                       prev.map((item) =>
-                        item.id === q.id ? { ...item, question: e.target.value } : item
+                        item.id === activeQuestion.id
+                          ? { ...item, question: e.target.value }
+                          : item
                       )
                     )
                   }
-                  className="w-full rounded-[6px] border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)]"
+                  className="w-full rounded-[8px] border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-2 text-sm font-medium text-[var(--text-primary)] focus:border-[var(--brand)] focus:outline-none disabled:opacity-60"
                 />
+              </div>
 
-                {q.options && q.options.length > 0 ? (
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {q.options.map((opt, optIdx) => (
-                      <span
-                        key={`${q.id}-opt-${optIdx}`}
-                        className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 py-0.5 text-[11px]"
-                      >
-                        {opt}
-                        {!isLocked ? (
+              {/* Supporting Evidence */}
+              <div className="rounded-[10px] border border-[var(--border)] bg-[var(--bg-canvas)] p-3">
+                <p className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                  <Quote className="h-3 w-3 text-[var(--brass)]" aria-hidden="true" />
+                  Supporting Evidence
+                </p>
+                {evidenceQuote ? (
+                  <blockquote
+                    dir="auto"
+                    className="mt-1.5 border-s-2 border-[var(--brass)] ps-2.5 font-mono text-xs text-[var(--text-primary)]"
+                  >
+                    &ldquo;{evidenceQuote}&rdquo;
+                  </blockquote>
+                ) : (
+                  <p className="mt-1.5 font-mono text-xs italic text-[var(--text-secondary)]">
+                    No source quotation — this detail was omitted from the client&apos;s original message.
+                  </p>
+                )}
+                {activeQuestion.whyItMatters ? (
+                  <p className="mt-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+                    <strong className="text-[var(--text-primary)]">Why it matters:</strong>{' '}
+                    {activeQuestion.whyItMatters}
+                  </p>
+                ) : null}
+              </div>
+
+              {/* Answer Controls (Freelancer Draft vs Client Clarity Link Options) */}
+              {!isLocked && onSaveDraftAnswer ? (
+                <div className="space-y-2.5 rounded-[10px] border border-[var(--border)] bg-[var(--bg-canvas)] p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                      <ShieldCheck className="h-3.5 w-3.5 text-[var(--brand)]" aria-hidden="true" />
+                      Record Freelancer Draft Answer
+                    </span>
+                    <span className="font-mono text-[10px] text-[var(--text-secondary)]">
+                      Remains Draft until client confirms
+                    </span>
+                  </div>
+
+                  {activeQuestion.options && activeQuestion.options.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {activeQuestion.options.map((opt) => (
+                        <button
+                          key={opt}
+                          type="button"
+                          onClick={() => setDraftAnswer(opt)}
+                          className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                            draftAnswer === opt
+                              ? 'border-[var(--brand)] bg-[var(--brand)] text-[var(--on-brand)]'
+                              : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--brand)]'
+                          }`}
+                        >
+                          {opt}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  <div className="flex gap-2">
+                    <input
+                      type={activeQuestion.inputType === 'date_picker' ? 'date' : 'text'}
+                      value={draftAnswer}
+                      onChange={(e) => setDraftAnswer(e.target.value)}
+                      placeholder="Propose a draft answer for client approval…"
+                      className="h-8 flex-1 rounded-[7px] border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-primary)] focus:border-[var(--brand)] focus:outline-none"
+                    />
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      isLoading={isSavingDraft}
+                      disabled={!draftAnswer.trim()}
+                      onClick={() => void handleSaveFreelancerDraft(draftAnswer)}
+                    >
+                      Save Draft
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+
+              {/* Client Clarity Link Option Pills Editor */}
+              {!isLocked && activeQuestion.inputType === 'option_pills' ? (
+                <div className="space-y-2 border-t border-[var(--border)] pt-3">
+                  <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                    Clarity Link Quick-Tap Options
+                  </p>
+                  {activeQuestion.options && activeQuestion.options.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {activeQuestion.options.map((opt, optIdx) => (
+                        <span
+                          key={`${activeQuestion.id}-opt-${optIdx}`}
+                          className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-0.5 text-[11px] text-[var(--text-primary)]"
+                        >
+                          {opt}
                           <button
                             type="button"
                             aria-label={`Remove option ${opt}`}
-                            onClick={() => removeOption(q.id, optIdx)}
-                            className="text-[var(--text-muted)] hover:text-[var(--danger)]"
+                            onClick={() => removeOption(activeQuestion.id, optIdx)}
+                            className="text-[var(--text-secondary)] hover:text-[var(--danger)]"
                           >
                             ×
                           </button>
-                        ) : null}
-                      </span>
-                    ))}
-                  </div>
-                ) : null}
-
-                {!isLocked && q.inputType === 'option_pills' ? (
-                  <div className="mt-2 flex gap-1.5">
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+                  <div className="flex gap-1.5">
                     <input
                       type="text"
-                      value={newPillByQ[q.id] ?? ''}
+                      value={newPillByQ[activeQuestion.id] ?? ''}
                       onChange={(e) =>
-                        setNewPillByQ((prev) => ({ ...prev, [q.id]: e.target.value }))
+                        setNewPillByQ((prev) => ({
+                          ...prev,
+                          [activeQuestion.id]: e.target.value,
+                        }))
                       }
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
                           e.preventDefault();
-                          addOption(q.id);
+                          addOption(activeQuestion.id);
                         }
                       }}
-                      placeholder="Add option pill..."
-                      className="h-7 flex-1 rounded-[6px] border border-[var(--border)] bg-[var(--bg-surface)] px-2 text-[11px]"
+                      placeholder="Add client option pill…"
+                      className="h-8 flex-1 rounded-[7px] border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 text-xs text-[var(--text-primary)]"
                     />
                     <Button
                       size="sm"
                       variant="ghost"
                       leftIcon={<Plus className="h-3 w-3" />}
-                      onClick={() => addOption(q.id)}
+                      onClick={() => addOption(activeQuestion.id)}
                     >
-                      Add Pill
+                      Add Option
                     </Button>
                   </div>
-                ) : q.inputType === 'date_picker' ? (
-                  <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">
-                    Uses calendar date picker + custom note on client form.
-                  </p>
-                ) : null}
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }

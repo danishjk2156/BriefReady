@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Box, CalendarRange, Crosshair, Expand, List, Maximize2, Waypoints } from 'lucide-react';
+import { Box, CalendarRange, Crosshair, Expand, List, Maximize2, Minimize2, Waypoints } from 'lucide-react';
 
 export type AtlasDisplayMode = '3d' | 'list' | 'timeline';
 
@@ -14,6 +14,7 @@ export interface AtlasControlsProps {
   onFit: () => void;
   onFocus: () => void;
   onExpandAll: () => void;
+  onCollapseAll?: () => void;
   onToggleConnections: () => void;
   onModeChange: (mode: AtlasDisplayMode) => void;
 }
@@ -118,6 +119,9 @@ export function AtlasControls(p: AtlasControlsProps) {
             pressed={p.showConnections}
           />
           <ToolButton onDark={p.onDark} label="Expand" icon={<Expand className={icon} />} onClick={p.onExpandAll} />
+          {p.onCollapseAll ? (
+            <ToolButton onDark={p.onDark} label="Collapse" icon={<Minimize2 className={icon} />} onClick={p.onCollapseAll} />
+          ) : null}
         </div>
       ) : null}
     </div>

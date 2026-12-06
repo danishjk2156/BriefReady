@@ -10,10 +10,46 @@ const config: Config = {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['var(--font-sans)', 'Plus Jakarta Sans', 'system-ui', '-apple-system', 'sans-serif'],
-        display: ['var(--font-display)', 'Bricolage Grotesque', 'var(--font-sans)', 'system-ui', 'sans-serif'],
-        serif: ['var(--font-serif)', 'Instrument Serif', 'Georgia', 'serif'],
-        mono: ['var(--font-mono)', 'IBM Plex Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+        sans: [
+          'var(--font-sans)',
+          'Instrument Sans',
+          'var(--font-tamil)',
+          'var(--font-devanagari)',
+          'system-ui',
+          '-apple-system',
+          'sans-serif',
+        ],
+        display: [
+          'var(--font-sans)',
+          'Instrument Sans',
+          'var(--font-tamil)',
+          'var(--font-devanagari)',
+          'system-ui',
+          'sans-serif',
+        ],
+        editorial: [
+          'Calvino Grande',
+          'Calvino',
+          'var(--font-editorial)',
+          'Cormorant Garamond',
+          'Georgia',
+          'serif',
+        ],
+        serif: [
+          'Calvino Grande',
+          'Calvino',
+          'var(--font-editorial)',
+          'Cormorant Garamond',
+          'Georgia',
+          'serif',
+        ],
+        mono: [
+          'var(--font-mono)',
+          'IBM Plex Mono',
+          'ui-monospace',
+          'SFMono-Regular',
+          'monospace',
+        ],
       },
       colors: {
         app: 'var(--bg-app)',
@@ -30,7 +66,7 @@ const config: Config = {
         },
       },
       boxShadow: {
-        subtle: '0 4px 12px rgba(15, 23, 42, 0.08)',
+        subtle: '0 4px 12px rgba(21, 34, 31, 0.07)',
       },
     },
   },

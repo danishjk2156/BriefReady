@@ -215,7 +215,7 @@ export function createProjectsController(deps: ProjectsControllerDeps) {
       );
 
       const whatsAppInviteText = [
-        `Hi! Here is a quick 60-second Clarity Link for "${record.project.title}" (${questions.length} items — no login required, available in English, Tamil & Hindi):`,
+        `Hi! Here is a Clarity Link for "${record.project.title}" (${questions.length} open item${questions.length === 1 ? '' : 's'} — no login required, available in English, Tamil & Hindi):`,
         link.url,
         '',
         'Once you confirm these choices, I will lock our project baseline so we can start right away!'

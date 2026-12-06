@@ -2,13 +2,73 @@ import React from 'react';
 import { LandingSection, SectionHeading } from '@/components/landing/LandingSection';
 import { Reveal } from '@/components/landing/Reveal';
 import { ScrollDepthStage } from '@/components/ui/ScrollDepthStage';
-import { CardBody, CardContainer, CardItem } from '@/components/ui/ThreeDCard';
+import { ScopeCollectibleCard, type ScopeDeckCardData } from '@/components/ui/ScopeCardDeck';
 
-const PIPELINE = [
-  { name: 'Client message', note: 'Stored verbatim in its original language without rewriting.' },
-  { name: 'Structured extraction', note: 'Gemini API (when configured) or deterministic rules map requirements, design, dependencies, risks, and gaps.' },
-  { name: 'Quote verification', note: 'Every quote is verified via exact and normalized position checks; unverified claims are downgraded.' },
-  { name: 'Human approval & lock', note: 'Freelancer drafts stay separate from client Clarity Link confirmations; locking enforces 409 on edits.' },
+const PIPELINE_CARDS: ScopeDeckCardData[] = [
+  {
+    id: 'stage-1',
+    title: 'Client Message',
+    badge: 'Stage 01',
+    tone: 'teal',
+    eyebrow: 'Verbatim Intake',
+    summary: 'Stored exactly as written in its original language without rewriting or silent assumptions.',
+    stats: [
+      { label: 'Rewrite', value: 'None', icon: 'shield' },
+      { label: 'Languages', value: 'EN·TA·HI', icon: 'file' },
+      { label: 'Inputs', value: 'Text·Voice', icon: 'sparkle' },
+      { label: 'OCR', value: 'PDF·Img', icon: 'layers' },
+    ],
+    footerTag: 'BRIEFREADY · PIPELINE',
+    edition: '1/4',
+  },
+  {
+    id: 'stage-2',
+    title: 'Structured Map',
+    badge: 'Stage 02',
+    tone: 'indigo',
+    eyebrow: 'Deterministic Extraction',
+    summary: 'AI extraction maps deliverables, constraints, dates, responsibilities, and explicit gaps.',
+    stats: [
+      { label: 'Schema', value: 'Zod', icon: 'check' },
+      { label: 'Layout', value: '3D Atlas', icon: 'layers' },
+      { label: 'Guesses', value: 'Zero', icon: 'shield' },
+      { label: 'Gaps', value: 'Flagged', icon: 'missing' },
+    ],
+    footerTag: 'BRIEFREADY · PIPELINE',
+    edition: '2/4',
+  },
+  {
+    id: 'stage-3',
+    title: 'Quote Proof',
+    badge: 'Stage 03',
+    tone: 'amber',
+    eyebrow: 'Offset Verifier',
+    summary: 'Every quote is checked against exact character offsets; unverified claims are downgraded.',
+    stats: [
+      { label: 'Check', value: 'Exact', icon: 'check' },
+      { label: 'Fallback', value: 'Downgrade', icon: 'warn' },
+      { label: 'Offsets', value: 'Indexed', icon: 'file' },
+      { label: 'Server', value: 'Verified', icon: 'shield' },
+    ],
+    footerTag: 'BRIEFREADY · PIPELINE',
+    edition: '3/4',
+  },
+  {
+    id: 'stage-4',
+    title: 'Lock & Guard',
+    badge: 'Stage 04',
+    tone: 'teal',
+    eyebrow: 'Baseline Seal',
+    summary: 'Freelancer drafts stay distinct from client Clarity Link approvals; locking enforces HTTP 409.',
+    stats: [
+      { label: 'Lock', value: 'HTTP 409', icon: 'lock' },
+      { label: 'Link', value: '7-Day', icon: 'sparkle' },
+      { label: 'Log', value: 'Append', icon: 'layers' },
+      { label: 'Guard', value: 'Active', icon: 'shield' },
+    ],
+    footerTag: 'BRIEFREADY · PIPELINE',
+    edition: '4/4',
+  },
 ];
 
 const GUARANTEES = [
@@ -41,42 +101,30 @@ export function TrustSection() {
 
       <ScrollDepthStage className="mt-12">
         <Reveal>
-          <ol className="grid grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-4">
-            {PIPELINE.map((step, index) => (
-              <li key={step.name} className="h-full">
-                <CardContainer tiltDivisor={18} containerClassName="h-full">
-                  <CardBody className="rounded-[14px] border border-[var(--ink-border)] bg-[var(--ink-raised)] p-5 transition-colors hover:border-[#3E4C4F]">
-                    <CardItem as="p" translateZ={24} className="font-mono text-xs text-[#2BC0AE]">
-                      Stage {index + 1}
-                    </CardItem>
-                    <CardItem as="h3" translateZ={30} className="mt-2 font-display text-lg font-bold text-[var(--on-ink)]">
-                      {step.name}
-                    </CardItem>
-                    <CardItem as="p" translateZ={18} className="mt-1 text-sm leading-[1.6] text-[var(--on-ink-muted)]">
-                      {step.note}
-                    </CardItem>
-                  </CardBody>
-                </CardContainer>
+          <ol className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {PIPELINE_CARDS.map((card) => (
+              <li key={card.id} className="h-full">
+                <ScopeCollectibleCard card={card} compact className="h-full" />
               </li>
             ))}
           </ol>
 
-        <ul className="mt-12 grid grid-cols-[minmax(0,1fr)] gap-x-10 gap-y-8 md:grid-cols-2">
-          {GUARANTEES.map((item) => (
-            <li key={item.title} className="border-t border-[var(--ink-border)] pt-5">
-              <h3 className="font-display text-lg font-bold text-[var(--on-ink)]">{item.title}</h3>
-              <p className="mt-1.5 max-w-md text-[15px] leading-[1.65] text-[var(--on-ink-muted)]">
-                {item.body}
-              </p>
-            </li>
-          ))}
-        </ul>
+          <ul className="mt-12 grid grid-cols-[minmax(0,1fr)] gap-x-10 gap-y-8 md:grid-cols-2">
+            {GUARANTEES.map((item) => (
+              <li key={item.title} className="border-t border-[var(--ink-border)] pt-5">
+                <h3 className="font-display text-lg font-bold text-[var(--on-ink)]">{item.title}</h3>
+                <p className="mt-1.5 max-w-md text-[15px] leading-[1.65] text-[var(--on-ink-muted)]">
+                  {item.body}
+                </p>
+              </li>
+            ))}
+          </ul>
 
-        <p className="mt-12 max-w-2xl rounded-[14px] border border-[var(--ink-border)] p-5 text-[15px] leading-[1.65] text-[var(--on-ink-muted)]">
-          BriefReady can misread a message. When it is unsure, it marks the item Unclear instead of
-          guessing, and nothing counts as confirmed until there is a quote, a client answer or your
-          own labelled edit behind it.
-        </p>
+          <p className="mt-12 max-w-2xl rounded-[14px] border border-[var(--ink-border)] p-5 text-[15px] leading-[1.65] text-[var(--on-ink-muted)]">
+            BriefReady can misread a message. When it is unsure, it marks the item Unclear instead of
+            guessing, and nothing counts as confirmed until there is a quote, a client answer or your
+            own labelled edit behind it.
+          </p>
         </Reveal>
       </ScrollDepthStage>
     </LandingSection>

@@ -11,6 +11,8 @@ export interface ConnectionLine3DProps {
   to: Vec3;
   kind: AtlasEdgeKind;
   highlighted: boolean;
+  /** True briefly when either endpoint node's status or value just changed (e.g. answered question). */
+  pulsed?: boolean;
   dimmed: boolean;
   /** 0 to 1 progress of the one-time intro, shared by every line. */
   intro: React.MutableRefObject<number>;
@@ -19,29 +21,31 @@ export interface ConnectionLine3DProps {
 const INTRO_START = 0.4;
 const ease = (t: number) => t * t * (3 - 2 * t);
 
-function edgeColor(kind: AtlasEdgeKind, highlighted: boolean): string {
+function edgeColor(kind: AtlasEdgeKind, highlighted: boolean, pulsed?: boolean): string {
+  if (pulsed) return '#83B49B';
   if (highlighted) {
-    if (kind === 'depends_on') return '#2BC0AE';
-    if (kind === 'raises_question') return '#E5B466';
-    return '#F1EEE8';
+    if (kind === 'depends_on') return '#83B49B';
+    if (kind === 'raises_question') return '#D2AD70';
+    if (kind === 'concerns') return '#C16A4A';
+    return '#F3EFE5';
   }
   switch (kind) {
     case 'depends_on':
-      return '#2C8A7E';
+      return '#4A8975';
     case 'raises_question':
-      return '#B7843D';
+      return '#D2AD70';
     case 'evidenced_by':
-      return '#68807A';
+      return '#6D857C';
     case 'concerns':
-      return '#A5635D';
+      return '#C16A4A';
     default:
-      return '#73827E';
+      return '#61766E';
   }
 }
 
-export function ConnectionLine3D({ from, to, kind, highlighted, dimmed, intro }: ConnectionLine3DProps) {
-  const baseTarget = kind === 'depends_on' ? 0.62 : 0.48;
-  const target = highlighted ? 0.96 : dimmed ? 0.1 : baseTarget;
+export function ConnectionLine3D({ from, to, kind, highlighted, pulsed, dimmed, intro }: ConnectionLine3DProps) {
+  const baseTarget = kind === 'depends_on' ? 0.64 : 0.46;
+  const target = pulsed ? 0.98 : highlighted ? 0.94 : dimmed ? 0.1 : baseTarget;
   const line = useRef<{ material: { opacity: number } } | null>(null);
 
   const points = useMemo<[number, number, number][]>(() => {
@@ -79,8 +83,8 @@ export function ConnectionLine3D({ from, to, kind, highlighted, dimmed, intro }:
     <Line
       ref={line as never}
       points={points}
-      color={edgeColor(kind, highlighted)}
-      lineWidth={highlighted ? 2.2 : kind === 'depends_on' ? 1.4 : 1}
+      color={edgeColor(kind, highlighted, pulsed)}
+      lineWidth={pulsed ? 2.4 : highlighted ? 2.0 : kind === 'depends_on' ? 1.3 : 1}
       dashed={kind === 'evidenced_by' || kind === 'concerns' || kind === 'depends_on'}
       dashSize={kind === 'depends_on' ? 0.45 : 0.3}
       gapSize={kind === 'depends_on' ? 0.22 : 0.2}

@@ -1,17 +1,17 @@
 import type { AtlasGraph, AtlasNode, AtlasPositions, Vec3 } from './types';
 
-const COLUMN_GAP = 7.0;
-const ROW_GAP = 2.9;
-const HEADER_GAP = 3.4;
-const HUB_Y = 6.6;
-const HUB_Z = 2.6;
-const CATEGORY_Y = 2.7;
-const WALL_CURVE = 24;
-const ROW_STEP_Z = 0.72;
-const SATELLITE_X = 4.4;
-const SATELLITE_Z = 2.8;
-const SATELLITE_STACK = 2.2;
-const LOOSE_GAP_Y = 2.3;
+const COLUMN_GAP = 6.5;
+const ROW_GAP = 2.7;
+const HEADER_GAP = 2.9;
+const HUB_Y = 5.8;
+const HUB_Z = 2.2;
+const CATEGORY_Y = 2.4;
+const WALL_CURVE = 28;
+const ROW_STEP_Z = 0.62;
+const SATELLITE_X = 4.0;
+const SATELLITE_Z = 2.4;
+const SATELLITE_STACK = 2.1;
+const LOOSE_GAP_Y = 2.1;
 const LOOSE_PER_ROW = 6;
 
 /** Rounded so identical input is byte-identical on every engine; `+ 0` drops -0. */

@@ -40,7 +40,7 @@ export function ScrollDepthStage({ children, className = '' }: ScrollDepthStageP
     <div
       ref={ref}
       className={`transition-[opacity,transform] duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-        shown ? 'opacity-100' : 'translate-y-6 opacity-0'
+        shown ? 'opacity-100' : 'translate-y-6 scale-[0.985] opacity-0'
       } ${className}`}
     >
       {children}

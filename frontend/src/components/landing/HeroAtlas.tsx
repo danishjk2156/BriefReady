@@ -11,40 +11,42 @@ import { summarizeReadiness } from '@/lib/readiness';
 
 const EXAMPLE = DEMO_EXAMPLES[0];
 
+/**
+ * Composed, uncluttered Hero 3D Scope Atlas showcase.
+ * One restrained editorial header strip above the full 6-cluster architectural blueprint.
+ */
 export function HeroAtlas() {
   const graph = useMemo(buildSampleAtlas, []);
   const readiness = useMemo(() => summarizeReadiness(EXAMPLE.items), []);
 
   return (
     <div className="space-y-3">
-      <div className="rounded-[14px] border border-[var(--ink-border)] bg-[var(--ink-raised)] p-4">
+      <div className="rounded-[12px] border border-[#2B3E38] bg-[#1B2A25] px-4 py-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="font-display text-[13.5px] font-semibold tracking-[-0.01em] text-[#F1F2EE]">
+          <div className="flex items-center gap-2.5">
+            <span className="font-sans text-[13.5px] font-semibold text-[#F3EFE5]">
               {CANONICAL_DEMO_TITLE}
             </span>
-            <span className="rounded-full border border-[#2F3A3D] bg-[#14191B] px-2 py-0.5 text-[10.5px] font-medium text-[#9DA8A5]">
-              Illustrative sample
-            </span>
+            <span className="font-mono text-[11px] text-[#8FA099]">Sample blueprint</span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-[11.5px] font-medium">
-            <span className="inline-flex items-center gap-1.5 text-[#7AE0CE]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#26845D]" aria-hidden="true" />
+          <div className="flex flex-wrap items-center gap-3 font-mono text-[11px]">
+            <span className="inline-flex items-center gap-1.5 text-[#83B49B]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#2E7D64]" aria-hidden="true" />
               {readiness.confirmedCount} Confirmed
             </span>
-            <span className="inline-flex items-center gap-1.5 text-[#E8C589]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#C58B3B]" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1.5 text-[#D2AD70]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#D2AD70]" aria-hidden="true" />
               {readiness.unclearCount} Unclear
             </span>
-            <span className="inline-flex items-center gap-1.5 text-[#A5B0AD]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#818A87]" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1.5 text-[#B4C2BC]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#7C7E77]" aria-hidden="true" />
               {readiness.missingCount} Missing
             </span>
           </div>
         </div>
 
-        <p className="mt-3 border-s-2 border-[#14A392] ps-3.5 text-[14px] font-normal leading-[1.6] text-[#E6ECEA]">
+        <p className="mt-2.5 border-s-2 border-[#83B49B] ps-3 font-sans text-[13.5px] leading-[1.55] text-[#E6E2D8]">
           &ldquo;{EXAMPLE.message}&rdquo;
         </p>
       </div>
@@ -53,7 +55,7 @@ export function HeroAtlas() {
         eager
         graph={graph}
         variant="hero"
-        badge={`Sample 3D Atlas · ${CANONICAL_DEMO_TITLE}`}
+        badge={`Scope Atlas · ${CANONICAL_DEMO_TITLE}`}
       />
     </div>
   );

@@ -38,7 +38,7 @@ export function formatQuestionsForCopy(questions: ClientQuestion[], briefTitle?:
     })
     .join('\n\n');
 
-  return `${header}${body}\n\nReply inline or use our 60-second Clarity Link to lock these in.`;
+  return `${header}${body}\n\nReply inline or use our Clarity Link (${questions.length} open item${questions.length === 1 ? '' : 's'}) to lock these in.`;
 }
 
 export function formatBriefMarkdown(brief: BriefDetail): string {

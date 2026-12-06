@@ -35,9 +35,9 @@ export interface AtlasViewerProps {
 }
 
 const HEIGHT: Record<AtlasVariant, string> = {
-  hero: 'h-[360px] sm:h-[440px] lg:h-[520px]',
-  section: 'h-[440px] sm:h-[540px] lg:h-[620px]',
-  workspace: 'h-[460px] sm:h-[560px] lg:h-[640px]',
+  hero: 'h-[400px] sm:h-[480px] lg:h-[550px]',
+  section: 'h-[460px] sm:h-[560px] lg:h-[620px]',
+  workspace: 'h-[460px] sm:h-[540px] lg:h-[600px]',
 };
 
 function Placeholder({ label }: { label: string }) {
@@ -72,6 +72,28 @@ export function AtlasViewer({ graph, variant, badge, onSelectNode, onAnswer, foc
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<AtlasStatus | 'ALL' | 'NEEDS_ATTENTION'>('ALL');
   const [showMoreFilters, setShowMoreFilters] = useState(false);
+  const [pulsedIds, setPulsedIds] = useState<ReadonlySet<string>>(new Set());
+  const prevSigsRef = useRef<Map<string, string>>(new Map());
+
+  useEffect(() => {
+    const nextMap = new Map<string, string>();
+    const changed = new Set<string>();
+    const combined = [graph.hub, ...graph.categories, ...graph.nodes];
+    for (const node of combined) {
+      const sig = `${node.status ?? ''}|${node.detail ?? ''}`;
+      nextMap.set(node.id, sig);
+      const prev = prevSigsRef.current.get(node.id);
+      if (prev !== undefined && prev !== sig) {
+        changed.add(node.id);
+      }
+    }
+    prevSigsRef.current = nextMap;
+    if (changed.size > 0) {
+      setPulsedIds(changed);
+      const timer = window.setTimeout(() => setPulsedIds(new Set()), 1250);
+      return () => window.clearTimeout(timer);
+    }
+  }, [graph]);
 
   useEffect(() => {
     const ok = hasWebGL();
@@ -269,6 +291,10 @@ export function AtlasViewer({ graph, variant, badge, onSelectNode, onAnswer, foc
               setCollapsed(new Set());
               issue('fit');
             }}
+            onCollapseAll={() => {
+              setCollapsed(new Set(graph.categories.map((c) => c.id)));
+              issue('fit');
+            }}
             onToggleConnections={() => setShowConnections((v) => !v)}
             onModeChange={setMode}
           />
@@ -400,7 +426,7 @@ export function AtlasViewer({ graph, variant, badge, onSelectNode, onAnswer, foc
       <div className={`grid grid-cols-[minmax(0,1fr)] gap-3 ${variant === 'section' ? 'lg:grid-cols-[minmax(0,1fr)_300px]' : ''}`}>
         <div
           ref={container}
-          className={`relative overflow-hidden rounded-[12px] border border-[var(--ink-border,#2C3639)] bg-[var(--atlas-bg)] ${HEIGHT[variant]}`}
+          className={`relative isolate overflow-hidden rounded-[12px] border border-[var(--ink-border,#2C3639)] bg-[var(--atlas-bg)] ${HEIGHT[variant]}`}
         >
           {badge ? (
             <span className="pointer-events-none absolute left-3 top-3 z-[60] rounded-full border border-[#2F3A3D] bg-[#14191B]/95 px-3 py-1 text-[11px] font-medium tracking-[0.01em] text-[#E6EAE8]">
@@ -427,6 +453,7 @@ export function AtlasViewer({ graph, variant, badge, onSelectNode, onAnswer, foc
                 graph={filteredVisible}
                 positions={positions}
                 selectedId={selectedId}
+                pulsedIds={pulsedIds}
                 showConnections={showConnections}
                 command={command}
                 reducedMotion={reducedMotion}

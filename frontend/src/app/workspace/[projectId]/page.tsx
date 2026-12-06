@@ -77,10 +77,10 @@ export default function ProjectWorkspacePage() {
     window.setTimeout(() => setChangedIds(new Set()), 2200);
   }, []);
 
-  // Honor ?panel=clarify or ?panel=brief query params
+  // Honor ?panel=clarify, ?panel=brief, or ?panel=atlas query params
   useEffect(() => {
     const panel = searchParams?.get('panel');
-    if (panel === 'clarify' || panel === 'brief') {
+    if (panel === 'clarify' || panel === 'brief' || panel === 'atlas') {
       setPanelTab(panel);
       setIsBriefOpen(true);
     }
@@ -386,6 +386,10 @@ export default function ProjectWorkspacePage() {
             setIsBriefOpen(true);
             if (ids && ids.length > 0) flashChanged(ids);
           }}
+          onOpenTab={(tab) => {
+            setPanelTab(tab);
+            setIsBriefOpen(true);
+          }}
         />
 
         <BriefSlideOverPanel
@@ -400,18 +404,29 @@ export default function ProjectWorkspacePage() {
           isPublishingClarity={isPublishingClarity}
           onDownloadDocx={handleDownloadDocx}
           onOpenLockDialog={() => setIsLockDialogOpen(true)}
-          onSaveItemEdit={async (itemId, newValue) => {
+          onSaveItemEdit={async (
+            itemId,
+            newValue,
+            confirmationState: 'CLIENT_CONFIRMED' | 'FREELANCER_ASSUMPTION' = 'CLIENT_CONFIRMED'
+          ) => {
+            const isDraft = confirmationState === 'FREELANCER_ASSUMPTION';
             const nextItems = project.briefData.items.map((it) =>
               it.id === itemId
                 ? {
                     ...it,
-                    tier: 'CONFIRMED' as const,
-                    confirmationState: 'CLIENT_CONFIRMED' as const,
+                    tier: isDraft ? it.tier : ('CONFIRMED' as const),
+                    confirmationState,
                     value: newValue,
                   }
                 : it
             );
-            await applyInlinePatch({ items: nextItems }, 'Requirement updated.', itemId);
+            await applyInlinePatch(
+              { items: nextItems },
+              isDraft
+                ? 'Saved as Freelancer Draft (pending client approval).'
+                : 'Requirement updated.',
+              itemId
+            );
           }}
           onDeleteItem={async (itemId) => {
             const deleted = project.briefData.items.find((item) => item.id === itemId);

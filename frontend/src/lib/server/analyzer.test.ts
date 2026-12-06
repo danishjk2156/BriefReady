@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { briefToAtlas } from '../atlas/briefToAtlas';
-import { analyzeClientRequest, generateDeterministicFollowUp } from './analyzer';
+import {
+  analyzeClientRequest,
+  evaluateScopeCreep,
+  generateDeterministicFollowUp,
+} from './analyzer';
 
 describe('analyzer & adaptive follow-ups', () => {
   it('extracts design direction, unanchored dates, dependencies, and whyItMatters for the bakery prompt', () => {
@@ -38,5 +42,32 @@ describe('analyzer & adaptive follow-ups', () => {
     const designNode = graph.nodes.find((n) => n.id === `req:${design.id}`);
     expect(designNode?.status).toBe('PROPOSED');
     expect(graph.edges.some((e) => e.kind === 'depends_on')).toBe(true);
+  });
+
+  it('classifies a native iOS application against a bakery website-only baseline as OUT_OF_SCOPE (separate product, preserving approved scope)', () => {
+    const brief = analyzeClientRequest(
+      'Build a five-page bakery website with an online menu and contact form.',
+      'auto',
+      'en'
+    );
+    brief.isLocked = true;
+    brief.items = brief.items.filter((i) => i.tier === 'CONFIRMED');
+    const snapshotBefore = JSON.stringify(brief.items);
+
+    const check = evaluateScopeCreep(
+      brief,
+      'Can we also build a native iOS application for the bakery?'
+    );
+
+    expect(check.summary.outOfScopeCount).toBe(1);
+    expect(check.summary.greyAreaCount).toBe(0);
+    expect(check.summary.inScopeCount).toBe(0);
+    expect(check.diffs[0]?.verdict).toBe('OUT_OF_SCOPE');
+    expect(check.diffs[0]?.baselineQuote).toBeTruthy();
+    expect(check.diffs[0]?.rationale.toLowerCase()).toContain('separate product');
+    expect(check.diffs[0]?.rationale.toLowerCase()).toContain('preserved');
+    expect(check.changeOrderReply.toLowerCase()).toContain('separate product');
+    expect(check.changeOrderReply.toLowerCase()).not.toContain('new additions');
+    expect(JSON.stringify(brief.items)).toBe(snapshotBefore);
   });
 });

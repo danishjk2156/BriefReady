@@ -21,7 +21,7 @@ export function LandingSection({
 }: LandingSectionProps) {
   return (
     <section id={id} className={TONE_CLASSES[tone]}>
-      <div className={`mx-auto max-w-6xl px-4 py-20 sm:px-6 sm:py-24 ${className}`}>{children}</div>
+      <div className={`mx-auto max-w-[1280px] px-4 py-16 sm:px-6 sm:py-24 lg:px-8 ${className}`}>{children}</div>
     </section>
   );
 }
@@ -37,10 +37,10 @@ export function SectionHeading({ title, lead, tone = 'light', className = '' }: 
   const leadColor = tone === 'ink' ? 'text-[var(--on-ink-muted)]' : 'text-[var(--text-secondary)]';
   return (
     <div className={`max-w-3xl ${className}`}>
-      <h2 className="font-display text-[32px] font-extrabold leading-[1.1] tracking-tight sm:text-[44px]">
+      <h2 className="font-editorial text-[34px] font-medium leading-[1.08] tracking-[-0.015em] sm:text-[44px]">
         {title}
       </h2>
-      {lead ? <p className={`mt-4 text-[17px] leading-[1.65] ${leadColor}`}>{lead}</p> : null}
+      {lead ? <p className={`mt-4 font-sans text-[16.5px] leading-[1.65] ${leadColor}`}>{lead}</p> : null}
     </div>
   );
 }

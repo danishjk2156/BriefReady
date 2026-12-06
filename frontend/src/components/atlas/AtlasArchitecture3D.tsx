@@ -1,16 +1,19 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef } from 'react';
-import { useFrame, useThree } from '@react-three/fiber';
+import React, { useEffect, useMemo } from 'react';
+import { Environment, Lightformer } from '@react-three/drei';
 import {
-  BoxGeometry,
   CylinderGeometry,
-  MeshBasicMaterial,
+  MeshPhysicalMaterial,
   MeshStandardMaterial,
   RingGeometry,
-  type Group,
-  type Mesh,
 } from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import {
+  createArchitecturalFloorTexture,
+  createBrushedMetalTexture,
+  createVerdigrisMarbleTexture,
+} from '@/lib/atlas/proceduralMaterials';
 import { ATLAS_STATUS } from '@/lib/atlas/status';
 import type { AtlasGraph, AtlasNode, AtlasPositions, Vec3 } from '@/lib/atlas/types';
 
@@ -23,30 +26,23 @@ export interface AtlasArchitecture3DProps {
 }
 
 /**
- * Volumetric 3D architectural stage beneath and behind the projected HTML cards:
- * - Perspective blueprint floor plane + concentric calibration rings
- * - Sculpted 3D Central Project Hub monument with restrained precision rings
- * - 3D Category pedestals anchored by vertical structural columns to the floor
- * - Reusable geometries & materials across all category pedestals and requirement tiles
+ * Restrained architectural 3D blueprint stage beneath projected HTML cards:
+ * - Low-contrast Forest Ink architectural floor with subtle brass perimeter datum
+ * - Stepped Deep-Verdigris Marble & Brushed-Brass Central Project Hub monument (zero decorative orbital rings)
+ * - Six beveled category plinth platforms anchored cleanly by thin architectural risers
+ * - Reusable geometries & materials disposed cleanly on unmount
  */
 export function AtlasArchitecture3D({
   graph,
   positions,
   selectedId,
-  reducedMotion,
-  ambientSpin,
 }: AtlasArchitecture3DProps) {
-  const hubRingA = useRef<Mesh>(null);
-  const hubRingB = useRef<Mesh>(null);
-  const hubCore = useRef<Group>(null);
-  const invalidate = useThree((s) => s.invalidate);
-
   const floorY = useMemo(() => {
     const ys = Object.values(positions).map((p) => p[1]);
-    return (ys.length ? Math.min(...ys) : -6) - 3.6;
+    return (ys.length ? Math.min(...ys) : -6) - 3.2;
   }, [positions]);
 
-  const hubPos: Vec3 = positions[graph.hub.id] ?? [0, 6.2, 2.6];
+  const hubPos: Vec3 = positions[graph.hub.id] ?? [0, 5.8, 2.2];
 
   const activeParentCategoryId = useMemo(() => {
     if (!selectedId) return null;
@@ -54,51 +50,103 @@ export function AtlasArchitecture3D({
     return node?.category ? `cat:${node.category}` : null;
   }, [graph.nodes, selectedId]);
 
-  // Shared reusable geometries & materials (disposed cleanly on unmount)
   const shared = useMemo(() => {
-    const catPlatformGeo = new BoxGeometry(4.1, 0.36, 1.4);
-    const catTrimGeo = new BoxGeometry(4.06, 0.055, 0.06);
-    const catFootGeo = new RingGeometry(0.24, 0.4, 24);
-    const pillarUnitGeo = new CylinderGeometry(0.032, 0.032, 1, 8);
-    const reqTileGeo = new BoxGeometry(3.35, 0.24, 0.92);
-    const reqRailGeo = new BoxGeometry(3.25, 0.05, 0.05);
+    const brushedTex = createBrushedMetalTexture();
+    const marbleTex = createVerdigrisMarbleTexture();
+    const floorTex = createArchitecturalFloorTexture();
 
-    const catMatDefault = new MeshStandardMaterial({ color: '#263236', metalness: 0.4, roughness: 0.45 });
-    const catMatActive = new MeshStandardMaterial({ color: '#30444A', metalness: 0.45, roughness: 0.35 });
-    const trimTeal = new MeshStandardMaterial({
-      color: '#14A392',
-      emissive: '#14A392',
-      emissiveIntensity: 0.25,
-      roughness: 0.35,
+    const hubLowerPlinthGeo = new RoundedBoxGeometry(5.6, 0.42, 2.2, 3, 0.06);
+    const hubUpperMonolithGeo = new RoundedBoxGeometry(4.4, 0.48, 1.5, 3, 0.06);
+    const hubBrassPlateGeo = new RoundedBoxGeometry(4.32, 0.06, 1.42, 2, 0.015);
+    const catPlatformGeo = new RoundedBoxGeometry(3.85, 0.34, 1.32, 3, 0.055);
+    const catTrimGeo = new RoundedBoxGeometry(3.75, 0.05, 0.055, 2, 0.012);
+    const catFootGeo = new RingGeometry(0.18, 0.3, 24);
+    const pillarUnitGeo = new CylinderGeometry(0.025, 0.025, 1, 10);
+    const reqTileGeo = new RoundedBoxGeometry(3.15, 0.2, 0.84, 3, 0.04);
+    const reqRailGeo = new RoundedBoxGeometry(2.96, 0.045, 0.045, 2, 0.012);
+
+    const marbleMat = new MeshPhysicalMaterial({
+      map: marbleTex,
+      roughness: 0.46,
+      metalness: 0.14,
+      clearcoat: 0.24,
+      clearcoatRoughness: 0.36,
     });
-    const trimIndigo = new MeshStandardMaterial({
-      color: '#6D94CC',
-      emissive: '#6D94CC',
-      emissiveIntensity: 0.35,
-      roughness: 0.3,
+    const marbleActiveMat = new MeshPhysicalMaterial({
+      map: marbleTex,
+      color: '#B6D1C6',
+      roughness: 0.34,
+      metalness: 0.2,
+      clearcoat: 0.38,
+      clearcoatRoughness: 0.24,
     });
-    const pillarMat = new MeshBasicMaterial({ color: '#2F3E42', transparent: true, opacity: 0.45 });
-    const footMat = new MeshBasicMaterial({ color: '#14A392', transparent: true, opacity: 0.3 });
-    const reqMatDefault = new MeshStandardMaterial({ color: '#1C2427', metalness: 0.35, roughness: 0.5 });
-    const reqMatActive = new MeshStandardMaterial({ color: '#273438', metalness: 0.42, roughness: 0.38 });
+    const brassMat = new MeshPhysicalMaterial({
+      color: '#D2AD70',
+      metalness: 0.88,
+      roughness: 0.28,
+      roughnessMap: brushedTex,
+      clearcoat: 0.26,
+      clearcoatRoughness: 0.28,
+    });
+    const sageTrimMat = new MeshStandardMaterial({
+      color: '#83B49B',
+      metalness: 0.4,
+      roughness: 0.38,
+    });
+    const pillarMat = new MeshStandardMaterial({
+      color: '#5B6E67',
+      metalness: 0.6,
+      roughness: 0.4,
+      transparent: true,
+      opacity: 0.38,
+    });
+    const footMat = new MeshStandardMaterial({
+      color: '#D2AD70',
+      metalness: 0.8,
+      roughness: 0.32,
+      transparent: true,
+      opacity: 0.35,
+    });
+    const reqMatDefault = new MeshPhysicalMaterial({
+      color: '#1B2A25',
+      roughness: 0.56,
+      metalness: 0.24,
+      roughnessMap: brushedTex,
+      clearcoat: 0.16,
+      clearcoatRoughness: 0.44,
+    });
+    const reqMatActive = new MeshPhysicalMaterial({
+      color: '#253A33',
+      roughness: 0.42,
+      metalness: 0.34,
+      roughnessMap: brushedTex,
+      clearcoat: 0.28,
+      clearcoatRoughness: 0.3,
+    });
     const reqMatMissing = new MeshStandardMaterial({
-      color: '#2A3437',
+      color: '#344740',
       wireframe: true,
       transparent: true,
-      opacity: 0.5,
+      opacity: 0.42,
     });
 
     return {
+      brushedTex,
+      marbleTex,
+      floorTex,
+      hubLowerPlinthGeo,
+      hubUpperMonolithGeo,
+      hubBrassPlateGeo,
       catPlatformGeo,
       catTrimGeo,
       catFootGeo,
       pillarUnitGeo,
       reqTileGeo,
       reqRailGeo,
-      catMatDefault,
-      catMatActive,
-      trimTeal,
-      trimIndigo,
+      marbleMat,
+      marbleActiveMat,
+      brassMat,
+      sageTrimMat,
       pillarMat,
       footMat,
       reqMatDefault,
@@ -113,18 +161,6 @@ export function AtlasArchitecture3D({
     };
   }, [shared]);
 
-  useEffect(() => {
-    if (ambientSpin && !reducedMotion) invalidate();
-  }, [ambientSpin, reducedMotion, invalidate]);
-
-  useFrame((_, delta) => {
-    if (reducedMotion || !ambientSpin) return;
-    if (hubRingA.current) hubRingA.current.rotation.z += delta * 0.25;
-    if (hubRingB.current) hubRingB.current.rotation.x += delta * 0.18;
-    if (hubCore.current) hubCore.current.rotation.y += delta * 0.28;
-    invalidate();
-  });
-
   const requirementLike: AtlasNode[] = useMemo(
     () =>
       graph.nodes.filter(
@@ -135,75 +171,90 @@ export function AtlasArchitecture3D({
 
   return (
     <group>
-      {/* Restrained Cool Architectural Studio Lighting (zero yellow cast) */}
-      <hemisphereLight args={['#CFE7E4', '#141B1D', 0.95]} />
-      <ambientLight intensity={0.6} color="#E6ECEB" />
-      <directionalLight position={[14, 22, 18]} intensity={1.4} color="#F2F7F6" />
-      <directionalLight position={[-16, 10, -12]} intensity={0.85} color="#7DA3D6" />
+      {/* Restrained Offline Architectural Studio Reflections */}
+      <Environment resolution={128} frames={1}>
+        <Lightformer
+          form="rect"
+          intensity={1.9}
+          color="#F3EFE5"
+          position={[0, 14, 4]}
+          rotation={[Math.PI / 2, 0, 0]}
+          scale={[20, 14, 1]}
+        />
+        <Lightformer
+          form="rect"
+          intensity={1.6}
+          color="#D2AD70"
+          position={[-16, 8, -8]}
+          rotation={[0, Math.PI / 3, 0]}
+          scale={[14, 4, 1]}
+        />
+        <Lightformer
+          form="rect"
+          intensity={1.2}
+          color="#83B49B"
+          position={[16, 6, 8]}
+          rotation={[0, -Math.PI / 3, 0]}
+          scale={[12, 3.5, 1]}
+        />
+      </Environment>
 
-      {/* Horizontal 3D Perspective Floor Stage + Concentric Calibration Rings */}
+      <hemisphereLight args={['#EDE8DC', '#15221F', 0.62]} />
+      <directionalLight position={[14, 22, 18]} intensity={1.25} color="#FFFCF6" />
+      <directionalLight position={[-16, 10, -12]} intensity={0.62} color="#D2AD70" />
+
+      {/* Low-Contrast Architectural Forest-Ink Floor + Subtle Brass Calibration Datum */}
       <group position={[0, floorY, 0]}>
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.04, 0]}>
           <planeGeometry args={[128, 128]} />
-          <meshStandardMaterial color="#111618" roughness={0.95} metalness={0.05} />
+          <meshPhysicalMaterial
+            map={shared.floorTex}
+            roughness={0.74}
+            metalness={0.14}
+            clearcoat={0.12}
+            clearcoatRoughness={0.55}
+          />
         </mesh>
-        <gridHelper args={[100, 50, '#2A3639', '#1B2326']} position={[0, 0, 0]} />
-        {[7, 14, 22].map((radius, idx) => (
-          <mesh key={radius} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
-            <ringGeometry args={[radius - 0.035, radius + 0.035, 72]} />
-            <meshBasicMaterial
-              color={idx === 0 ? '#6D94CC' : '#1E6F65'}
+        {[8.5, 18].map((radius) => (
+          <mesh key={radius} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.015, 0]}>
+            <ringGeometry args={[radius - 0.025, radius + 0.025, 84]} />
+            <meshStandardMaterial
+              color="#D2AD70"
+              metalness={0.82}
+              roughness={0.32}
               transparent
-              opacity={idx === 0 ? 0.34 : 0.22}
+              opacity={0.18}
             />
           </mesh>
         ))}
       </group>
 
-      {/* 3D Central Project Hub Monument */}
-      <group position={[hubPos[0], hubPos[1], hubPos[2] - 0.9]}>
-        <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, -1.2, 0]}>
-          <cylinderGeometry args={[2.1, 2.35, 0.24, 32]} />
-          <meshStandardMaterial color="#20282B" metalness={0.5} roughness={0.38} />
-        </mesh>
-        <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, -1.06, 0]}>
-          <torusGeometry args={[2.12, 0.035, 10, 48]} />
-          <meshStandardMaterial color="#14A392" emissive="#14A392" emissiveIntensity={0.25} />
-        </mesh>
-
-        <group ref={hubCore} position={[0, 0.35, 0]}>
-          <mesh>
-            <octahedronGeometry args={[0.88, 0]} />
-            <meshStandardMaterial
-              color="#1A2427"
-              metalness={0.58}
-              roughness={0.28}
-              emissive="#0F766E"
-              emissiveIntensity={0.18}
-            />
-          </mesh>
-          <mesh>
-            <octahedronGeometry args={[0.94, 0]} />
-            <meshBasicMaterial color="#6D94CC" wireframe transparent opacity={0.4} />
-          </mesh>
-        </group>
-
-        <mesh ref={hubRingA} position={[0, 0.35, 0]} rotation={[Math.PI / 3, 0.25, 0]}>
-          <torusGeometry args={[1.6, 0.022, 10, 64]} />
-          <meshStandardMaterial color="#14A392" emissive="#14A392" emissiveIntensity={0.25} />
-        </mesh>
-        <mesh ref={hubRingB} position={[0, 0.35, 0]} rotation={[-Math.PI / 4, 0.6, 0]}>
-          <torusGeometry args={[1.9, 0.018, 10, 64]} />
-          <meshStandardMaterial color="#6D94CC" emissive="#6D94CC" emissiveIntensity={0.22} />
-        </mesh>
-
-        <mesh position={[0, (floorY - hubPos[1]) / 2 - 0.6, 0]}>
-          <cylinderGeometry args={[0.035, 0.035, Math.max(1, hubPos[1] - floorY - 1.2), 8]} />
-          <meshBasicMaterial color="#2A7A70" transparent opacity={0.32} />
-        </mesh>
+      {/* Stepped Deep-Verdigris Marble & Brushed-Brass Central Project Hub Anchor (No decorative orbits) */}
+      <group position={[hubPos[0], hubPos[1], hubPos[2] - 0.85]}>
+        <mesh
+          geometry={shared.hubLowerPlinthGeo}
+          material={shared.marbleMat}
+          position={[0, -0.78, 0]}
+        />
+        <mesh
+          geometry={shared.hubUpperMonolithGeo}
+          material={shared.marbleActiveMat}
+          position={[0, -0.36, 0]}
+        />
+        <mesh
+          geometry={shared.hubBrassPlateGeo}
+          material={shared.brassMat}
+          position={[0, -0.1, 0]}
+        />
+        <mesh
+          geometry={shared.pillarUnitGeo}
+          material={shared.pillarMat}
+          position={[0, (floorY - hubPos[1]) / 2 - 0.5, 0]}
+          scale={[1.4, Math.max(1, hubPos[1] - floorY - 1.0), 1.4]}
+        />
       </group>
 
-      {/* 3D Category Pedestal Platforms & Floor Pillars (reusable geometries + parent highlight) */}
+      {/* Six Beveled Verdigris Category Terraces */}
       {graph.categories.map((cat) => {
         const p = positions[cat.id];
         if (!p) return null;
@@ -213,13 +264,13 @@ export function AtlasArchitecture3D({
           <group key={`arch:${cat.id}`} position={[p[0], p[1], p[2] - 0.7]}>
             <mesh
               geometry={shared.catPlatformGeo}
-              material={isHighlighted ? shared.catMatActive : shared.catMatDefault}
-              position={[0, -0.45, 0]}
+              material={isHighlighted ? shared.marbleActiveMat : shared.marbleMat}
+              position={[0, -0.46, 0]}
             />
             <mesh
               geometry={shared.catTrimGeo}
-              material={isHighlighted ? shared.trimIndigo : shared.trimTeal}
-              position={[0, -0.26, 0.66]}
+              material={isHighlighted ? shared.brassMat : shared.sageTrimMat}
+              position={[0, -0.27, 0.64]}
             />
             <mesh
               geometry={shared.pillarUnitGeo}
@@ -231,35 +282,34 @@ export function AtlasArchitecture3D({
               geometry={shared.catFootGeo}
               material={shared.footMat}
               rotation={[-Math.PI / 2, 0, 0]}
-              position={[0, floorY - p[1] + 0.03, -0.15]}
+              position={[0, floorY - p[1] + 0.025, -0.15]}
             />
           </group>
         );
       })}
 
-      {/* 3D Requirement, Decision & ScopeChange Architectural Tiles (reusable geometries) */}
+      {/* Compact Extruded Requirement & Decision Tiles */}
       {requirementLike.map((node) => {
         const p = positions[node.id];
         if (!p) return null;
         const isSel = selectedId === node.id;
-        const hex = node.status ? ATLAS_STATUS[node.status].hex : '#56635F';
+        const hex = node.status ? ATLAS_STATUS[node.status].hex : '#5D746C';
         const isMissing = node.status === 'MISSING';
         return (
           <group key={`tile:${node.id}`} position={[p[0], p[1], p[2] - 0.55]}>
             <mesh
               geometry={shared.reqTileGeo}
               material={isMissing ? shared.reqMatMissing : isSel ? shared.reqMatActive : shared.reqMatDefault}
-              position={[0, -0.22, isSel ? 0.28 : 0]}
+              position={[0, -0.22, isSel ? 0.24 : 0]}
             />
             <mesh
               geometry={shared.reqRailGeo}
-              position={[0, -0.07, (isSel ? 0.28 : 0) + 0.46]}
+              position={[0, -0.09, (isSel ? 0.24 : 0) + 0.42]}
             >
               <meshStandardMaterial
                 color={hex}
-                emissive={hex}
-                emissiveIntensity={isSel ? 0.45 : 0.22}
-                roughness={0.35}
+                metalness={0.35}
+                roughness={0.4}
               />
             </mesh>
           </group>

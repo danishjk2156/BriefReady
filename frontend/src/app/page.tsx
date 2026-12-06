@@ -8,7 +8,7 @@ import { LandingNav } from '@/components/landing/LandingNav';
 import { LandingScrollRail } from '@/components/landing/LandingScrollRail';
 import { ProblemSection } from '@/components/landing/ProblemSection';
 import { ScopeAtlasSection } from '@/components/landing/ScopeAtlasSection';
-import { ScrollStory3D } from '@/components/landing/ScrollStory3D';
+import { CinematicScopeFlow } from '@/components/landing/CinematicScopeFlow';
 import { TrustSection } from '@/components/landing/TrustSection';
 import { WorkspaceShowcase } from '@/components/landing/WorkspaceShowcase';
 
@@ -20,7 +20,7 @@ export default function LandingPage() {
       <HeroSection />
       <ProblemSection />
       <WorkspaceShowcase />
-      <ScrollStory3D />
+      <CinematicScopeFlow />
       <ScopeAtlasSection />
       <FeaturesSection />
       <TrustSection />

@@ -1,9 +1,9 @@
 import type { Vec3 } from './types';
 
-const MARGIN_X = 3.2;
-const MARGIN_Y = 1.6;
+const MARGIN_X = 2.2;
+const MARGIN_Y = 1.25;
 const MIN_DISTANCE = 8;
-const EMPTY_DISTANCE = 22;
+const EMPTY_DISTANCE = 20;
 
 export interface FitView {
   center: Vec3;

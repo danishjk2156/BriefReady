@@ -1,11 +1,10 @@
 import React from 'react';
-import { CircleDashed } from 'lucide-react';
 import { EvidenceText, type EvidenceMark } from '@/components/landing/EvidenceText';
-import { DEMO_EXAMPLES } from '@/components/landing/demoData';
+import { CANONICAL_DEMO_TITLE, DEMO_EXAMPLES } from '@/components/landing/demoData';
 import { IllustrativeTag, LandingSection, SectionHeading } from '@/components/landing/LandingSection';
 import { Reveal } from '@/components/landing/Reveal';
-import { ScrollDepthStage } from '@/components/ui/ScrollDepthStage';
-import { CardBody, CardContainer, CardItem } from '@/components/ui/ThreeDCard';
+import { ScopeCardDeck, type ScopeDeckCardData } from '@/components/ui/ScopeCardDeck';
+import { summarizeReadiness } from '@/lib/readiness';
 
 const PROBLEMS = [
   {
@@ -36,66 +35,110 @@ const PROBLEMS = [
 ] as const;
 
 const EXAMPLE = DEMO_EXAMPLES[0];
-const FLAGGED: EvidenceMark[] = EXAMPLE.items
-  .filter((item) => item.tier === 'UNCLEAR' && item.verifiedOffset)
+const READINESS = summarizeReadiness(EXAMPLE.items);
+const CONFIRMED_ITEMS = EXAMPLE.items.filter((i) => i.tier === 'CONFIRMED');
+const UNCLEAR_ITEMS = EXAMPLE.items.filter((i) => i.tier === 'UNCLEAR');
+const MISSING_ITEMS = EXAMPLE.items.filter((i) => i.tier === 'MISSING');
+
+const ALL_MARKS: EvidenceMark[] = EXAMPLE.items
+  .filter((item) => item.tier !== 'MISSING' && item.verifiedOffset)
   .map((item) => ({
     id: item.id,
     start: item.verifiedOffset!.start,
     end: item.verifiedOffset!.end,
-    tone: 'UNCLEAR' as const,
+    tone: item.tier === 'CONFIRMED' ? ('CONFIRMED' as const) : ('UNCLEAR' as const),
   }));
-const GAPS = EXAMPLE.items.filter((item) => item.tier === 'MISSING');
 
-function BeforeAfter() {
+const DECK_CARDS: [ScopeDeckCardData, ScopeDeckCardData, ScopeDeckCardData] = [
+  {
+    id: 'tier-unclear',
+    title: 'Unclear Signals',
+    badge: 'Flagged',
+    tone: 'amber',
+    eyebrow: 'Subjective phrasing caught',
+    quote: UNCLEAR_ITEMS.map((i) => i.verbatimQuote).filter(Boolean).join(' · '),
+    summary: 'Subjective words are never silently interpreted — each spawns a targeted clarifying question.',
+    highlights: UNCLEAR_ITEMS.map((i) => `${i.label}: ${i.value}`),
+    stats: [
+      { label: 'Flagged', value: String(READINESS.unclearCount), icon: 'warn' },
+      { label: 'Offsets', value: 'Verified', icon: 'check' },
+      { label: 'Risk', value: 'High', icon: 'shield' },
+      { label: 'Action', value: 'Clarify', icon: 'sparkle' },
+    ],
+    footerTag: 'BRIEFREADY · AUDIT',
+    edition: '1/3',
+  },
+  {
+    id: 'tier-confirmed',
+    title: 'Confirmed Scope',
+    badge: 'Verified',
+    tone: 'teal',
+    eyebrow: CANONICAL_DEMO_TITLE,
+    quote: CONFIRMED_ITEMS.map((i) => i.verbatimQuote).filter(Boolean).join(' · '),
+    summary: 'Every confirmed deliverable traces back to an exact character offset in the client message.',
+    highlights: CONFIRMED_ITEMS.map((i) => i.label),
+    stats: [
+      { label: 'Confirmed', value: String(READINESS.confirmedCount), icon: 'check' },
+      { label: 'Offsets', value: '100%', icon: 'layers' },
+      { label: 'Source', value: 'Verbatim', icon: 'file' },
+      { label: 'Readiness', value: `${READINESS.score}%`, icon: 'lock' },
+    ],
+    footerTag: 'BRIEFREADY · AUDIT',
+    edition: '2/3',
+  },
+  {
+    id: 'tier-missing',
+    title: 'Missing Details',
+    badge: 'Unstated',
+    tone: 'indigo',
+    eyebrow: 'Zero-fabrication policy',
+    quote: null,
+    summary: 'Anything the client never mentioned stays explicitly marked To be confirmed until answered.',
+    highlights: MISSING_ITEMS.map((i) => i.label),
+    stats: [
+      { label: 'Missing', value: String(READINESS.missingCount), icon: 'missing' },
+      { label: 'Assumed', value: '0', icon: 'shield' },
+      { label: 'Questions', value: String(EXAMPLE.questions.length), icon: 'sparkle' },
+      { label: 'Sign-off', value: 'Clarity Link', icon: 'lock' },
+    ],
+    footerTag: 'BRIEFREADY · AUDIT',
+    edition: '3/3',
+  },
+];
+
+function BeforeAfterDeck() {
   return (
     <div className="mt-16">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="font-display text-xl font-bold tracking-tight">The same message, read two ways</h3>
-        <IllustrativeTag>Illustrative sample message</IllustrativeTag>
-      </div>
-      <ScrollDepthStage className="mt-5">
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2">
-          <CardContainer tiltDivisor={28} containerClassName="h-full">
-            <CardBody className="rounded-[16px] border border-[var(--border)] bg-[var(--bg-surface)] p-5 shadow-sm transition-colors hover:border-[var(--text-muted)]">
-              <CardItem as="p" translateZ={22} className="text-sm font-semibold">
-                As it arrives
-              </CardItem>
-              <CardItem as="p" translateZ={30} dir="auto" className="mt-3 font-mono text-[14px] leading-[1.9]">
-                {EXAMPLE.message}
-              </CardItem>
-              <CardItem as="p" translateZ={18} className="mt-4 text-sm text-[var(--text-secondary)]">
-                It reads like a plan. Nothing says what is missing.
-              </CardItem>
-            </CardBody>
-          </CardContainer>
-
-          <CardContainer tiltDivisor={28} containerClassName="h-full">
-            <CardBody className="rounded-[16px] border border-[var(--border)] bg-[var(--bg-surface)] p-5 shadow-sm transition-colors hover:border-[var(--brand)]">
-              <CardItem as="p" translateZ={22} className="text-sm font-semibold">
-                After BriefReady reads it
-              </CardItem>
-              <CardItem translateZ={32} className="mt-3">
-                <EvidenceText text={EXAMPLE.message} marks={FLAGGED} className="text-[14px]" />
-              </CardItem>
-              <CardItem translateZ={24} className="mt-4">
-                <ul className="space-y-1.5" aria-label="Details the message never mentions">
-                  {GAPS.map((item) => (
-                    <li
-                      key={item.id}
-                      className="flex items-center gap-2 rounded-[10px] border border-dashed border-[var(--border)] px-3 py-2 text-sm text-[var(--text-secondary)]"
-                    >
-                      <CircleDashed className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span>
-                        {item.label}: <span className="font-mono text-xs">To be confirmed</span>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </CardItem>
-            </CardBody>
-          </CardContainer>
+        <div>
+          <h3 className="font-display text-2xl font-bold tracking-tight">
+            One raw message, split into three verifiable cards.
+          </h3>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            Click any card in the deck to inspect what was confirmed, what was vague, and what was left out.
+          </p>
         </div>
-      </ScrollDepthStage>
+        <IllustrativeTag>{`Illustrative sample · ${CANONICAL_DEMO_TITLE}`}</IllustrativeTag>
+      </div>
+
+      {/* Original client message strip */}
+      <div className="mt-5 rounded-[14px] border border-[var(--border)] bg-[var(--bg-surface)] px-5 py-4">
+        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">
+          Original Client Message
+        </p>
+        <div className="mt-2">
+          <EvidenceText text={EXAMPLE.message} marks={ALL_MARKS} className="text-[14px]" />
+        </div>
+      </div>
+
+      {/* Fanned Collectible 3-Card Deck */}
+      <div className="mt-8">
+        <ScopeCardDeck
+          cards={DECK_CARDS}
+          defaultActiveIndex={1}
+          ariaLabel="Three-tier scope audit card deck"
+        />
+      </div>
     </div>
   );
 }
@@ -130,7 +173,7 @@ export function ProblemSection() {
       </div>
 
       <Reveal>
-        <BeforeAfter />
+        <BeforeAfterDeck />
       </Reveal>
     </LandingSection>
   );

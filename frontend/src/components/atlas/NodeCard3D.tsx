@@ -32,18 +32,22 @@ interface NodeCardBaseProps extends NodeCardProps {
 
 function surface(node: AtlasNode, selected: boolean, highlighted?: boolean): React.CSSProperties {
   const status = node.status ? ATLAS_STATUS[node.status] : null;
-  const color = status ? `var(${status.cssVar})` : highlighted ? 'var(--accent-tertiary)' : 'var(--atlas-edge-strong)';
+  const color = status
+    ? `var(${status.cssVar})`
+    : highlighted
+    ? 'var(--atlas-brass)'
+    : 'var(--atlas-edge-strong)';
   return {
     borderColor: color,
     borderStyle: status?.pattern === 'dashed' ? 'dashed' : status?.pattern === 'dotted' ? 'dotted' : 'solid',
     backgroundImage:
       status?.pattern === 'hatched'
-        ? `repeating-linear-gradient(135deg, transparent 0 5px, color-mix(in srgb, ${color} 28%, transparent) 5px 6px)`
+        ? `repeating-linear-gradient(135deg, transparent 0 5px, color-mix(in srgb, ${color} 22%, transparent) 5px 6px)`
         : undefined,
     boxShadow: selected
-      ? '0 0 0 2px var(--atlas-bg), 0 0 0 4px var(--atlas-primary)'
+      ? '0 0 0 2px var(--atlas-bg), 0 0 0 3.5px var(--atlas-sage)'
       : highlighted
-      ? '0 0 0 2px var(--atlas-bg), 0 0 0 3.5px var(--accent-tertiary)'
+      ? '0 0 0 2px var(--atlas-bg), 0 0 0 3px var(--atlas-brass)'
       : undefined,
   };
 }
@@ -70,7 +74,7 @@ export function NodeCard3D({
 }: NodeCardBaseProps) {
   const status = node.status ? ATLAS_STATUS[node.status] : null;
   const satellite = node.kind === 'evidence' || node.kind === 'question';
-  const widthClass = width === 'wide' ? 'w-[196px]' : compact || satellite ? 'w-[136px]' : 'w-[164px]';
+  const widthClass = width === 'wide' ? 'w-[214px]' : compact || satellite ? 'w-[146px]' : 'w-[172px]';
   const struck = node.status === 'SUPERSEDED';
 
   const prevSig = useRef(`${node.status ?? ''}|${node.detail ?? ''}`);
@@ -100,7 +104,7 @@ export function NodeCard3D({
       <div
         data-atlas-node={node.id}
         style={{ ...surface(node, selected, highlighted), animationDelay: introDelay === null ? undefined : `${introDelay}ms` }}
-        className={`pointer-events-auto relative flex ${widthClass} items-stretch rounded-[8px] border-[1.5px] bg-[var(--atlas-card)] text-[var(--atlas-card-ink)] shadow-[0_8px_22px_rgba(0,0,0,0.38)] transition-[opacity,transform,border-color] duration-200 ${
+        className={`pointer-events-auto relative flex min-h-[56px] ${widthClass} items-stretch rounded-[8px] border-[1.5px] bg-[var(--atlas-card)] font-sans text-[var(--atlas-card-ink)] shadow-[0_8px_20px_rgba(10,18,16,0.34)] transition-[opacity,transform,border-color] duration-200 ${
           introDelay === null ? '' : 'atlas-intro'
         } ${changed ? 'atlas-status-pulse' : ''} ${dimmed ? 'opacity-35' : 'opacity-100'}`}
       >
@@ -113,7 +117,7 @@ export function NodeCard3D({
           tabIndex={roving ? 0 : -1}
           onClick={() => onSelect(node.id)}
           onDoubleClick={() => onFocusNode(node.id)}
-          className="min-w-0 flex-1 rounded-[6px] px-2 py-1.5 text-left"
+          className="min-w-0 flex-1 rounded-[6px] px-2.5 py-2 text-left"
         >
           <span className="flex items-center gap-1 font-mono text-[9px] font-medium text-[var(--atlas-card-muted)]">
             {node.status ? <StatusGlyph status={node.status} size={9} /> : null}
@@ -121,16 +125,14 @@ export function NodeCard3D({
             {showOpenMarker ? (
               <span
                 title={`${node.openQuestionCount} open question${node.openQuestionCount === 1 ? '' : 's'}`}
-                className="ml-auto inline-flex shrink-0 items-center rounded-full bg-[#C58B3B]/20 px-1.5 py-[1px] font-mono text-[8.5px] font-semibold text-[#7A4A0B]"
+                className="ml-auto inline-flex shrink-0 items-center rounded-full border border-[#D2AD70]/60 bg-[#F6EFE0] px-1.5 py-[1px] font-mono text-[8.5px] font-semibold text-[#73531D]"
               >
                 ?{node.openQuestionCount}
               </span>
-            ) : node.sample ? (
-              <span className="ml-auto shrink-0">sample</span>
             ) : null}
           </span>
           <span
-            className={`mt-0.5 line-clamp-2 block text-[11.5px] font-semibold leading-[1.25] ${
+            className={`mt-1 line-clamp-2 block text-[12px] font-semibold leading-[1.25] tracking-[-0.01em] ${
               struck ? 'line-through decoration-[1.5px]' : ''
             } ${node.kind === 'evidence' ? 'font-mono text-[10.5px] font-medium' : ''}`}
           >

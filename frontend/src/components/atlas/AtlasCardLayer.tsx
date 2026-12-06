@@ -10,6 +10,7 @@ import type { NodeCardProps } from './NodeCard3D';
 import { ProjectHub3D } from './ProjectHub3D';
 import { RequirementCard3D } from './RequirementCard3D';
 import { ScopeChangeCard3D } from './ScopeChangeCard3D';
+import { TimelineCard3D } from './TimelineCard3D';
 
 export interface AtlasCardLayerProps {
   graph: AtlasGraph;
@@ -79,7 +80,11 @@ export function AtlasCardLayer(props: AtlasCardLayerProps) {
               <CategoryCluster3D key={node.id} {...common} expanded={expanded.has(node.id)} onToggle={props.onToggleCategory} />
             );
           case 'requirement':
-            return <RequirementCard3D key={node.id} {...common} />;
+            return node.category === 'DATE' ? (
+              <TimelineCard3D key={node.id} {...common} />
+            ) : (
+              <RequirementCard3D key={node.id} {...common} />
+            );
           case 'evidence':
             return <EvidenceCard3D key={node.id} {...common} />;
           case 'question':

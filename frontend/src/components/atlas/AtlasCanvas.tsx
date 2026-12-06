@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
-import { Vector3, type Group, type Object3D, type PerspectiveCamera } from 'three';
+import { ACESFilmicToneMapping, Vector3, type Group, type Object3D, type PerspectiveCamera } from 'three';
 import { introState } from '@/lib/atlas/introState';
 import type { AtlasGraph, AtlasPositions } from '@/lib/atlas/types';
 import { AtlasArchitecture3D } from './AtlasArchitecture3D';
@@ -17,6 +17,8 @@ export interface AtlasCanvasProps {
   graph: AtlasGraph;
   positions: AtlasPositions;
   selectedId: string | null;
+  /** Nodes that just transitioned status (e.g. answered question); pulses only their connectors. */
+  pulsedIds?: ReadonlySet<string>;
   showConnections: boolean;
   command: CameraCommand | null;
   reducedMotion: boolean;
@@ -32,10 +34,10 @@ export interface AtlasCanvasProps {
   onProject: (map: ProjectionMap) => void;
 }
 
-const INTRO_SECONDS = 1.4;
-const MARKER_DROP = 1.15;
-/** CSS pixels per world unit at card scale 1: a 158px card spans about 5 units. */
-const PX_PER_UNIT = 32;
+const INTRO_SECONDS = 1.1;
+const MARKER_DROP = 1.05;
+/** CSS pixels per world unit at card scale 1 so compact HTML cards remain crisp and legible. */
+const PX_PER_UNIT = 26;
 
 function IntroDriver({ progress }: { progress: React.MutableRefObject<number> }) {
   const invalidate = useThree((s) => s.invalidate);
@@ -133,15 +135,15 @@ function CardProjector({
 }
 
 function Scene(props: AtlasCanvasProps) {
-  const { graph, positions, selectedId, showConnections, command } = props;
+  const { graph, positions, selectedId, pulsedIds, showConnections, command } = props;
   const intro = useRef(props.playIntro ? 0 : 1);
   const nodes = useMemo(() => [graph.hub, ...graph.categories, ...graph.nodes], [graph]);
   const ids = useMemo(() => nodes.map((n) => n.id), [nodes]);
 
   return (
     <>
-      <color attach="background" args={['#14191B']} />
-      <fog attach="fog" args={['#14191B', 32, 95]} />
+      <color attach="background" args={['#15221F']} />
+      <fog attach="fog" args={['#15221F', 38, 102]} />
       <IntroDriver progress={intro} />
       <CameraRig command={command} positions={positions} visibleIds={ids} reducedMotion={props.reducedMotion} />
       {props.controlsEnabled ? (
@@ -153,9 +155,9 @@ function Scene(props: AtlasCanvasProps) {
           enableZoom={props.zoomEnabled}
           screenSpacePanning
           minDistance={7}
-          maxDistance={78}
-          minPolarAngle={Math.PI * 0.14}
-          maxPolarAngle={Math.PI * 0.78}
+          maxDistance={72}
+          minPolarAngle={Math.PI * 0.16}
+          maxPolarAngle={Math.PI * 0.76}
           minAzimuthAngle={-Math.PI * 0.65}
           maxAzimuthAngle={Math.PI * 0.65}
         />
@@ -167,7 +169,7 @@ function Scene(props: AtlasCanvasProps) {
           positions={positions}
           selectedId={selectedId}
           reducedMotion={props.reducedMotion}
-          ambientSpin={props.parallax || selectedId !== null}
+          ambientSpin={false}
         />
         {showConnections
           ? graph.edges.map((e) => (
@@ -177,6 +179,7 @@ function Scene(props: AtlasCanvasProps) {
                 to={positions[e.to]}
                 kind={e.kind}
                 highlighted={selectedId !== null && (e.from === selectedId || e.to === selectedId)}
+                pulsed={Boolean(pulsedIds && (pulsedIds.has(e.from) || pulsedIds.has(e.to)))}
                 dimmed={selectedId !== null && e.from !== selectedId && e.to !== selectedId}
                 intro={intro}
               />
@@ -209,7 +212,12 @@ export function AtlasCanvas(props: AtlasCanvasProps) {
       frameloop="demand"
       dpr={isMobile ? [1, 1.35] : [1, 1.75]}
       camera={{ fov: 40, position: [0, 4, 32], near: 0.1, far: 300 }}
-      gl={{ antialias: !isMobile, powerPreference: 'high-performance' }}
+      gl={{
+        antialias: !isMobile,
+        powerPreference: 'high-performance',
+        toneMapping: ACESFilmicToneMapping,
+        toneMappingExposure: 1.12,
+      }}
       onPointerMissed={props.onClear}
     >
       <Scene {...props} />

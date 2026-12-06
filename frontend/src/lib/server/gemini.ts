@@ -381,9 +381,10 @@ export async function evaluateScopeCreepWithGemini(
   const prompt = [
     'You are BriefReady ScopeGuard. Compare the new mid-project client message against the locked baseline.',
     'For each distinct request in the new message, classify it as IN_SCOPE, GREY_AREA, or OUT_OF_SCOPE.',
+    'CRITICAL RULE: A separate product or platform (such as a native iOS/Android mobile app requested against an approved website-only baseline) MUST be classified as OUT_OF_SCOPE and described as a distinct separate project/product — NEVER as an addition to the website merely because it relates to the same business. Always preserve the approved baseline untouched.',
     'Every newMessageQuote MUST be an exact verbatim quote from the new message.',
-    'Every baselineQuote MUST be an exact verbatim quote from the baseline (or null if OUT_OF_SCOPE).',
-    'Write a polite, firm draft changeOrderReply that protects timeline and budget.',
+    'Every baselineQuote MUST be an exact verbatim quote from the baseline (or the primary website deliverable quote when showing the boundary, or null if unmatched).',
+    'Write a polite, firm draft changeOrderReply that protects approved scope, timeline, and budget.',
     'Return ONLY JSON: { "diffs": [{ "requestedText", "verdict", "newMessageQuote", "baselineQuote", "rationale", "suggestedImpact" }], "changeOrderReply" }.',
     '',
     `PROJECT: ${brief.title}`,

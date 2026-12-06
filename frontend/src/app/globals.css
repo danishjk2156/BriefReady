@@ -12,120 +12,144 @@
  */
 :root {
   color-scheme: light;
-  --bg-app: #F5F4F0;
-  --bg-surface: #FFFFFF;
-  --bg-subtle: #EDECE6;
-  --text-primary: #191C1B;
-  --text-secondary: #4F5754;
-  --text-muted: #646B67;
-  --border: #E5E4DF;
-  --brand: #0F766E;
-  --brand-hover: #0B5F58;
-  --brand-soft: #D5EEEA;
-  --brand-highlight: #14A392;
-  --on-brand: #FFFFFF;
-  --amber: #D6A15B;
-  --amber-soft: #F6E7CE;
-  --accent-tertiary: #3B5B8A;
-  --accent-tertiary-soft: #E5EDF7;
-  --accent-tertiary-border: #B3C6E2;
-  --ink: #171A19;
-  --ink-raised: #1F2423;
-  --on-ink: #F1F2EE;
-  --on-ink-muted: #A7AFAB;
-  --ink-border: #2C3230;
-  --danger: #B42318;
+  --bg-app: #F3EFE5;
+  --bg-canvas: #F3EFE5;
+  --bg-surface: #FFFCF6;
+  --bg-subtle: #E8E2D4;
+  --text-primary: #15221F;
+  --text-secondary: #4D5E58;
+  --text-muted: #606F69;
+  --border: #DDD6C7;
+  --border-strong: #C6BEAC;
+  --brand: #1B6B58;
+  --brand-hover: #145445;
+  --brand-soft: #DCEBE4;
+  --brand-highlight: #83B49B;
+  --on-brand: #FFFCF6;
+  --sage: #83B49B;
+  --copper: #C16A4A;
+  --copper-soft: #F6E5DE;
+  --brass: #D2AD70;
+  --brass-soft: #F5ECDC;
+  --brass-text: #73531D;
+  --amber: #D2AD70;
+  --amber-soft: #F5ECDC;
+  --accent-tertiary: #58738E;
+  --accent-tertiary-soft: #E5ECF1;
+  --accent-tertiary-border: #9AB1C4;
+  --ink: #15221F;
+  --ink-raised: #1B2A25;
+  --on-ink: #F3EFE5;
+  --on-ink-muted: #A4B3AC;
+  --ink-border: #2B3E38;
+  --danger: #B34E3C;
+  --danger-soft: #F7E6E0;
 
-  --tier-confirmed-bg: #E3F1E6;
-  --tier-confirmed-text: #1E5A32;
-  --tier-confirmed-border: #9CCFAA;
+  --tier-confirmed-bg: #E2EFE9;
+  --tier-confirmed-text: #164C3C;
+  --tier-confirmed-border: #83B49B;
 
-  --tier-unclear-bg: #FAEFD7;
-  --tier-unclear-text: #7A4A0B;
-  --tier-unclear-border: #E5C27F;
+  --tier-unclear-bg: #F6EFE0;
+  --tier-unclear-text: #73531D;
+  --tier-unclear-border: #D2AD70;
 
-  --tier-missing-bg: #ECEBE6;
-  --tier-missing-text: #4B534F;
-  --tier-missing-border: #BDBCB3;
+  --tier-missing-bg: #EAE6DC;
+  --tier-missing-text: #4E524C;
+  --tier-missing-border: #B8B4A8;
 
-  --tier-danger-bg: #FBE4E1;
-  --tier-danger-text: #8F2519;
-  --tier-danger-border: #E9A9A1;
+  --tier-danger-bg: #F7E6E0;
+  --tier-danger-text: #7D2D1F;
+  --tier-danger-border: #D6927E;
 
-  --tier-proposed-bg: #E2EBF8;
-  --tier-proposed-text: #1F4A8A;
-  --tier-proposed-border: #A9C2E8;
+  --tier-proposed-bg: #E5ECF1;
+  --tier-proposed-text: #2E4963;
+  --tier-proposed-border: #9AB1C4;
 
-  --shadow-float: 0 12px 32px rgba(23, 26, 25, 0.1);
+  --shadow-float: 0 12px 32px rgba(21, 34, 31, 0.1);
 }
 
 .dark {
   color-scheme: dark;
-  --bg-app: #121514;
-  --bg-surface: #171A19;
-  --bg-subtle: #1F2423;
-  --text-primary: #ECEEEC;
-  --text-secondary: #B4BBB7;
-  --text-muted: #8F9793;
-  --border: #2A2F2D;
-  --brand: #14A392;
-  --brand-hover: #2BC0AE;
-  --brand-soft: rgba(20, 163, 146, 0.16);
-  --brand-highlight: #2BC0AE;
-  --on-brand: #04201C;
-  --amber: #D6A15B;
-  --amber-soft: rgba(214, 161, 91, 0.16);
-  --accent-tertiary: #6D94CC;
-  --accent-tertiary-soft: rgba(109, 148, 204, 0.16);
-  --accent-tertiary-border: rgba(109, 148, 204, 0.36);
-  --ink: #0C0E0D;
-  --ink-raised: #151918;
-  --danger: #F4A39A;
+  --bg-app: #15221F;
+  --bg-canvas: #15221F;
+  --bg-surface: #1B2A25;
+  --bg-subtle: #23352F;
+  --text-primary: #F3EFE5;
+  --text-secondary: #B4C2BC;
+  --text-muted: #8FA099;
+  --border: #2C3E38;
+  --border-strong: #3C524B;
+  --brand: #83B49B;
+  --brand-hover: #9AC5AF;
+  --brand-soft: rgba(131, 180, 155, 0.15);
+  --brand-highlight: #83B49B;
+  --on-brand: #111D1A;
+  --sage: #83B49B;
+  --copper: #C16A4A;
+  --copper-soft: rgba(193, 106, 74, 0.17);
+  --brass: #D2AD70;
+  --brass-soft: rgba(210, 173, 112, 0.16);
+  --brass-text: #E6CB9A;
+  --amber: #D2AD70;
+  --amber-soft: rgba(210, 173, 112, 0.16);
+  --accent-tertiary: #87A3BC;
+  --accent-tertiary-soft: rgba(135, 163, 188, 0.15);
+  --accent-tertiary-border: rgba(135, 163, 188, 0.36);
+  --ink: #111C19;
+  --ink-raised: #182722;
+  --on-ink: #F3EFE5;
+  --on-ink-muted: #A4B3AC;
+  --ink-border: #293B35;
+  --danger: #DF8D77;
+  --danger-soft: rgba(193, 106, 74, 0.18);
 
-  --tier-confirmed-bg: rgba(74, 170, 104, 0.16);
-  --tier-confirmed-text: #A5DDB4;
-  --tier-confirmed-border: rgba(165, 221, 180, 0.35);
+  --tier-confirmed-bg: rgba(131, 180, 155, 0.15);
+  --tier-confirmed-text: #B2D6C3;
+  --tier-confirmed-border: rgba(131, 180, 155, 0.38);
 
-  --tier-unclear-bg: rgba(214, 161, 91, 0.16);
-  --tier-unclear-text: #EBC98F;
-  --tier-unclear-border: rgba(235, 201, 143, 0.35);
+  --tier-unclear-bg: rgba(210, 173, 112, 0.16);
+  --tier-unclear-text: #E6CB9A;
+  --tier-unclear-border: rgba(210, 173, 112, 0.4);
 
-  --tier-missing-bg: rgba(160, 168, 164, 0.12);
-  --tier-missing-text: #BDC4C0;
-  --tier-missing-border: rgba(189, 196, 192, 0.35);
+  --tier-missing-bg: rgba(154, 158, 150, 0.13);
+  --tier-missing-text: #C5C7C0;
+  --tier-missing-border: rgba(184, 180, 168, 0.34);
 
-  --tier-danger-bg: rgba(226, 100, 86, 0.16);
-  --tier-danger-text: #F4A39A;
-  --tier-danger-border: rgba(244, 163, 154, 0.38);
+  --tier-danger-bg: rgba(193, 106, 74, 0.18);
+  --tier-danger-text: #ECA894;
+  --tier-danger-border: rgba(193, 106, 74, 0.42);
 
-  --tier-proposed-bg: rgba(96, 148, 224, 0.16);
-  --tier-proposed-text: #A9C6F2;
-  --tier-proposed-border: rgba(169, 198, 242, 0.35);
+  --tier-proposed-bg: rgba(135, 163, 188, 0.16);
+  --tier-proposed-text: #B8CDE0;
+  --tier-proposed-border: rgba(135, 163, 188, 0.36);
 
-  --shadow-float: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --shadow-float: 0 14px 36px rgba(0, 0, 0, 0.45);
 }
 
 /*
- * Scope Atlas. The 3D environment stays graphite in both themes; the cards keep a warm
- * paper surface so text reads the same everywhere. Status hues match the spec.
+ * Scope Atlas — Forest Ink / Deep Verdigris / Warm Paper / Brass / Oxidised Copper.
  */
 :root {
-  --atlas-bg: #181E20;
-  --atlas-grid: #232B2E;
-  --atlas-grid-major: #2C3639;
-  --atlas-card: #F1EEE8;
-  --atlas-card-ink: #1B2226;
-  --atlas-card-muted: #55605D;
-  --atlas-edge: #56635F;
-  --atlas-edge-strong: #8D9A96;
-  --atlas-primary: #176F64;
-  --atlas-confirmed: #26845D;
-  --atlas-unclear: #C58B3B;
-  --atlas-missing: #818A87;
-  --atlas-conflict: #B84B48;
-  --atlas-proposed: #6D94CC;
-  --atlas-superseded: #6C7673;
-  --atlas-excluded: #7B6A8F;
+  --atlas-bg: #15221F;
+  --atlas-surface: #1B2A25;
+  --atlas-grid: #20322D;
+  --atlas-grid-major: #2B403A;
+  --atlas-card: #FFFCF6;
+  --atlas-card-ink: #15221F;
+  --atlas-card-muted: #586862;
+  --atlas-edge: #5D746C;
+  --atlas-edge-strong: #83B49B;
+  --atlas-primary: #1B6B58;
+  --atlas-sage: #83B49B;
+  --atlas-brass: #D2AD70;
+  --atlas-copper: #C16A4A;
+  --atlas-confirmed: #2E7D64;
+  --atlas-unclear: #D2AD70;
+  --atlas-missing: #7C7E77;
+  --atlas-conflict: #C16A4A;
+  --atlas-proposed: #58738E;
+  --atlas-superseded: #6E7571;
+  --atlas-excluded: #76667E;
 }
 
 @keyframes atlas-in {
@@ -147,12 +171,12 @@
 
 @keyframes atlas-status-pulse {
   0% {
-    box-shadow: 0 0 0 0 rgba(20, 163, 146, 0.7), 0 8px 22px rgba(0, 0, 0, 0.38);
-    transform: scale(1.04);
+    box-shadow: 0 0 0 0 rgba(53, 198, 161, 0.78), 0 8px 22px rgba(0, 0, 0, 0.38);
+    transform: scale(1.05);
   }
 
   55% {
-    box-shadow: 0 0 0 9px rgba(20, 163, 146, 0), 0 8px 22px rgba(0, 0, 0, 0.38);
+    box-shadow: 0 0 0 10px rgba(53, 198, 161, 0), 0 8px 22px rgba(0, 0, 0, 0.38);
     transform: scale(1);
   }
 
@@ -265,35 +289,32 @@
   animation: shimmer 1.5s infinite linear;
 }
 
-/* Marketing surfaces */
+/* Marketing surfaces — Restrained Forest Ink + Verdigris + Brass */
 .ink-section {
   color-scheme: dark;
   background-color: var(--ink);
   color: var(--on-ink);
   background-image:
-    radial-gradient(ellipse 70% 55% at 75% 15%, rgba(20, 163, 146, 0.14), transparent 65%),
-    radial-gradient(ellipse 60% 50% at 15% 85%, rgba(109, 148, 204, 0.11), transparent 65%),
-    linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 64px 64px, 64px 64px;
+    radial-gradient(ellipse 64% 52% at 72% 18%, rgba(27, 107, 88, 0.16), transparent 66%),
+    radial-gradient(ellipse 52% 44% at 18% 88%, rgba(210, 173, 112, 0.07), transparent 66%);
 }
 
-/* Crisp, solid architectural surfaces (high-contrast, zero glassmorphism) */
+/* Crisp, solid architectural surfaces (zero glassmorphism) */
 .stage-shell {
   color-scheme: dark;
-  background-color: #111415;
-  border: 1px solid #242b2d;
-  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.28);
+  background-color: #15221F;
+  border: 1px solid #2A3D37;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
 }
 
 .stage-pane {
-  background-color: #171b1d;
-  border: 1px solid #262e30;
+  background-color: #1B2A25;
+  border: 1px solid #2D423B;
 }
 
 .stage-card {
-  background-color: #121617;
-  border: 1px solid #252d2f;
+  background-color: #162320;
+  border: 1px solid #293B35;
 }
 
 .reveal {

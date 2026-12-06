@@ -24,10 +24,10 @@ export interface CameraRigProps {
   reducedMotion: boolean;
 }
 
-// True 3D three-quarter architectural perspective so pedestals, depth & floor grid read immediately.
-const VIEW_DIRECTION = new Vector3(0.32, 0.34, 0.88).normalize();
-const FOCUS_DIRECTION = new Vector3(0.18, 0.2, 0.96).normalize();
-const FOCUS_DISTANCE = 13.5;
+// Controlled isometric three-quarter architectural angle so hierarchy and depth read cleanly.
+const VIEW_DIRECTION = new Vector3(0.24, 0.28, 0.93).normalize();
+const FOCUS_DIRECTION = new Vector3(0.16, 0.18, 0.97).normalize();
+const FOCUS_DISTANCE = 11.5;
 const SETTLE = 0.01;
 
 interface Goal {

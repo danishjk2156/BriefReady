@@ -835,6 +835,63 @@ export async function evaluateScopeCreepAsync(
   return evaluateScopeCreep(brief, newMessage);
 }
 
+const SCOPE_DOMAIN_STOPWORDS = new Set([
+  'bakery',
+  'cafe',
+  'coffee',
+  'restaurant',
+  'store',
+  'shop',
+  'boutique',
+  'studio',
+  'agency',
+  'brand',
+  'business',
+  'company',
+  'client',
+  'clinic',
+  'salon',
+  'project',
+  'online',
+  'build',
+  'create',
+  'make',
+  'need',
+  'want',
+  'also',
+  'with',
+  'that',
+  'this',
+  'from',
+  'your',
+  'their',
+]);
+
+const SEPARATE_PLATFORM_REGEX =
+  /\b(?:native\s+)?(?:ios|iphone|ipad|android)\s+(?:app(?:lication)?|build|client)|native\s+mobile\s+app(?:lication)?|\bmobile\s+app(?:lication)?\b|\bdesktop\s+app(?:lication)?\b/i;
+
+const WEBSITE_BASELINE_REGEX =
+  /\b(website|web\s+site|storefront|landing\s+page|web\s+app|brochure\s+site|portfolio\s+site)\b/i;
+
+const MOBILE_BASELINE_REGEX =
+  /\b(ios|iphone|ipad|android|mobile\s+app|native\s+app|app\s+store|play\s+store|react\s+native|flutter)\b/i;
+
+function tokenizeScopeClause(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 3 && !SCOPE_DOMAIN_STOPWORDS.has(w));
+}
+
+function isWebsiteOnlyBrief(brief: BriefDetail): boolean {
+  const confirmedText = brief.items
+    .filter((i) => i.tier === 'CONFIRMED')
+    .map((i) => `${i.label} ${i.value} ${i.verbatimQuote ?? ''}`)
+    .join(' ');
+  const combined = `${brief.title} ${confirmedText}`;
+  return WEBSITE_BASELINE_REGEX.test(combined) && !MOBILE_BASELINE_REGEX.test(combined);
+}
+
 export function evaluateScopeCreep(brief: BriefDetail, newMessage: string): ScopeCheckResponse {
   const checkedAt = new Date().toISOString();
   const clauses = newMessage
@@ -842,25 +899,46 @@ export function evaluateScopeCreep(brief: BriefDetail, newMessage: string): Scop
     .map((s) => s.trim())
     .filter((s) => s.length >= 8);
 
+  const websiteOnly = isWebsiteOnlyBrief(brief);
+  const primaryDeliverable =
+    brief.items.find((i) => i.tier === 'CONFIRMED' && i.category === 'DELIVERABLE') ??
+    brief.items.find((i) => i.tier === 'CONFIRMED');
+
   const normalizedBaseline = brief.items
     .filter((i) => i.tier === 'CONFIRMED')
     .map((i) => ({
       item: i,
-      tokens: `${i.label} ${i.value} ${i.verbatimQuote ?? ''}`
-        .toLowerCase()
-        .split(/[^a-z0-9]+/)
-        .filter((w) => w.length > 3),
+      tokens: tokenizeScopeClause(`${i.label} ${i.value} ${i.verbatimQuote ?? ''}`),
     }));
 
   const diffs: ScopeDiffItem[] = [];
+  let hasSeparateProduct = false;
 
   const targetClauses = clauses.length > 0 ? clauses : [newMessage.trim()];
 
   for (const clause of targetClauses) {
-    const clauseWords = clause
-      .toLowerCase()
-      .split(/[^a-z0-9]+/)
-      .filter((w) => w.length > 3);
+    if (websiteOnly && SEPARATE_PLATFORM_REGEX.test(clause)) {
+      hasSeparateProduct = true;
+      const baselineQuote =
+        primaryDeliverable?.verbatimQuote ??
+        (primaryDeliverable
+          ? `${primaryDeliverable.label}: ${primaryDeliverable.value}`
+          : `${brief.title} (website-only baseline)`);
+      diffs.push({
+        id: generateId('dif'),
+        requestedText: clause,
+        verdict: 'OUT_OF_SCOPE',
+        newMessageQuote: clause,
+        baselineQuote,
+        rationale:
+          'This requests a distinct separate product/platform (native mobile application) rather than a website feature. Sharing the same business does not make it part of the approved website-only baseline, which remains preserved untouched.',
+        suggestedImpact:
+          'Scope as a separate project proposal — approved website baseline remains preserved.',
+      });
+      continue;
+    }
+
+    const clauseWords = tokenizeScopeClause(clause);
 
     let bestMatch: { item: AuditItem; overlap: number } | null = null;
     for (const entry of normalizedBaseline) {
@@ -889,7 +967,7 @@ export function evaluateScopeCreep(brief: BriefDetail, newMessage: string): Scop
       verdict = 'GREY_AREA';
       baselineQuote = bestMatch.item.verbatimQuote ?? `${bestMatch.item.label}: ${bestMatch.item.value}`;
       rationale = `Touches existing baseline item "${bestMatch.item.label}", but introduces extra details not explicitly confirmed when baseline was locked.`;
-      suggestedImpact = 'Confirm effort boundary before starting (+2–4 hrs estimate if expanded).';
+      suggestedImpact = 'Confirm effort boundary before starting.';
     } else {
       verdict = 'OUT_OF_SCOPE';
       baselineQuote = null;
@@ -922,9 +1000,9 @@ export function evaluateScopeCreep(brief: BriefDetail, newMessage: string): Scop
     .join('\n');
 
   const replyLines: string[] = [
-    `Hi! Thanks for sharing these updates for "${brief.title}".`,
+    `Hi! Thanks for sharing this message regarding "${brief.title}".`,
     '',
-    'I compared your message against our locked project baseline so we stay aligned on timeline and budget:',
+    'I compared your message against our approved project baseline so we stay aligned on scope, timeline, and budget:',
   ];
 
   if (inScopeCount > 0) {
@@ -934,20 +1012,26 @@ export function evaluateScopeCreep(brief: BriefDetail, newMessage: string): Scop
     );
   }
   if (greyList) {
-    replyLines.push(
-      '',
-      'Needs quick alignment (Grey Area):',
-      greyList
-    );
+    replyLines.push('', 'Needs quick alignment (Grey Area):', greyList);
   }
   if (outList) {
-    replyLines.push(
-      '',
-      'New additions outside our locked baseline (Change Order / Phase 2):',
-      outList,
-      '',
-      'I can send a quick Change Order estimate with timeline impact, or we can park these for Phase 2 so our current launch date stays protected. Which do you prefer?'
-    );
+    if (hasSeparateProduct) {
+      replyLines.push(
+        '',
+        'Separate product outside our approved website-only baseline (approved website scope remains preserved and untouched):',
+        outList,
+        '',
+        'Because this is a distinct platform rather than a website feature, I recommend keeping our approved website baseline on track and preparing a standalone project proposal for the new application. Would you like a separate proposal or to revisit it after website launch?'
+      );
+    } else {
+      replyLines.push(
+        '',
+        'Outside our locked baseline (Change Order / Phase 2):',
+        outList,
+        '',
+        'I can send a Change Order estimate with timeline impact, or we can park these for Phase 2 so our current launch date stays protected. Which do you prefer?'
+      );
+    }
   } else {
     replyLines.push('', 'Let me know if you want to confirm the grey-area details above before I implement them.');
   }

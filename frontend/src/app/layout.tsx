@@ -1,34 +1,29 @@
 import type { Metadata } from 'next';
 import {
-  Bricolage_Grotesque,
+  Cormorant_Garamond,
   IBM_Plex_Mono,
-  Instrument_Serif,
-  Plus_Jakarta_Sans,
+  Instrument_Sans,
+  Noto_Sans_Devanagari,
+  Noto_Sans_Tamil,
 } from 'next/font/google';
 import { AppShell } from '@/components/ui/AppShell';
 import { ThemeProvider } from '@/components/ui/ThemeProvider';
 import { ToastProvider } from '@/components/ui/Toast';
 import './globals.css';
 
-const plusJakarta = Plus_Jakarta_Sans({
+const instrumentSans = Instrument_Sans({
   subsets: ['latin'],
   weight: ['400', '500', '600', '700'],
   variable: '--font-sans',
   display: 'swap',
 });
 
-const bricolage = Bricolage_Grotesque({
+// High-contrast editorial display serif fallback behind commercial Calvino Grande / Calvino.
+const cormorantEditorial = Cormorant_Garamond({
   subsets: ['latin'],
-  weight: ['500', '600', '700', '800'],
-  variable: '--font-display',
-  display: 'swap',
-});
-
-const instrumentSerif = Instrument_Serif({
-  subsets: ['latin'],
-  weight: ['400'],
+  weight: ['400', '500', '600', '700'],
   style: ['normal', 'italic'],
-  variable: '--font-serif',
+  variable: '--font-editorial',
   display: 'swap',
 });
 
@@ -39,10 +34,24 @@ const ibmPlexMono = IBM_Plex_Mono({
   display: 'swap',
 });
 
+const notoTamil = Noto_Sans_Tamil({
+  subsets: ['tamil'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-tamil',
+  display: 'swap',
+});
+
+const notoDevanagari = Noto_Sans_Devanagari({
+  subsets: ['devanagari'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-devanagari',
+  display: 'swap',
+});
+
 export const metadata: Metadata = {
-  title: 'BriefReady — Zero-Fabrication Scoping Firewall',
+  title: 'BriefReady — Architectural Scope Intelligence',
   description:
-    'Turn informal client requests into evidence-backed project scopes: confirmed, unclear and missing decisions, no-login Clarity Links, and scope-change protection.',
+    'Turn informal client conversations into evidence-backed project blueprints: confirmed, unclear and missing decisions, no-login Clarity Links, and ScopeGuard protection.',
 };
 
 const THEME_INIT_SCRIPT = `(function(){try{var s=localStorage.getItem('briefready_theme_v1');var d=s==='dark'||(s!=='light'&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d);}catch(e){}})();`;
@@ -57,7 +66,7 @@ export default function RootLayout({
       lang="en"
       suppressHydrationWarning
       data-scroll-behavior="smooth"
-      className={`${plusJakarta.variable} ${bricolage.variable} ${instrumentSerif.variable} ${ibmPlexMono.variable}`}
+      className={`${instrumentSans.variable} ${cormorantEditorial.variable} ${ibmPlexMono.variable} ${notoTamil.variable} ${notoDevanagari.variable}`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
