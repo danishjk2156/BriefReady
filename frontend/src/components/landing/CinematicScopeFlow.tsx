@@ -347,19 +347,8 @@ export function CinematicScopeFlow() {
           }}
         />
 
-        {/* Top Orientation Strip */}
-        <div className="pointer-events-none absolute inset-x-0 top-24 z-20 mx-auto flex max-w-[1320px] items-center justify-between gap-4 px-6 lg:px-10">
-          <div className="inline-flex items-center gap-2.5 rounded-full border border-[#3B2C26] bg-[#171311]/95 px-3.5 py-1.5 backdrop-blur-sm">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#F05A36]" aria-hidden="true" />
-            <span className="font-mono text-[11px] font-medium tabular-nums tracking-[0.08em] text-[#E5A18D]">
-              {chapter.number} / 05
-            </span>
-            <span className="h-3 w-px bg-[#3B2C26]" aria-hidden="true" />
-            <span className="font-sans text-[12.5px] font-medium tracking-[-0.01em] text-[#F4EFE8]">
-              {formatStageTitle(chapter.label)}
-            </span>
-          </div>
-
+        {/* Top Orientation Cue */}
+        <div className="pointer-events-none absolute inset-x-0 top-24 z-20 mx-auto flex max-w-[1320px] items-center justify-end px-6 lg:px-10">
           <div className="hidden items-center gap-2 rounded-full border border-[#3B2C26] bg-[#171311]/95 px-3.5 py-1.5 font-sans text-[12px] font-medium text-[#BFB0A6] backdrop-blur-sm md:inline-flex">
             <span>Scroll to direct sequence</span>
           </div>
