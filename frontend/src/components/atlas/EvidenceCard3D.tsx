@@ -1,0 +1,8 @@
+'use client';
+
+import React from 'react';
+import { NodeCard3D, type NodeCardProps } from './NodeCard3D';
+
+export function EvidenceCard3D(props: NodeCardProps) {
+  return <NodeCard3D {...props} kicker="Evidence" />;
+}

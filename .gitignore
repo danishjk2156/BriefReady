@@ -1,0 +1,14 @@
+node_modules/
+.next/
+dist/
+coverage/
+.vercel/
+.env
+.env.local
+.env.*.local
+!.env.example
+*.log
+*.tsbuildinfo
+.briefready-backend-store.json
+briefready-production.zip
+.DS_Store
