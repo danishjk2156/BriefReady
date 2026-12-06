@@ -40,6 +40,7 @@ export interface ScopeDeckCardData {
   tone: ScopeCardTone;
   eyebrow?: string;
   quote?: string | null;
+  quotes?: string[];
   summary: string;
   highlights?: string[];
   stats: [ScopeCardStat, ScopeCardStat, ScopeCardStat, ScopeCardStat];
@@ -186,7 +187,19 @@ export function ScopeCollectibleCard({
               </p>
             ) : null}
 
-            {card.quote ? (
+            {card.quotes && card.quotes.length > 0 ? (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {card.quotes.map((q) => (
+                  <blockquote
+                    key={q}
+                    dir="auto"
+                    className="rounded-[6px] border border-white/10 bg-black/35 px-2.5 py-1 font-mono text-[11.5px] leading-snug text-[#EFF3F1]"
+                  >
+                    &ldquo;{q}&rdquo;
+                  </blockquote>
+                ))}
+              </div>
+            ) : card.quote ? (
               <blockquote
                 dir="auto"
                 className="mt-2 rounded-[8px] border border-white/10 bg-black/35 px-3 py-2 font-mono text-[12px] leading-relaxed text-[#EFF3F1]"

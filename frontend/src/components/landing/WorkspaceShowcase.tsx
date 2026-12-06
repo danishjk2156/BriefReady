@@ -76,9 +76,9 @@ export function WorkspaceShowcase() {
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         <div className="max-w-2xl">
           <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--brand)]">
-            Raw Message → Verified Requirements
+            Raw Message → Project Requirement Audit
           </p>
-          <h2 className="mt-3 font-display text-[30px] font-extrabold leading-[1.12] tracking-tight text-[var(--text-primary)] sm:text-[40px]">
+          <h2 className="mt-3 font-editorial text-[34px] font-medium leading-[1.1] tracking-[-0.015em] text-[var(--text-primary)] sm:text-[42px]">
             Every claim traced back to exact words in the client&apos;s request.
           </h2>
           <p className="mt-3 text-[16px] leading-[1.65] text-[var(--text-secondary)]">
@@ -99,9 +99,9 @@ export function WorkspaceShowcase() {
                   Illustrative sample · not live AI output
                 </span>
               </div>
-              <div className="flex items-center gap-3 font-mono text-[11px] text-[#9EA9A6]">
-                <span className="text-[#8AE8DB]">{readiness.confirmedCount} Confirmed</span>
-                <span className="text-[#F6D5A0]">{readiness.unclearCount} Unclear</span>
+              <div className="flex items-center gap-3 font-mono text-[11px] text-[#9EB0A8]">
+                <span className="text-[#92AE9B]">{readiness.confirmedCount} Confirmed</span>
+                <span className="text-[#D0B17C]">{readiness.unclearCount} Unclear</span>
                 <span>{readiness.missingCount} Missing</span>
                 <span>Readiness {readiness.score}%</span>
               </div>
@@ -125,19 +125,19 @@ export function WorkspaceShowcase() {
                 </div>
 
                 <Link
-                  href="/new"
-                  className="mt-5 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-[8px] bg-[var(--brand)] text-xs font-semibold text-[var(--on-brand)] transition hover:bg-[var(--brand-hover)]"
+                  href="/workspace/new"
+                  className="mt-5 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-[8px] bg-[#246B59] text-xs font-semibold text-[#FCFAF5] transition hover:bg-[#1B5546]"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   Audit Your Own Brief
                 </Link>
               </div>
 
-              {/* Center: Structured Verified Requirements */}
+              {/* Center: Structured Project Requirement Audit */}
               <div className="stage-pane rounded-[14px] p-4 text-[#F1F2EE]">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#252d2f] pb-3">
                   <p className="text-xs font-bold uppercase tracking-[0.1em] text-[#DCE2DF]">
-                    Verified Requirements ({EXAMPLE.items.length})
+                    Project Requirement Audit ({EXAMPLE.items.length})
                   </p>
                   <div className="flex gap-1 text-[11px]">
                     {(
@@ -163,36 +163,61 @@ export function WorkspaceShowcase() {
                 </div>
 
                 {centerTab === 'audit' ? (
-                  <ul className="mt-3 space-y-2">
-                    {EXAMPLE.items.map((item) => (
-                      <li
-                        key={item.id}
-                        className="stage-card flex flex-wrap items-center justify-between gap-2 rounded-[10px] px-3 py-2.5"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-xs font-semibold text-[#F1F2EE]">
-                            {item.label}: <span className="font-normal text-[#C6CFCC]">{item.value}</span>
+                  <div className="mt-3 space-y-3.5">
+                    {(
+                      [
+                        {
+                          tier: 'CONFIRMED' as const,
+                          heading: 'Confirmed',
+                          badgeClass: 'border-[#92AE9B]/45 bg-[#246B59]/20 text-[#BDD8C6]',
+                        },
+                        {
+                          tier: 'UNCLEAR' as const,
+                          heading: 'Unclear',
+                          badgeClass: 'border-[#D0B17C]/45 bg-[#D0B17C]/15 text-[#E6CFA3]',
+                        },
+                        {
+                          tier: 'MISSING' as const,
+                          heading: 'Missing',
+                          badgeClass: 'border-dashed border-[#4A5552] bg-[#1B2A25] text-[#B7C4BE]',
+                        },
+                      ] as const
+                    ).map((section) => {
+                      const group = EXAMPLE.items.filter((i) => i.tier === section.tier);
+                      return (
+                        <div key={section.tier} className="space-y-1.5">
+                          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#9EB0A8]">
+                            {section.heading} ({group.length})
                           </p>
-                          <p className="mt-0.5 font-mono text-[10.5px] text-[#838E8B]">
-                            {item.verbatimQuote
-                              ? `Quote [${item.verifiedOffset?.start}..${item.verifiedOffset?.end}]: "${item.verbatimQuote}"`
-                              : 'Not mentioned in source · To be confirmed'}
-                          </p>
+                          <ul className="space-y-1.5">
+                            {group.map((item) => (
+                              <li
+                                key={item.id}
+                                className="stage-card flex flex-wrap items-center justify-between gap-2 rounded-[10px] px-3 py-2"
+                              >
+                                <div className="min-w-0">
+                                  <p className="text-xs font-semibold text-[#F1F2EE]">
+                                    {item.label}:{' '}
+                                    <span className="font-normal text-[#C6CFCC]">{item.value}</span>
+                                  </p>
+                                  <p className="mt-0.5 font-mono text-[10.5px] text-[#8FA099]">
+                                    {item.verbatimQuote
+                                      ? `Quote [${item.verifiedOffset?.start}..${item.verifiedOffset?.end}]: "${item.verbatimQuote}"`
+                                      : 'Not stated in source · To be confirmed'}
+                                  </p>
+                                </div>
+                                <span
+                                  className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${section.badgeClass}`}
+                                >
+                                  {section.heading}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
                         </div>
-                        <span
-                          className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${
-                            item.tier === 'CONFIRMED'
-                              ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-200'
-                              : item.tier === 'UNCLEAR'
-                              ? 'border-amber-400/35 bg-amber-500/12 text-amber-100'
-                              : 'border-dashed border-[#4A5552] bg-[#1B2123] text-[#A7AFAB]'
-                          }`}
-                        >
-                          {item.tier}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
+                      );
+                    })}
+                  </div>
                 ) : (
                   <ul className="mt-3 space-y-2">
                     {EXAMPLE.questions.map((q, idx) => (
@@ -231,10 +256,15 @@ export function WorkspaceShowcase() {
               <div className="stage-pane flex flex-col justify-between rounded-[14px] p-4 text-[#F1F2EE]">
                 <div>
                   <div className="flex items-center justify-between">
-                    <p className="text-xs font-bold uppercase tracking-[0.1em] text-[#9BB9E4]">
-                      Clarity Link
-                    </p>
-                    <Link2 className="h-4 w-4 text-[#6D94CC]" aria-hidden="true" />
+                    <div>
+                      <p className="text-xs font-bold uppercase tracking-[0.1em] text-[#D0B17C]">
+                        Clarity Link
+                      </p>
+                      <p className="mt-0.5 font-mono text-[10px] text-[#9EB0A8]">
+                        2 selected questions (of {EXAMPLE.questions.length} open)
+                      </p>
+                    </div>
+                    <Link2 className="h-4 w-4 text-[#92AE9B]" aria-hidden="true" />
                   </div>
 
                   <div className="mt-3 grid grid-cols-3 gap-1 rounded-[8px] border border-[#252d2f] bg-[#121617] p-1">

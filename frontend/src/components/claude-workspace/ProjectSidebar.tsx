@@ -5,7 +5,9 @@ import Link from 'next/link';
 import {
   Box,
   Check,
+  ChevronDown,
   FileText,
+  FolderOpen,
   Home,
   Lock,
   MessageSquare,
@@ -15,6 +17,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { partitionSidebarProjects } from '@/lib/workspaceMetrics';
 import type { ProjectSummary, ProjectType, WorkspaceProject } from '@/types/brief';
 
 const PROJECT_TYPE_HEADINGS: Record<ProjectType, string> = {
@@ -70,6 +73,7 @@ export function ProjectSidebar({
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
+  const [draftsOpen, setDraftsOpen] = useState(false);
   const menuContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -102,7 +106,12 @@ export function ProjectSidebar({
     await onRenameProject(projectId, trimmed);
   };
 
-  const orderedProjects = [
+  const { activeProjects: otherActiveProjects, emptyDrafts } = partitionSidebarProjects(
+    projects,
+    activeProject.id
+  );
+
+  const primaryProjects = [
     {
       id: activeProject.id,
       title: activeProject.title,
@@ -113,17 +122,26 @@ export function ProjectSidebar({
         inferHeading(activeProject.title),
       isActive: true,
     },
-    ...projects
-      .filter((p) => p.id !== activeProject.id)
-      .map((p) => ({
-        id: p.id,
-        title: p.title,
-        status: p.status,
-        readinessScore: p.readinessScore,
-        heading: inferHeading(p.title),
-        isActive: false,
-      })),
+    ...otherActiveProjects.map((p) => ({
+      id: p.id,
+      title: p.title,
+      status: p.status,
+      readinessScore: p.readinessScore,
+      heading: inferHeading(p.title),
+      isActive: false,
+    })),
   ];
+
+  const draftProjects = emptyDrafts.map((p, idx) => ({
+    id: p.id,
+    title: p.title,
+    displayLabel: `Empty draft #${idx + 1}`,
+    status: p.status,
+    readinessScore: p.readinessScore,
+    heading: 'Draft',
+    updatedAt: p.updatedAt,
+    isActive: false,
+  }));
 
   return (
     <aside
@@ -146,7 +164,11 @@ export function ProjectSidebar({
       </div>
 
       <div ref={menuContainerRef} className="flex-1 space-y-1.5 overflow-y-auto px-2 pb-4">
-        {orderedProjects.map((proj) => {
+        <p className="px-2 pt-1 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--text-muted)]">
+          Projects ({primaryProjects.length})
+        </p>
+
+        {primaryProjects.map((proj) => {
           const isRenaming = renamingId === proj.id;
           const isMenuOpen = openMenuId === proj.id;
 
@@ -352,6 +374,61 @@ export function ProjectSidebar({
             </div>
           );
         })}
+
+        {/* Collapsible Empty Drafts Section (Preserves All Records Without Clutter) */}
+        {draftProjects.length > 0 ? (
+          <div className="mt-3 border-t border-[var(--border)] pt-2.5">
+            <button
+              type="button"
+              aria-expanded={draftsOpen}
+              onClick={() => setDraftsOpen((v) => !v)}
+              className="flex w-full items-center justify-between gap-2 rounded-[7px] px-2 py-1.5 text-left font-mono text-[10.5px] font-medium uppercase tracking-[0.1em] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                Drafts ({draftProjects.length})
+              </span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 transition-transform ${draftsOpen ? 'rotate-180' : ''}`}
+                aria-hidden="true"
+              />
+            </button>
+
+            {draftsOpen ? (
+              <div className="mt-1 space-y-1">
+                {draftProjects.map((draft) => (
+                  <div
+                    key={draft.id}
+                    className="group flex items-center justify-between gap-1.5 rounded-[7px] px-2 py-1.5 hover:bg-[var(--bg-surface)]/80"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onSelectProject(draft.id)}
+                      className="min-w-0 flex-1 text-left"
+                    >
+                      <p className="truncate text-xs font-medium text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]">
+                        {draft.displayLabel}
+                      </p>
+                      <p className="truncate font-mono text-[10px] text-[var(--text-muted)]">
+                        {draft.updatedAt
+                          ? `Updated ${new Date(draft.updatedAt).toLocaleDateString()}`
+                          : 'Not yet audited'}
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Delete ${draft.displayLabel}`}
+                      onClick={() => void onDeleteProject(draft.id)}
+                      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-[var(--text-muted)] opacity-0 transition-opacity hover:bg-[var(--danger-soft)] hover:text-[var(--danger)] group-hover:opacity-100 focus:opacity-100"
+                    >
+                      <Trash2 className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       {/* Bottom Utility Links */}

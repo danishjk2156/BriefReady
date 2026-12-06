@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { BrandMark } from '@/components/ui/BrandMark';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
+import { computeWorkspaceMetrics } from '@/lib/workspaceMetrics';
 import type { WorkspaceProject } from '@/types/brief';
 
 export interface WorkspaceHeaderProps {
@@ -35,19 +36,11 @@ export function WorkspaceHeader({
   const [editing, setEditing] = useState(false);
   const [titleDraft, setTitleDraft] = useState(project.title);
 
+  const metrics = computeWorkspaceMetrics(project);
   const bd = project.briefData.readinessBreakdown;
-  const score = bd?.finalScore ?? 0;
-  const openCrit = bd?.openCriticalCount ?? 0;
-  const openWarn = bd?.openWarningCount ?? 0;
+  const score = metrics.scopeReadiness;
   const isLocked = project.status === 'locked' || Boolean(project.briefData.isLocked);
-
-  const formulaTooltip = bd
-    ? `Readiness v2 = ${bd.confirmedCount} ÷ (${bd.confirmedCount} + ${bd.unclearCount} + ${bd.missingCount}) × 100 = ${bd.basePercent}%${
-        openCrit > 0 ? ` − ${15 * openCrit}% crit` : ''
-      }${openWarn > 0 ? ` − ${5 * openWarn}% warn` : ''} = ${bd.finalScore}%${
-        bd.cappedAt79 ? ' (capped at 79% while critical collisions remain open)' : ''
-      }`
-    : 'Readiness score starts once scope items are extracted.';
+  const formulaTooltip = metrics.readinessExplanation;
 
   const commitRename = async () => {
     const trimmed = titleDraft.trim();
@@ -152,7 +145,7 @@ export function WorkspaceHeader({
                   : 'tier-unclear'
             }`}
           >
-            <span>{score}% ready</span>
+            <span>Scope Readiness: {score}%</span>
             <HelpCircle className="h-3.5 w-3.5 opacity-75" aria-hidden="true" />
           </div>
         )}

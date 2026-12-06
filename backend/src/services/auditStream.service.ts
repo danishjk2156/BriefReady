@@ -46,9 +46,9 @@ STRICT ZERO-FABRICATION RULES:
    - GENERAL (if none of the above clearly applies)
    Extract any stated details for that projectType's mandatory dimensions as items.
 3. Label every item with tier:
-   - CONFIRMED: Explicitly and unambiguously stated in rawMessage with an exact contiguous verbatimQuote and a concrete non-"To be confirmed" value.
-   - UNCLEAR: Mentioned vaguely/subjectively (e.g., "modern", "simple", "ASAP") with an exact contiguous verbatimQuote and value: "To be confirmed".
-   - MISSING: Critical omitted project detail (ALWAYS emit explicit MISSING items for omitted pages/features, deadline/timeline, budget, content ownership, and revision rounds) with verbatimQuote: null and value: "To be confirmed".
+   - CONFIRMED: Explicitly and unambiguously committed in rawMessage with an exact contiguous verbatimQuote and a concrete non-"To be confirmed" value. A phrase appearing in rawMessage MUST NOT be marked CONFIRMED if it is conditional, optional, hedged, or approximate.
+   - UNCLEAR: Mentioned vaguely, subjectively, conditionally, or approximately (e.g., "modern", "simple", "ASAP", "would be great if possible", "if possible", "maybe", "around ₹50,000", "within the next month") with an exact contiguous verbatimQuote and value: "To be confirmed".
+   - MISSING: Critical omitted project detail (ALWAYS emit explicit MISSING items for omitted pages/features, deadline/timeline, budget, content/image ownership, payment provider, and revision rounds) with verbatimQuote: null and value: "To be confirmed".
 3. Flag subjective/vague terms in "vagueTerms" with exact quote from rawMessage and risk explanation.
 4. List omitted project risks in "unsettledDecisions".
 5. Flag any contradictory requirements in "collisions" (ONLY when confidence >= 4 out of 5, with "clauseAId", "clauseBId", "optionA", and "optionB").

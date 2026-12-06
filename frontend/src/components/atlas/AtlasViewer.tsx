@@ -65,7 +65,9 @@ export function AtlasViewer({ graph, variant, badge, onSelectNode, onAnswer, foc
   const [coarse, setCoarse] = useState(false);
   const [mode, setMode] = useState<AtlasDisplayMode>('3d');
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() =>
+    variant === 'hero' ? new Set(graph.categories.map((c) => c.id)) : new Set()
+  );
   const [showConnections, setShowConnections] = useState(true);
   const [showDetails, setShowDetails] = useState(false);
   const [command, setCommand] = useState<CameraCommand | null>(null);

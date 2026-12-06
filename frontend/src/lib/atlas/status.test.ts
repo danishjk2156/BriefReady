@@ -17,11 +17,11 @@ describe('ATLAS_STATUS', () => {
     expect(MISSING.marker).not.toBe(EXCLUDED.marker);
   });
 
-  it('uses the Graphite / Verdigris / Copper spec colours for the core statuses', () => {
-    expect(ATLAS_STATUS.CONFIRMED.hex).toBe('#2E7D64');
-    expect(ATLAS_STATUS.UNCLEAR.hex).toBe('#D2AD70');
+  it('uses the Forest Ink / Verdigris / Copper spec colours for the core statuses', () => {
+    expect(ATLAS_STATUS.CONFIRMED.hex).toBe('#246B59');
+    expect(ATLAS_STATUS.UNCLEAR.hex).toBe('#D0B17C');
     expect(ATLAS_STATUS.MISSING.hex).toBe('#7C7E77');
-    expect(ATLAS_STATUS.CONFLICT.hex).toBe('#C16A4A');
+    expect(ATLAS_STATUS.CONFLICT.hex).toBe('#BF7658');
     expect(ATLAS_STATUS.PROPOSED.hex).toBe('#58738E');
   });
 });

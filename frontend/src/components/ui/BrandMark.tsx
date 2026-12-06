@@ -17,8 +17,8 @@ export interface BrandMarkProps {
 function BriefReadyGlyph({ tone }: { tone: 'default' | 'onInk' }) {
   const frameBg =
     tone === 'onInk'
-      ? 'bg-[#1D2325] border-[#343E41] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]'
-      : 'bg-[#151A1C] border-[#2C3538] shadow-[0_2px_10px_rgba(21,26,28,0.18)]';
+      ? 'bg-[#1B2A25] border-[#2E433C] shadow-[inset_0_1px_0_rgba(242,238,227,0.08)]'
+      : 'bg-[#15221F] border-[#2B3E38] shadow-[0_2px_10px_rgba(21,34,31,0.18)]';
 
   return (
     <span
@@ -33,7 +33,7 @@ function BriefReadyGlyph({ tone }: { tone: 'default' | 'onInk' }) {
         {/* Outer isometric scope hexagon */}
         <path
           d="M14 2.5L24 8.25V19.75L14 25.5L4 19.75V8.25L14 2.5Z"
-          stroke="#F1F2EE"
+          stroke="#F2EEE3"
           strokeOpacity="0.88"
           strokeWidth="1.6"
           strokeLinejoin="round"
@@ -41,22 +41,22 @@ function BriefReadyGlyph({ tone }: { tone: 'default' | 'onInk' }) {
         {/* Internal architectural axis lines */}
         <path
           d="M14 2.5V13.8M14 13.8L23.5 8.5M14 13.8L4.5 8.5"
-          stroke="#14A392"
-          strokeOpacity="0.85"
+          stroke="#92AE9B"
+          strokeOpacity="0.92"
           strokeWidth="1.35"
           strokeLinecap="round"
         />
         {/* Lower structural spine */}
         <path
           d="M14 13.8V25"
-          stroke="#F1F2EE"
+          stroke="#F2EEE3"
           strokeOpacity="0.35"
           strokeWidth="1.2"
           strokeDasharray="2 2"
         />
         {/* Verified core decision node */}
-        <circle cx="14" cy="13.8" r="3.1" fill="#14A392" />
-        <circle cx="14" cy="13.8" r="1.2" fill="#151A1C" />
+        <circle cx="14" cy="13.8" r="3.1" fill="#D0B17C" />
+        <circle cx="14" cy="13.8" r="1.2" fill="#15221F" />
       </svg>
     </span>
   );
@@ -69,9 +69,9 @@ export function BrandMark({
   className = '',
   ariaLabel,
 }: BrandMarkProps) {
-  const primaryText = tone === 'onInk' ? 'text-[#F1F2EE]' : 'text-[var(--text-primary)]';
-  const accentText = tone === 'onInk' ? 'text-[#2BC0AE]' : 'text-[var(--brand)]';
-  const subText = tone === 'onInk' ? 'text-[#9DA7A4]' : 'text-[var(--text-muted)]';
+  const primaryText = tone === 'onInk' ? 'text-[#F2EEE3]' : 'text-[var(--text-primary)]';
+  const accentText = tone === 'onInk' ? 'text-[#92AE9B]' : 'text-[var(--brand)]';
+  const subText = tone === 'onInk' ? 'text-[#9DAFA8]' : 'text-[var(--text-muted)]';
 
   return (
     <Link

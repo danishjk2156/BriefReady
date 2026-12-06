@@ -9,13 +9,11 @@ import {
   Box,
   CheckCircle2,
   Clock,
-  FileText,
   Layers,
   Loader2,
   Lock,
   MessageSquareWarning,
   Plus,
-  ShieldAlert,
 } from 'lucide-react';
 import { BrandMark } from '@/components/ui/BrandMark';
 import { Button } from '@/components/ui/Button';
@@ -24,14 +22,97 @@ import { apiClient } from '@/lib/apiClient';
 import { loadPreferences } from '@/lib/preferences';
 import type { ClarityLanguage, ProjectSummary } from '@/types/brief';
 
-const PREVIEW_CLUSTERS = [
-  { name: 'Deliverables', count: 'Core pages & build', tone: 'tier-confirmed' },
-  { name: 'Features', count: 'Interactive forms & flows', tone: 'tier-confirmed' },
-  { name: 'Design', count: 'Visual references needed', tone: 'tier-unclear' },
-  { name: 'Timeline', count: 'Anchor target launch date', tone: 'tier-unclear' },
-  { name: 'Responsibilities', count: 'Copy & media ownership', tone: 'tier-missing' },
-  { name: 'Constraints', count: 'Budget & revision limits', tone: 'tier-missing' },
+const STARTER_EXAMPLES = [
+  {
+    id: 'portfolio',
+    title: 'Portfolio Website Brief',
+    category: 'Website',
+    prompt:
+      'Need a modern portfolio website ASAP with five pages and a contact form.',
+  },
+  {
+    id: 'ecommerce',
+    title: 'Handmade Candle Store',
+    category: 'E-Commerce',
+    prompt:
+      'We want an online shop for our handmade candles. It needs a cart, card payments and maybe discount codes. Should feel premium. Launch before the holiday season.',
+  },
+  {
+    id: 'booking-app',
+    title: 'Gym Class Booking App',
+    category: 'Mobile App',
+    prompt:
+      'Build a mobile app for our gym where members can book classes. iOS first, Android later if it goes well. Make it simple and fast.',
+  },
 ] as const;
+
+const PREVIEW_CLUSTERS = [
+  { name: 'Deliverables', count: 'Core pages & build', dot: '#246B59' },
+  { name: 'Features', count: 'Interactive forms & flows', dot: '#246B59' },
+  { name: 'Design', count: 'Visual references needed', dot: '#D0B17C' },
+  { name: 'Timeline', count: 'Anchor target launch date', dot: '#D0B17C' },
+  { name: 'Responsibilities', count: 'Copy & media ownership', dot: '#7C7E77' },
+  { name: 'Constraints', count: 'Budget & revision limits', dot: '#BF7658' },
+] as const;
+
+function ScopeAtlasMiniIllustration() {
+  return (
+    <svg
+      viewBox="0 0 360 154"
+      fill="none"
+      className="h-auto w-full"
+      role="img"
+      aria-label="Scope Atlas architectural diagram showing one central Project Hub connected to six requirement clusters"
+    >
+      <rect x="0.5" y="0.5" width="359" height="153" rx="10" fill="#15221F" stroke="#2B3E38" />
+      {/* Architectural perspective grid */}
+      <path d="M24 128H336M44 106H316M64 84H296" stroke="#223530" strokeWidth="1" />
+      {/* Copper & Brass structural connectors from central hub */}
+      <path d="M180 77L76 42" stroke="#92AE9B" strokeWidth="1.25" />
+      <path d="M180 77L180 28" stroke="#92AE9B" strokeWidth="1.25" />
+      <path d="M180 77L284 42" stroke="#D0B17C" strokeWidth="1.25" />
+      <path d="M180 77L284 112" stroke="#D0B17C" strokeWidth="1.25" />
+      <path d="M180 77L180 126" stroke="#7C7E77" strokeDasharray="3 3" strokeWidth="1.2" />
+      <path d="M180 77L76 112" stroke="#BF7658" strokeWidth="1.25" />
+
+      {/* Central Project Hub */}
+      <rect x="136" y="61" width="88" height="32" rx="6" fill="#1B2A25" stroke="#D0B17C" strokeWidth="1.4" />
+      <text x="180" y="75" textAnchor="middle" fill="#D0B17C" fontSize="8" fontFamily="monospace">
+        PROJECT HUB
+      </text>
+      <text x="180" y="86" textAnchor="middle" fill="#F2EEE3" fontSize="9.5" fontWeight="600">
+        Scope Atlas
+      </text>
+
+      {/* Six deterministic category nodes */}
+      {[
+        { x: 24, y: 28, label: 'Deliverables', color: '#246B59' },
+        { x: 140, y: 12, label: 'Features', color: '#246B59' },
+        { x: 256, y: 28, label: 'Design', color: '#D0B17C' },
+        { x: 256, y: 98, label: 'Timeline', color: '#D0B17C' },
+        { x: 132, y: 118, label: 'Responsibilities', color: '#7C7E77' },
+        { x: 24, y: 98, label: 'Constraints', color: '#BF7658' },
+      ].map((n) => (
+        <g key={n.label}>
+          <rect
+            x={n.x}
+            y={n.y}
+            width={n.label === 'Responsibilities' ? 96 : 80}
+            height="24"
+            rx="5"
+            fill="#FCFAF5"
+            stroke={n.color}
+            strokeWidth="1.2"
+          />
+          <circle cx={n.x + 10} cy={n.y + 12} r="3" fill={n.color} />
+          <text x={n.x + 18} y={n.y + 15} fill="#15221F" fontSize="9" fontWeight="600">
+            {n.label}
+          </text>
+        </g>
+      ))}
+    </svg>
+  );
+}
 
 export default function WorkspaceDashboardPage() {
   const router = useRouter();
@@ -63,7 +144,7 @@ export default function WorkspaceDashboardPage() {
     };
   }, []);
 
-  const handleCreateProject = async () => {
+  const handleCreateProject = async (title = 'Untitled Scope Brief', starterPrompt?: string) => {
     setIsCreating(true);
     try {
       const prefs = loadPreferences();
@@ -71,8 +152,15 @@ export default function WorkspaceDashboardPage() {
         prefs.outputLanguage === 'ta' || prefs.outputLanguage === 'hi'
           ? prefs.outputLanguage
           : 'en';
+      if (starterPrompt && typeof window !== 'undefined') {
+        try {
+          window.sessionStorage.setItem('briefready_starter_draft', starterPrompt);
+        } catch {
+          // ignore storage errors
+        }
+      }
       const created = await apiClient.createProject({
-        title: 'Untitled Scope Brief',
+        title,
         outputLanguage: outLang,
       });
       router.push(`/workspace/${created.id}`);
@@ -145,125 +233,123 @@ export default function WorkspaceDashboardPage() {
             <p className="text-sm text-[var(--text-secondary)]">Loading workspace projects…</p>
           </div>
         ) : projects.length === 0 ? (
-          /* Purposeful Empty State — Actual Data Only + Compact Illustrative Preview */
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
-            <div className="space-y-6">
+          /* First-Time User State — Guided Onboarding, Zero Empty KPI Cards, Example Starting Points */
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+            <div className="space-y-6 lg:col-span-7">
               <section className="rounded-[16px] border border-[var(--border)] bg-[var(--bg-surface)] p-6 sm:p-8">
-                <p className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--bg-subtle)] px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--brand)]">
+                <p className="inline-flex items-center gap-2 font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--brand)]">
                   <Layers className="h-3.5 w-3.5" aria-hidden="true" />
-                  Zero-Fabrication Scoping Workspace
+                  Welcome to BriefReady
                 </p>
-                <h1 className="mt-4 font-display text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl">
-                  Start your first evidence-backed scope brief.
+                <h1 className="mt-3 font-editorial text-[32px] font-medium leading-[1.1] tracking-[-0.015em] text-[var(--text-primary)] sm:text-[40px]">
+                  Turn your first client message into an evidence-backed scope brief.
                 </h1>
-                <p className="mt-2.5 max-w-xl text-sm leading-relaxed text-[var(--text-secondary)]">
-                  Paste an informal client email, WhatsApp thread, or voice note. BriefReady
-                  extracts confirmed requirements with exact source quotes, flags vague phrases and
-                  missing details, generates a no-login Clarity Link, and locks your baseline for
-                  ScopeGuard.
+                <p className="mt-3 max-w-xl text-[15px] leading-[1.65] text-[var(--text-secondary)]">
+                  <strong>First step:</strong> paste an informal email, WhatsApp thread, or voice
+                  note into the workspace composer. BriefReady extracts confirmed requirements with
+                  exact source quotes, flags vague words, and builds your editable Scope Atlas.
                 </p>
 
-                <div className="mt-6 flex flex-wrap items-center gap-3">
+                <div className="mt-6 flex flex-wrap items-center gap-4">
                   <Button
+                    size="lg"
                     isLoading={isCreating}
                     leftIcon={<Plus className="h-4 w-4" />}
                     onClick={() => void handleCreateProject()}
                   >
-                    Start First Project Audit
+                    New Project
                   </Button>
                   <Link
                     href="/workflow-3d"
-                    className="inline-flex h-10 items-center gap-1.5 rounded-[10px] border border-[var(--border)] bg-[var(--bg-canvas)] px-4 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--brand)]"
+                    className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--text-secondary)] underline decoration-[var(--border-strong)] underline-offset-4 transition-colors hover:text-[var(--brand)]"
                   >
-                    <Box className="h-4 w-4 text-[var(--brand)]" aria-hidden="true" />
-                    Inspect Sample 3D Atlas
+                    Explore interactive sample atlas
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </Link>
                 </div>
               </section>
 
-              {/* Live Empty-State Operational Row (Actual Counts = 0) */}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                <div className="rounded-[14px] border border-[var(--border)] bg-[var(--bg-surface)] p-4">
-                  <div className="flex items-center justify-between text-xs font-semibold text-[var(--text-secondary)]">
-                    <span>Recent Projects</span>
-                    <FileText className="h-4 w-4 text-[var(--brand)]" aria-hidden="true" />
-                  </div>
-                  <p className="mt-2 font-mono text-2xl font-bold text-[var(--text-primary)]">0</p>
-                  <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-                    Created briefs appear here with live readiness scores and .docx versions.
-                  </p>
+              {/* Example Project Starting Points */}
+              <section className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-display text-[15px] font-semibold text-[var(--text-primary)]">
+                    Or start from an illustrative client message
+                  </h2>
+                  <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                    Pre-fills composer · Never auto-sends
+                  </span>
                 </div>
 
-                <div className="rounded-[14px] border border-[var(--border)] bg-[var(--bg-surface)] p-4">
-                  <div className="flex items-center justify-between text-xs font-semibold text-[var(--text-secondary)]">
-                    <span>Open Decisions</span>
-                    <MessageSquareWarning className="h-4 w-4 text-[var(--brass)]" aria-hidden="true" />
-                  </div>
-                  <p className="mt-2 font-mono text-2xl font-bold text-[var(--text-primary)]">0</p>
-                  <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-                    Unclear terms and missing owners queue here until confirmed by your client.
-                  </p>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  {STARTER_EXAMPLES.map((starter) => (
+                    <button
+                      key={starter.id}
+                      type="button"
+                      disabled={isCreating}
+                      onClick={() => void handleCreateProject(starter.title, starter.prompt)}
+                      className="group flex flex-col justify-between rounded-[12px] border border-[var(--border)] bg-[var(--bg-surface)] p-4 text-left transition-colors hover:border-[var(--brand)] disabled:opacity-60"
+                    >
+                      <div>
+                        <span className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--brand)]">
+                          {starter.category}
+                        </span>
+                        <p className="mt-1.5 text-[14px] font-semibold text-[var(--text-primary)] group-hover:text-[var(--brand)]">
+                          {starter.title}
+                        </p>
+                        <p className="mt-1.5 line-clamp-3 text-[12.5px] leading-[1.55] text-[var(--text-secondary)]">
+                          &ldquo;{starter.prompt}&rdquo;
+                        </p>
+                      </div>
+                      <span className="mt-3 inline-flex items-center gap-1 font-mono text-[11px] font-medium text-[var(--brand)]">
+                        Load into composer
+                        <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                      </span>
+                    </button>
+                  ))}
                 </div>
-
-                <div className="rounded-[14px] border border-[var(--border)] bg-[var(--bg-surface)] p-4">
-                  <div className="flex items-center justify-between text-xs font-semibold text-[var(--text-secondary)]">
-                    <span>Scope Alerts</span>
-                    <ShieldAlert className="h-4 w-4 text-[var(--danger)]" aria-hidden="true" />
-                  </div>
-                  <p className="mt-2 font-mono text-2xl font-bold text-[var(--text-primary)]">0</p>
-                  <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-                    Mid-project requests outside locked baselines surface here for change orders.
-                  </p>
-                </div>
-              </div>
+              </section>
             </div>
 
-            {/* Compact Product Preview Card (Clearly Labeled Illustrative Preview) */}
-            <aside className="rounded-[16px] border border-[#263834] bg-[#101B19] p-6 text-[#EEF3F1]">
+            {/* Small Scope Atlas Architectural Illustration */}
+            <aside className="rounded-[16px] border border-[#2B3E38] bg-[#15221F] p-6 text-[#F2EEE3] lg:col-span-5">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[#35C6A1]">
-                  Scope Atlas Blueprint
+                <span className="font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-[#92AE9B]">
+                  Scope Atlas Architecture
                 </span>
-                <span className="rounded-full border border-[#324943] bg-[#172320] px-2.5 py-0.5 font-mono text-[10px] text-[#D3A15C]">
-                  Product Preview
+                <span className="rounded-full border border-[#2B3E38] bg-[#1B2A25] px-2.5 py-0.5 font-mono text-[10px] text-[#D0B17C]">
+                  Illustrative Preview
                 </span>
               </div>
 
-              <h2 className="mt-3 font-display text-lg font-bold text-[#EEF3F1]">
-                Six structured clusters around one central hub
+              <h2 className="mt-3 font-editorial text-[24px] font-medium leading-[1.15] text-[#F2EEE3]">
+                Six structured clusters around one central hub.
               </h2>
-              <p className="mt-1.5 text-xs leading-relaxed text-[#9BA9A4]">
-                Every real project you audit is deterministically mapped into six architectural
-                clusters with quote-verified evidence and linked clarification questions.
+              <p className="mt-2 text-[13.5px] leading-[1.6] text-[#B7C4BE]">
+                Every real project you audit is deterministically mapped across six clusters with
+                verbatim source offsets and linked clarification questions.
               </p>
 
-              <div className="mt-5 grid grid-cols-2 gap-2.5">
+              <div className="mt-5">
+                <ScopeAtlasMiniIllustration />
+              </div>
+
+              <div className="mt-5 grid grid-cols-2 gap-2">
                 {PREVIEW_CLUSTERS.map((cluster) => (
                   <div
                     key={cluster.name}
-                    className="rounded-[10px] border border-[#253632] bg-[#172320] p-3"
+                    className="rounded-[9px] border border-[#263832] bg-[#1B2A25] px-3 py-2.5"
                   >
-                    <p className="font-display text-xs font-semibold text-[#EEF3F1]">
+                    <p className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#F2EEE3]">
+                      <span
+                        className="h-1.5 w-1.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: cluster.dot }}
+                        aria-hidden="true"
+                      />
                       {cluster.name}
                     </p>
-                    <p className="mt-1 text-[11px] text-[#9BA9A4]">{cluster.count}</p>
+                    <p className="mt-0.5 text-[11px] text-[#90A19A]">{cluster.count}</p>
                   </div>
                 ))}
-              </div>
-
-              <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-[#22332F] pt-4 text-[11px] text-[#A6B5AF]">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-[#35C6A1]" aria-hidden="true" />
-                  Confirmed
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-[#D3A15C]" aria-hidden="true" />
-                  Unclear
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full border border-dashed border-[#8C9B95]" aria-hidden="true" />
-                  Missing
-                </span>
               </div>
             </aside>
           </div>

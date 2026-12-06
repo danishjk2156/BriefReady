@@ -227,7 +227,13 @@ export function CinematicScopeFlow() {
       () => setupPinnedScroll(1.5)
     );
 
+    const handleResize = () => {
+      ScrollTrigger.refresh();
+    };
+    window.addEventListener('resize', handleResize);
+
     return () => {
+      window.removeEventListener('resize', handleResize);
       scrollTriggerRef.current = null;
       mm.revert();
     };
@@ -263,7 +269,7 @@ export function CinematicScopeFlow() {
       id="flow"
       ref={sectionRef}
       aria-label="BriefReady Architectural Visual Flow"
-      className="relative bg-[#15221F] text-[#F3EFE5]"
+      className="relative overflow-x-clip bg-[#15221F] text-[#F2EEE3]"
     >
       {/* Single Pinned Cinematic Stage (Desktop ~350vh / Tablet ~250vh via GSAP ScrollTrigger) */}
       <div
@@ -330,8 +336,8 @@ export function CinematicScopeFlow() {
 
         {/* Top Orientation Strip */}
         <div className="pointer-events-none absolute inset-x-0 top-24 z-20 mx-auto flex max-w-[1280px] items-center justify-between gap-4 px-6 lg:px-8">
-          <div className="inline-flex items-center gap-2.5 border border-[#2B3E38] bg-[#15221F] px-3.5 py-1.5 font-mono text-[11px] font-medium tracking-[0.12em] text-[#B4C2BC]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#C16A4A]" aria-hidden="true" />
+          <div className="inline-flex items-center gap-2.5 border border-[#2B3E38] bg-[#15221F] px-3.5 py-1.5 font-mono text-[11px] font-medium tracking-[0.12em] text-[#B7C4BE]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#BF7658]" aria-hidden="true" />
             <span>
               CHAPTER {chapter.number} / 05 · {chapter.label}
             </span>
@@ -453,7 +459,7 @@ export function CinematicScopeFlow() {
                 {isFinalChapter ? (
                   <Link
                     href="/workspace/new"
-                    className="inline-flex h-10 items-center gap-2 bg-[#1B6B58] px-5 text-[13.5px] font-semibold text-[#F3EFE5] transition-colors hover:bg-[#145445]"
+                    className="inline-flex h-10 items-center gap-2 bg-[#246B59] px-5 text-[13.5px] font-semibold text-[#FCFAF5] transition-colors hover:bg-[#1B5546]"
                   >
                     <span>Build Your Scope Atlas</span>
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />

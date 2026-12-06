@@ -27,11 +27,11 @@ const PIPELINE_CARDS: ScopeDeckCardData[] = [
     badge: 'Stage 02',
     tone: 'indigo',
     eyebrow: 'Deterministic Extraction',
-    summary: 'AI extraction maps deliverables, constraints, dates, responsibilities, and explicit gaps.',
+    summary: 'Structured extraction maps deliverables, constraints, dates, responsibilities, and explicit gaps for human review.',
     stats: [
-      { label: 'Schema', value: 'Zod', icon: 'check' },
+      { label: 'Structure', value: 'Strict', icon: 'check' },
       { label: 'Layout', value: '3D Atlas', icon: 'layers' },
-      { label: 'Guesses', value: 'Zero', icon: 'shield' },
+      { label: 'Validation', value: 'Verified', icon: 'shield' },
       { label: 'Gaps', value: 'Flagged', icon: 'missing' },
     ],
     footerTag: 'BRIEFREADY · PIPELINE',
@@ -59,9 +59,9 @@ const PIPELINE_CARDS: ScopeDeckCardData[] = [
     badge: 'Stage 04',
     tone: 'teal',
     eyebrow: 'Baseline Seal',
-    summary: 'Freelancer drafts stay distinct from client Clarity Link approvals; locking enforces HTTP 409.',
+    summary: 'Freelancer drafts stay distinct from client Clarity Link approvals; locking protects the agreed baseline from unreviewed edits.',
     stats: [
-      { label: 'Lock', value: 'HTTP 409', icon: 'lock' },
+      { label: 'Lock', value: 'Protected', icon: 'lock' },
       { label: 'Link', value: '7-Day', icon: 'sparkle' },
       { label: 'Log', value: 'Append', icon: 'layers' },
       { label: 'Guard', value: 'Active', icon: 'shield' },
@@ -82,7 +82,7 @@ const GUARANTEES = [
   },
   {
     title: 'Server-enforced Baseline Lock',
-    body: 'Nothing is a baseline until you press Lock Baseline. Once locked, the server rejects direct edits and new Clarity Links (HTTP 409) and ScopeGuard diffs later messages against it.',
+    body: 'Nothing becomes an approved baseline until you press Lock Baseline. Once locked, direct edits and new Clarity Links are blocked on the server while ScopeGuard compares later requests against the locked baseline.',
   },
   {
     title: 'Append-only decision history',

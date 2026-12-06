@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { CheckCircle2, Clock, Globe, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, ChevronLeft, ChevronRight, Clock, Globe, List, ShieldCheck } from 'lucide-react';
 import { ClarityQuestionCard } from '@/components/clarity/ClarityQuestionCard';
 import { ExpiredLinkView } from '@/components/clarity/ExpiredLinkView';
 import { ReceiptSummary } from '@/components/clarity/ReceiptSummary';
@@ -44,6 +44,8 @@ export default function ClarityLinkPage() {
   const [signerRole, setSignerRole] = useState('');
   const [acknowledged, setAcknowledged] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [stepIndex, setStepIndex] = useState(0);
+  const [showAllMode, setShowAllMode] = useState(false);
   const [submittedReceipt, setSubmittedReceipt] = useState<{
     submittedAt: string;
     receipt: ClarityReceiptEntry[];
@@ -174,6 +176,8 @@ export default function ClarityLinkPage() {
 
     if (Object.keys(nextErrors).length > 0) {
       setFieldErrors(nextErrors);
+      const firstMissingIdx = displayQuestions.findIndex((q) => Boolean(nextErrors[q.id]));
+      if (firstMissingIdx >= 0) setStepIndex(firstMissingIdx);
       showToast('Please confirm all open items before submitting.', 'error');
       return;
     }
@@ -202,6 +206,10 @@ export default function ClarityLinkPage() {
           hints[f.questionId ?? f.itemId] = f.reason;
         }
         setClarificationHints(hints);
+        const firstFlagIdx = displayQuestions.findIndex(
+          (q) => Boolean(hints[q.id] || hints[q.itemId])
+        );
+        if (firstFlagIdx >= 0) setStepIndex(firstFlagIdx);
         showToast(
           'One or more custom notes still look ambiguous — please clarify highlighted fields.',
           'error'
@@ -326,78 +334,175 @@ export default function ClarityLinkPage() {
             </Card>
           ) : (
             <div className="space-y-4 pb-12">
-              <div className="space-y-4">
-                {displayQuestions.map((question, idx) => (
-                  <ClarityQuestionCard
-                    key={`${question.id}-${activeLang}`}
-                    question={question}
-                    index={idx}
-                    total={displayQuestions.length}
-                    value={answers[question.id]?.value ?? ''}
-                    delegated={Boolean(answers[question.id]?.delegated)}
-                    onToggleDelegate={() => handleToggleDelegate(question.id)}
-                    onChange={(val, isCustom) => handleAnswerChange(question.id, val, isCustom)}
-                    languageCode={activeLang === 'ta' ? 'ta-IN' : activeLang === 'hi' ? 'hi-IN' : 'en-US'}
-                    error={fieldErrors[question.id]}
-                    clarificationHint={clarificationHints[question.id]}
-                  />
-                ))}
-              </div>
-
-              <Card title="Sign-Off Attestation" className="space-y-3">
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <label className="block space-y-1 text-xs">
-                    <span className="font-semibold text-[var(--text-primary)]">
-                      Confirmed by (Full Name) *
-                    </span>
-                    <input
-                      type="text"
-                      required
-                      value={signerName}
-                      onChange={(e) => setSignerName(e.target.value)}
-                      placeholder="e.g., Maya Patel"
-                      className="min-h-[42px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)]"
-                    />
-                  </label>
-                  <label className="block space-y-1 text-xs">
-                    <span className="font-semibold text-[var(--text-primary)]">
-                      Role / Decision-Maker *
-                    </span>
-                    <input
-                      type="text"
-                      required
-                      value={signerRole}
-                      onChange={(e) => setSignerRole(e.target.value)}
-                      placeholder="e.g., Founder / Owner"
-                      className="min-h-[42px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)]"
-                    />
-                  </label>
-                </div>
-                <label className="flex items-start gap-2.5 text-xs text-[var(--text-secondary)]">
-                  <input
-                    type="checkbox"
-                    checked={acknowledged}
-                    onChange={(e) => setAcknowledged(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 rounded border-[var(--border)] accent-[var(--brand)]"
-                  />
-                  <span>
-                    I confirm these answers represent an <strong>Aligned Scope Baseline</strong>{' '}
-                    (practical project alignment — not a formal legal contract).
-                  </span>
-                </label>
-              </Card>
-
-              <div className="rounded-[12px] border border-[var(--border)] bg-[var(--bg-surface)] p-4 shadow-subtle">
-                <Button
-                  type="submit"
-                  size="lg"
-                  isLoading={isSubmitting}
-                  leftIcon={<CheckCircle2 className="h-4 w-4" />}
-                  className="min-h-[46px] w-full"
+              {/* Mobile-First One-Question-at-a-Time Step Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-xs">
+                <span className="font-mono text-[11px] font-medium text-[var(--text-secondary)]">
+                  {showAllMode
+                    ? `All ${displayQuestions.length} questions`
+                    : stepIndex < displayQuestions.length
+                      ? `Question ${stepIndex + 1} of ${displayQuestions.length}`
+                      : 'Final step · Client Sign-Off'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowAllMode((v) => !v)}
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[7px] border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 text-[11.5px] font-medium text-[var(--text-primary)] hover:border-[var(--brand)]"
                 >
-                  Confirm &amp; Lock Scope Answers
-                </Button>
+                  <List className="h-3.5 w-3.5 text-[var(--brand)]" aria-hidden="true" />
+                  {showAllMode ? 'One at a time' : 'Review all'}
+                </button>
               </div>
+
+              {showAllMode ? (
+                <div className="space-y-4">
+                  {displayQuestions.map((question, idx) => (
+                    <ClarityQuestionCard
+                      key={`${question.id}-${activeLang}`}
+                      question={question}
+                      index={idx}
+                      total={displayQuestions.length}
+                      value={answers[question.id]?.value ?? ''}
+                      delegated={Boolean(answers[question.id]?.delegated)}
+                      onToggleDelegate={() => handleToggleDelegate(question.id)}
+                      onChange={(val, isCustom) => handleAnswerChange(question.id, val, isCustom)}
+                      languageCode={activeLang === 'ta' ? 'ta-IN' : activeLang === 'hi' ? 'hi-IN' : 'en-US'}
+                      error={fieldErrors[question.id]}
+                      clarificationHint={clarificationHints[question.id]}
+                    />
+                  ))}
+                </div>
+              ) : stepIndex < displayQuestions.length ? (
+                (() => {
+                  const activeQuestion = displayQuestions[stepIndex];
+                  const isCurrentAnswered = Boolean(
+                    answers[activeQuestion.id]?.value?.trim() ||
+                      answers[activeQuestion.id]?.delegated
+                  );
+                  return (
+                    <div className="space-y-4">
+                      <ClarityQuestionCard
+                        key={`${activeQuestion.id}-${activeLang}`}
+                        question={activeQuestion}
+                        index={stepIndex}
+                        total={displayQuestions.length}
+                        value={answers[activeQuestion.id]?.value ?? ''}
+                        delegated={Boolean(answers[activeQuestion.id]?.delegated)}
+                        onToggleDelegate={() => handleToggleDelegate(activeQuestion.id)}
+                        onChange={(val, isCustom) =>
+                          handleAnswerChange(activeQuestion.id, val, isCustom)
+                        }
+                        languageCode={
+                          activeLang === 'ta' ? 'ta-IN' : activeLang === 'hi' ? 'hi-IN' : 'en-US'
+                        }
+                        error={fieldErrors[activeQuestion.id]}
+                        clarificationHint={clarificationHints[activeQuestion.id]}
+                      />
+
+                      <div className="flex items-center justify-between gap-3">
+                        <button
+                          type="button"
+                          disabled={stepIndex === 0}
+                          onClick={() => setStepIndex((i) => Math.max(0, i - 1))}
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)] px-4 text-sm font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--brand)] disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                          Previous
+                        </button>
+
+                        <Button
+                          type="button"
+                          size="lg"
+                          onClick={() => setStepIndex((i) => Math.min(displayQuestions.length, i + 1))}
+                          className="min-h-[44px] gap-1.5"
+                        >
+                          <span>
+                            {stepIndex === displayQuestions.length - 1
+                              ? isCurrentAnswered
+                                ? 'Continue to Sign-Off'
+                                : 'Review Sign-Off'
+                              : 'Next Question'}
+                          </span>
+                          <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })()
+              ) : null}
+
+              {showAllMode || stepIndex >= displayQuestions.length ? (
+                <>
+                  <Card title="Sign-Off Attestation" className="space-y-3">
+                    <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                      Your responses will be saved as{' '}
+                      <strong className="text-[var(--text-primary)]">Client-Confirmed</strong>{' '}
+                      decisions with a read-only timestamped receipt.
+                    </p>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <label className="block space-y-1 text-xs">
+                        <span className="font-semibold text-[var(--text-primary)]">
+                          Confirmed by (Full Name) *
+                        </span>
+                        <input
+                          type="text"
+                          required
+                          value={signerName}
+                          onChange={(e) => setSignerName(e.target.value)}
+                          placeholder="e.g., Maya Patel"
+                          className="min-h-[44px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)]"
+                        />
+                      </label>
+                      <label className="block space-y-1 text-xs">
+                        <span className="font-semibold text-[var(--text-primary)]">
+                          Role / Decision-Maker *
+                        </span>
+                        <input
+                          type="text"
+                          required
+                          value={signerRole}
+                          onChange={(e) => setSignerRole(e.target.value)}
+                          placeholder="e.g., Founder / Owner"
+                          className="min-h-[44px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)]"
+                        />
+                      </label>
+                    </div>
+                    <label className="flex items-start gap-2.5 text-xs text-[var(--text-secondary)]">
+                      <input
+                        type="checkbox"
+                        checked={acknowledged}
+                        onChange={(e) => setAcknowledged(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 rounded border-[var(--border)] accent-[var(--brand)]"
+                      />
+                      <span>
+                        I confirm these answers represent an <strong>Aligned Scope Baseline</strong>{' '}
+                        (practical project alignment — not a formal legal contract).
+                      </span>
+                    </label>
+                  </Card>
+
+                  <div className="flex flex-col gap-3 rounded-[12px] border border-[var(--border)] bg-[var(--bg-surface)] p-4 shadow-subtle sm:flex-row sm:items-center sm:justify-between">
+                    {!showAllMode ? (
+                      <button
+                        type="button"
+                        onClick={() => setStepIndex(Math.max(0, displayQuestions.length - 1))}
+                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[10px] border border-[var(--border)] bg-[var(--bg-canvas)] px-4 text-sm font-medium text-[var(--text-primary)] hover:border-[var(--brand)]"
+                      >
+                        <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                        Back to Questions
+                      </button>
+                    ) : null}
+                    <Button
+                      type="submit"
+                      size="lg"
+                      isLoading={isSubmitting}
+                      leftIcon={<CheckCircle2 className="h-4 w-4" />}
+                      className="min-h-[46px] flex-1"
+                    >
+                      Confirm &amp; Lock Scope Answers
+                    </Button>
+                  </div>
+                </>
+              ) : null}
             </div>
           )}
         </form>

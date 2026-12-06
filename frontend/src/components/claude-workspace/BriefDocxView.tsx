@@ -20,6 +20,39 @@ const PROJECT_TYPE_LABELS: { value: ProjectType; label: string }[] = [
   { value: 'CONTENT_CMS', label: 'Content / CMS' },
 ];
 
+type BriefGroupKey =
+  | 'deliverables'
+  | 'features'
+  | 'payments'
+  | 'integrations'
+  | 'design'
+  | 'operations';
+
+const BRIEF_GROUP_ORDER: { key: BriefGroupKey; title: string }[] = [
+  { key: 'deliverables', title: '1. Deliverables' },
+  { key: 'features', title: '2. Features' },
+  { key: 'payments', title: '3. Payments' },
+  { key: 'integrations', title: '4. Integrations' },
+  { key: 'design', title: '5. Design' },
+  { key: 'operations', title: '6. Operations and Constraints' },
+];
+
+function classifyBriefGroup(item: AuditItem): BriefGroupKey {
+  const haystack = `${item.label} ${item.value} ${item.verbatimQuote ?? ''}`.toLowerCase();
+  if (/(payment|razorpay|stripe|upi|checkout|billing|gateway|invoice|card\s+pay)/.test(haystack)) {
+    return 'payments';
+  }
+  if (/(integrat|webhook|crm|whatsapp\s+api|mailchimp|analytics|smtp|third[-\s]?party|api\b)/.test(haystack)) {
+    return 'integrations';
+  }
+  if (item.category === 'DESIGN' || /\b(design|theme|dark\s+mode|brand|typography|colour|color|aesthetic|ui\/ux)\b/.test(haystack)) {
+    return 'design';
+  }
+  if (item.category === 'DELIVERABLE') return 'deliverables';
+  if (item.category === 'FEATURE') return 'features';
+  return 'operations';
+}
+
 export interface BriefDocxViewProps {
   project: WorkspaceProject;
   changedIds: Set<string>;
@@ -43,9 +76,13 @@ export function BriefDocxView({
 }: BriefDocxViewProps) {
   const { briefData } = project;
   const isLocked = project.status === 'locked' || Boolean(briefData.isLocked);
-  const confirmed = briefData.items.filter((i) => i.tier === 'CONFIRMED');
-  const openItems = briefData.items.filter((i) => i.tier !== 'CONFIRMED');
+  const allItems = briefData.items;
   const openCollisions = (briefData.collisions ?? []).filter((c) => c.status === 'open');
+
+  const groupedSections = BRIEF_GROUP_ORDER.map((group) => ({
+    ...group,
+    items: allItems.filter((item) => classifyBriefGroup(item) === group.key),
+  })).filter((group) => group.items.length > 0);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftVal, setDraftVal] = useState('');
@@ -68,10 +105,16 @@ export function BriefDocxView({
       <article className="rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)] p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border)] pb-4">
           <div className="space-y-1.5">
-            <p className="font-mono text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
-              LIVE SCOPE DOCUMENT · v{project.version}
-            </p>
-            <h2 className="font-display text-lg font-semibold text-[var(--text-primary)]">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="font-mono text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                LIVE SCOPE DOCUMENT · v{project.version}
+              </p>
+              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
+                <Check className="h-2.5 w-2.5 text-[var(--brand)]" aria-hidden="true" />
+                Auto-saved
+              </span>
+            </div>
+            <h2 className="font-editorial text-[24px] font-medium leading-[1.15] text-[var(--text-primary)]">
               {project.title}
             </h2>
             {onChangeProjectType ? (
@@ -107,135 +150,16 @@ export function BriefDocxView({
           </span>
         </div>
 
-        {/* Section 1: Confirmed Scope */}
-        <section className="mt-5 space-y-2">
-          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-            1. Confirmed Scope &amp; Verbatim Citations ({confirmed.length})
-          </h3>
-          {confirmed.length === 0 ? (
-            <p className="rounded-[8px] border border-dashed border-[var(--border)] p-3 text-xs text-[var(--text-muted)]">
-              Send a client brief or instruction in chat to populate verified scope items.
-            </p>
-          ) : (
-            <div className="divide-y divide-[var(--border)]/70">
-              {confirmed.map((item) => {
-                const isHighlighted = changedIds.has(item.id);
-                const displayVal =
-                  item.value.trim().toLowerCase() === 'to be confirmed'
-                    ? item.translatedGloss || item.verbatimQuote || item.label
-                    : item.value;
-                return (
-                  <div
-                    key={item.id}
-                    className={`group py-3 transition-colors duration-500 ${
-                      isHighlighted ? 'rounded-[6px] bg-[var(--brand-soft)]/45 px-2' : ''
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--text-secondary)]">
-                            {item.category}
-                          </span>
-                          <span className="text-[13px] font-medium text-[var(--text-primary)]">
-                            {item.label}
-                          </span>
-                          {item.confirmationState === 'CLIENT_DELEGATED' ? (
-                            <span className="rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium tier-proposed">
-                              Client Delegated
-                            </span>
-                          ) : item.matchStatus ? (
-                            <span
-                              className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium ${
-                                item.matchStatus === 'paraphrased' ? 'tier-unclear' : 'tier-confirmed'
-                              }`}
-                            >
-                              {item.matchStatus === 'paraphrased' ? 'Paraphrased' : 'Verified'}
-                            </span>
-                          ) : null}
-                        </div>
-                        {editingId === item.id ? (
-                          <div className="mt-2 flex items-center gap-1.5">
-                            <input
-                              type="text"
-                              value={draftVal}
-                              onChange={(e) => setDraftVal(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') {
-                                  e.preventDefault();
-                                  void commitEdit(item);
-                                } else if (e.key === 'Escape') {
-                                  setEditingId(null);
-                                }
-                              }}
-                              className="h-8 flex-1 rounded-[6px] border border-[var(--brand)] bg-[var(--bg-surface)] px-2 text-xs text-[var(--text-primary)]"
-                              autoFocus
-                            />
-                            <button
-                              type="button"
-                              onClick={() => void commitEdit(item)}
-                              aria-label="Save edit"
-                              className="inline-flex h-8 items-center gap-1 rounded-[6px] bg-[var(--brand)] px-2.5 text-xs font-medium text-[var(--on-brand)]"
-                            >
-                              <Check className="h-3 w-3" />
-                              Save
-                            </button>
-                          </div>
-                        ) : displayVal.trim().toLowerCase() !== item.label.trim().toLowerCase() ? (
-                          <p className="mt-1 text-xs leading-relaxed text-[var(--text-primary)]">
-                            {displayVal}
-                          </p>
-                        ) : null}
-                        {item.verbatimQuote ? (
-                          <p className="mt-1.5 flex items-start gap-1 font-mono text-[10px] text-[var(--text-muted)]">
-                            <Quote className="mt-0.5 h-3 w-3 shrink-0" />
-                            <span>
-                              &ldquo;{item.verbatimQuote}&rdquo; · [{item.provenance?.source ?? 'Original Request'}]
-                            </span>
-                          </p>
-                        ) : null}
-                      </div>
-                      {!isLocked && editingId !== item.id ? (
-                        <div className="flex items-center gap-0.5 opacity-60 transition-opacity group-hover:opacity-100">
-                          <button
-                            type="button"
-                            aria-label={`Edit ${item.label}`}
-                            onClick={() => {
-                              setDraftVal(displayVal);
-                              setEditingId(item.id);
-                            }}
-                            className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={`Delete ${item.label}`}
-                            onClick={() => void onDeleteItem(item.id)}
-                            className="rounded p-1 text-[var(--danger)] hover:bg-[var(--danger-soft)]"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      ) : null}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        {/* Section 2: Open Items / To Be Confirmed */}
-        {openItems.length > 0 || openCollisions.length > 0 ? (
-          <section className="mt-5 space-y-2 border-t border-[var(--border)] pt-4">
-            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              2. Open Decisions &amp; Collisions ({openItems.length + openCollisions.length})
+        {/* Open Scope Collisions (if any) */}
+        {openCollisions.length > 0 ? (
+          <section className="mt-5 space-y-2 border-b border-[var(--border)] pb-4">
+            <h3 className="font-mono text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--danger)]">
+              Open Scope Collisions ({openCollisions.length})
             </h3>
             {openCollisions.map((col) => (
               <div
                 key={col.id}
-                className={`rounded-[8px] border p-2.5 text-xs ${
+                className={`rounded-[8px] border p-3 text-xs ${
                   col.severity === 'CRITICAL' ? 'tier-danger' : 'tier-unclear'
                 }`}
               >
@@ -245,94 +169,162 @@ export function BriefDocxView({
                     [{col.severity}] {col.title}
                   </span>
                 </div>
-                <p className="mt-1 text-[11px] opacity-90">{col.description}</p>
+                <p className="mt-1 text-[11.5px] leading-relaxed opacity-90">{col.description}</p>
               </div>
             ))}
-            <div className="divide-y divide-[var(--border)]/70">
-              {openItems.map((item) => {
-                const isHighlighted = changedIds.has(item.id);
-                return (
-                  <div
-                    key={item.id}
-                    className={`py-2.5 transition-colors duration-500 ${
-                      isHighlighted ? 'rounded-[6px] bg-[var(--brand-soft)]/45 px-2' : ''
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium ${
-                            item.tier === 'UNCLEAR' ? 'tier-unclear' : 'tier-missing'
-                          }`}
-                        >
-                          {item.tier}
-                        </span>
-                        <span className="text-[13px] font-medium text-[var(--text-primary)]">
-                          {item.label}
-                        </span>
-                      </div>
-                    {!isLocked && editingId !== item.id ? (
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          aria-label={`Resolve ${item.label}`}
-                          onClick={() => {
-                            setDraftVal('');
-                            setEditingId(item.id);
-                          }}
-                          className="text-[11px] font-medium text-[var(--brand)] hover:underline"
-                        >
-                          + Fill Answer
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`Delete ${item.label}`}
-                          onClick={() => void onDeleteItem(item.id)}
-                          className="rounded p-1 text-[var(--danger)] hover:bg-[var(--danger-soft)]"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    ) : null}
-                  </div>
-                  {editingId === item.id ? (
-                    <div className="mt-2 flex items-center gap-1.5">
-                      <input
-                        type="text"
-                        value={draftVal}
-                        onChange={(e) => setDraftVal(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            void commitEdit(item);
-                          } else if (e.key === 'Escape') {
-                            setEditingId(null);
-                          }
-                        }}
-                        placeholder={`Confirm ${item.label}...`}
-                        className="h-8 flex-1 rounded-[6px] border border-[var(--brand)] bg-[var(--bg-surface)] px-2 text-xs"
-                        autoFocus
-                      />
-                      <button
-                        type="button"
-                        onClick={() => void commitEdit(item)}
-                        className="inline-flex h-8 items-center gap-1 rounded-[6px] bg-[var(--brand)] px-2.5 text-xs font-medium text-[var(--on-brand)]"
-                      >
-                        Save
-                      </button>
-                    </div>
-                  ) : (
-                    <p className="mt-1 font-mono text-[11px] text-[var(--text-muted)]">
-                      {item.value}
-                      {item.verbatimQuote ? ` · "${item.verbatimQuote}"` : ''}
-                    </p>
-                  )}
-                </div>
-              );
-            })}
-            </div>
           </section>
         ) : null}
+
+        {/* Structured Category Sections (Deliverables, Features, Payments, Integrations, Design, Operations & Constraints) */}
+        {allItems.length === 0 ? (
+          <p className="mt-5 rounded-[8px] border border-dashed border-[var(--border)] p-4 text-xs text-[var(--text-muted)]">
+            Send a client brief or instruction in the composer to populate verified scope sections.
+          </p>
+        ) : (
+          <div className="mt-5 space-y-6">
+            {groupedSections.map((group) => (
+              <section key={group.key} className="space-y-2">
+                <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] pb-1.5">
+                  <h3 className="font-mono text-[11px] font-semibold uppercase tracking-[0.1em] text-[var(--text-secondary)]">
+                    {group.title}
+                  </h3>
+                  <span className="font-mono text-[10.5px] text-[var(--text-muted)]">
+                    {group.items.length} item{group.items.length === 1 ? '' : 's'}
+                  </span>
+                </div>
+
+                <div className="divide-y divide-[var(--border)]/65">
+                  {group.items.map((item) => {
+                    const isHighlighted = changedIds.has(item.id);
+                    const isConfirmed = item.tier === 'CONFIRMED';
+                    const displayVal =
+                      isConfirmed && item.value.trim().toLowerCase() === 'to be confirmed'
+                        ? item.translatedGloss || item.verbatimQuote || item.label
+                        : item.value;
+
+                    return (
+                      <div
+                        key={item.id}
+                        className={`group py-3 transition-colors duration-500 ${
+                          isHighlighted ? 'rounded-[8px] bg-[var(--brand-soft)]/45 px-2.5' : ''
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                                  item.tier === 'CONFIRMED'
+                                    ? 'tier-confirmed'
+                                    : item.tier === 'UNCLEAR'
+                                      ? 'tier-unclear'
+                                      : 'tier-missing'
+                                }`}
+                              >
+                                {item.tier === 'CONFIRMED'
+                                  ? 'Confirmed'
+                                  : item.tier === 'UNCLEAR'
+                                    ? 'Unclear'
+                                    : 'Missing'}
+                              </span>
+                              <span className="text-[13.5px] font-semibold text-[var(--text-primary)]">
+                                {item.label}
+                              </span>
+                              {item.confirmationState === 'CLIENT_DELEGATED' ? (
+                                <span className="rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium tier-proposed">
+                                  Client Delegated
+                                </span>
+                              ) : item.confirmationState === 'FREELANCER_ASSUMPTION' ? (
+                                <span className="rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium tier-unclear">
+                                  Freelancer Draft
+                                </span>
+                              ) : item.matchStatus === 'paraphrased' ? (
+                                <span className="rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium tier-unclear">
+                                  Paraphrased
+                                </span>
+                              ) : null}
+                            </div>
+
+                            {editingId === item.id ? (
+                              <div className="mt-2 flex items-center gap-1.5">
+                                <input
+                                  type="text"
+                                  value={draftVal}
+                                  onChange={(e) => setDraftVal(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      void commitEdit(item);
+                                    } else if (e.key === 'Escape') {
+                                      setEditingId(null);
+                                    }
+                                  }}
+                                  placeholder={`Confirm ${item.label}…`}
+                                  className="h-8 flex-1 rounded-[6px] border border-[var(--brand)] bg-[var(--bg-canvas)] px-2.5 text-xs text-[var(--text-primary)]"
+                                  autoFocus
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => void commitEdit(item)}
+                                  aria-label="Save edit"
+                                  className="inline-flex h-8 items-center gap-1 rounded-[6px] bg-[var(--brand)] px-2.5 text-xs font-medium text-[var(--on-brand)]"
+                                >
+                                  <Check className="h-3 w-3" />
+                                  Save
+                                </button>
+                              </div>
+                            ) : (
+                              <>
+                                {displayVal.trim().toLowerCase() !== item.label.trim().toLowerCase() ? (
+                                  <p className="text-[13px] leading-[1.55] text-[var(--text-secondary)]">
+                                    {displayVal}
+                                  </p>
+                                ) : null}
+                                {item.verbatimQuote ? (
+                                  <p className="flex items-start gap-1.5 font-mono text-[11px] leading-[1.55] text-[var(--text-muted)]">
+                                    <Quote className="mt-0.5 h-3 w-3 shrink-0 text-[var(--copper)]" aria-hidden="true" />
+                                    <span className="min-w-0 break-words [overflow-wrap:anywhere]">
+                                      &ldquo;{item.verbatimQuote}&rdquo; · [{item.provenance?.source ?? 'Original Request'}]
+                                    </span>
+                                  </p>
+                                ) : null}
+                              </>
+                            )}
+                          </div>
+
+                          {!isLocked && editingId !== item.id ? (
+                            <div className="flex shrink-0 items-center gap-1">
+                              <button
+                                type="button"
+                                aria-label={isConfirmed ? `Edit ${item.label}` : `Resolve ${item.label}`}
+                                onClick={() => {
+                                  setDraftVal(isConfirmed ? displayVal : '');
+                                  setEditingId(item.id);
+                                }}
+                                className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-transparent px-2 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border)] hover:bg-[var(--bg-canvas)] hover:text-[var(--text-primary)]"
+                              >
+                                <Pencil className="h-3 w-3" aria-hidden="true" />
+                                <span className="hidden sm:inline">{isConfirmed ? 'Edit' : 'Resolve'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Delete ${item.label}`}
+                                onClick={() => void onDeleteItem(item.id)}
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--text-muted)] transition-colors hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                            </div>
+                          ) : null}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            ))}
+          </div>
+        )}
       </article>
 
       {recentChanges.length > 0 ? (

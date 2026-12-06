@@ -16,6 +16,7 @@ import { AttachmentUploader } from '@/components/intake/AttachmentUploader';
 import { SamplePromptChips } from '@/components/intake/SamplePromptChips';
 import { VoiceInputButton } from '@/components/intake/VoiceInputButton';
 import { Button } from '@/components/ui/Button';
+import { computeLifecycleStages } from '@/lib/workspaceMetrics';
 import type {
   ClarityLanguage,
   MessageSourceType,
@@ -44,7 +45,6 @@ export function ChatCanvas({
   isSending,
   onSendMessage,
   onOpenArtifactChip,
-  onOpenTab,
 }: ChatCanvasProps) {
   const [draft, setDraft] = useState('');
   const [sourceType, setSourceType] = useState<MessageSourceType>('paste');
@@ -61,6 +61,20 @@ export function ChatCanvas({
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, isSending]);
+
+  useEffect(() => {
+    if (messages.length > 0 || typeof window === 'undefined') return;
+    try {
+      const pending = window.sessionStorage.getItem('briefready_starter_draft');
+      if (pending) {
+        setDraft(pending.slice(0, MAX_CHARS));
+        setSourceType('paste');
+        window.sessionStorage.removeItem('briefready_starter_draft');
+      }
+    } catch {
+      // ignore sessionStorage restrictions
+    }
+  }, [messages.length]);
 
   const submitDraft = async () => {
     const trimmed = draft.trim();
@@ -171,18 +185,18 @@ export function ChatCanvas({
 
   if (isEmpty) {
     return (
-      <div className="flex min-w-0 flex-1 flex-col items-center justify-center overflow-y-auto bg-[var(--bg-canvas)] px-4 py-8 sm:px-8">
+      <div className="flex min-w-0 flex-1 flex-col items-center justify-center overflow-y-auto bg-[var(--bg-canvas)] px-4 py-6 sm:px-8">
         <div className="w-full max-w-2xl space-y-5">
           <div className="space-y-1.5 text-center sm:text-left">
-            <p className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-[var(--brand)]">
-              <Sparkles className="h-3 w-3" />
-              Evidence-Backed Scope Audit
+            <p className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--brand)]">
+              <Sparkles className="h-3 w-3" aria-hidden="true" />
+              Step 01 · Evidence-Backed Scope Audit
             </p>
-            <h2 className="font-display text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+            <h2 className="font-editorial text-[26px] font-medium leading-[1.15] tracking-[-0.015em] text-[var(--text-primary)] sm:text-[32px]">
               Paste the client&apos;s request to build your brief.
             </h2>
-            <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-              Generates <strong className="text-[var(--text-primary)]">{slug}_Brief.docx</strong>,
+            <p className="text-[14px] leading-[1.6] text-[var(--text-secondary)]">
+              Generates <strong className="font-semibold text-[var(--text-primary)]">{slug}_Brief.docx</strong>,
               verifies every quote by character offset, maps the 3D Scope Atlas, and queues only
               genuine gaps for clarification.
             </p>
@@ -201,72 +215,79 @@ export function ChatCanvas({
     );
   }
 
-  return (
-    <div className="flex min-w-0 flex-1 flex-col bg-[var(--bg-canvas)]">
-      {/* Compact Scope Workflow Relationship Strip */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg-surface)] px-4 py-2 text-[11px] sm:px-6">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-            Flow:
-          </span>
-          <span className="rounded-full border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-0.5 font-medium text-[var(--text-primary)]">
-            Original Message ({messages.filter((m) => m.role === 'user').length})
-          </span>
-          <span className="text-[var(--text-secondary)]" aria-hidden="true">→</span>
-          <button
-            type="button"
-            onClick={() => onOpenArtifactChip()}
-            className="rounded-full border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-0.5 font-medium text-[var(--text-primary)] hover:border-[var(--brand)] hover:text-[var(--brand)]"
-          >
-            Audit &amp; Brief ({project.briefData.items.length} items)
-          </button>
-          <span className="text-[var(--text-secondary)]" aria-hidden="true">→</span>
-          <button
-            type="button"
-            onClick={() => onOpenTab?.('clarify')}
-            className="rounded-full border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-0.5 font-medium text-[var(--text-primary)] hover:border-[var(--brand)] hover:text-[var(--brand)]"
-          >
-            Clarify ({project.briefData.questions.length} open)
-          </button>
-          <span className="text-[var(--text-secondary)]" aria-hidden="true">→</span>
-          <button
-            type="button"
-            onClick={() => onOpenTab?.('atlas')}
-            className="rounded-full border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-0.5 font-medium text-[var(--brand)] hover:bg-[var(--brand-soft)]"
-          >
-            3D Scope Atlas
-          </button>
-        </div>
-      </div>
+  const lifecycleStages = computeLifecycleStages(project, messages);
 
-      {/* Active Message Stream */}
-      <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-8">
-        <div className="mx-auto max-w-2xl space-y-5">
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-canvas)]">
+      {/* Top Project Lifecycle Strip: Capture → Audit → Clarify → Approve → Protect */}
+      <nav
+        aria-label="Project lifecycle"
+        className="flex shrink-0 items-center justify-between gap-2 overflow-x-auto border-b border-[var(--border)] bg-[var(--bg-surface)] px-4 py-2 text-[11px] sm:px-6"
+      >
+        <ol className="flex min-w-0 items-center gap-1.5">
+          {lifecycleStages.map((stage, idx) => (
+            <li key={stage.id} className="flex shrink-0 items-center gap-1.5">
+              <span
+                title={stage.detail}
+                aria-current={stage.state === 'current' ? 'step' : undefined}
+                className={`inline-flex items-center gap-1.5 rounded-[6px] border px-2 py-0.5 font-medium transition-colors ${
+                  stage.state === 'current'
+                    ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)]'
+                    : stage.state === 'done'
+                      ? 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-primary)]'
+                      : 'border-transparent bg-transparent text-[var(--text-muted)]'
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    stage.state === 'current'
+                      ? 'bg-[var(--brand)]'
+                      : stage.state === 'done'
+                        ? 'bg-[var(--sage)]'
+                        : 'bg-[var(--border-strong)]'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>{stage.label}</span>
+              </span>
+              {idx < lifecycleStages.length - 1 ? (
+                <span className="text-[var(--text-muted)]" aria-hidden="true">
+                  →
+                </span>
+              ) : null}
+            </li>
+          ))}
+        </ol>
+      </nav>
+
+      {/* Active Message Stream — Scrolls Independently Above Anchored Composer With Zero Horizontal Overflow */}
+      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-5 sm:px-6">
+        <div className="mx-auto w-full min-w-0 max-w-2xl space-y-5">
 
           {messages.map((msg) => {
             if (msg.role === 'system') {
               return (
                 <div
                   key={msg.id}
-                  className="flex items-center justify-center gap-2 rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-4 py-1.5 text-center text-xs text-[var(--text-secondary)] shadow-subtle"
+                  className="flex min-w-0 items-center justify-center gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)] px-4 py-2 text-center text-xs text-[var(--text-secondary)] shadow-subtle"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[var(--brand)]" />
-                  <span>{msg.content}</span>
+                  <span className="min-w-0 break-words [overflow-wrap:anywhere]">{msg.content}</span>
                 </div>
               );
             }
 
             if (msg.role === 'user') {
               return (
-                <div key={msg.id} className="flex justify-end">
-                  <div className="max-w-[85%] rounded-[14px] border border-[var(--border)] bg-[var(--bg-surface)] px-4 py-3 shadow-subtle">
-                    <div className="mb-1 flex items-center justify-between gap-3 text-[10px] font-mono uppercase tracking-wide text-[var(--text-muted)]">
+                <div key={msg.id} className="flex min-w-0 justify-end">
+                  <div className="min-w-0 max-w-full rounded-[14px] border border-[var(--border)] bg-[var(--bg-surface)] px-4 py-3 shadow-subtle sm:max-w-[92%]">
+                    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-mono uppercase tracking-wide text-[var(--text-muted)]">
                       <span>{msg.sourceType}</span>
                       <span>{new Date(msg.createdAt).toLocaleTimeString()}</span>
                     </div>
                     <p
                       dir="auto"
-                      className="whitespace-pre-wrap text-[13.5px] leading-relaxed text-[var(--text-primary)]"
+                      className="whitespace-pre-wrap break-words text-[13.5px] leading-[1.65] text-[var(--text-primary)] [overflow-wrap:anywhere]"
                     >
                       {msg.content}
                     </p>
@@ -278,23 +299,25 @@ export function ChatCanvas({
             const meta = msg.artifactMeta;
             const scopeCheck = meta?.scopeCheck;
             return (
-              <div key={msg.id} className="space-y-3">
-                <div className="rounded-[14px] border border-[var(--border)] bg-[var(--bg-subtle)]/40 px-4 py-3.5">
-                  <p className="text-[13.5px] leading-relaxed text-[var(--text-primary)]">{msg.content}</p>
+              <div key={msg.id} className="min-w-0 space-y-3">
+                <div className="min-w-0 rounded-[14px] border border-[var(--border)] bg-[var(--bg-subtle)]/40 px-4 py-3.5">
+                  <p className="whitespace-pre-wrap break-words text-[13.5px] leading-[1.65] text-[var(--text-primary)] [overflow-wrap:anywhere]">
+                    {msg.content}
+                  </p>
 
                   {meta?.version ? (
                     <div className="mt-3 flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => onOpenArtifactChip(meta.changedIds)}
-                        className="inline-flex items-center gap-2 rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-1.5 font-mono text-xs font-semibold text-[var(--brand)] transition-colors hover:border-[var(--brand)] hover:bg-[var(--brand-soft)]"
+                        className="inline-flex max-w-full items-center gap-2 rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-1.5 font-mono text-xs font-semibold text-[var(--brand)] transition-colors hover:border-[var(--brand)] hover:bg-[var(--brand-soft)]"
                       >
-                        <FileText className="h-3.5 w-3.5" />
-                        <span>
+                        <FileText className="h-3.5 w-3.5 shrink-0" />
+                        <span className="min-w-0 truncate">
                           {slug}_Brief.docx · v{meta.version}
                         </span>
                         {meta.changedIds && meta.changedIds.length > 0 ? (
-                          <span className="rounded bg-[var(--brand-soft)] px-1.5 py-0.5 text-[10px]">
+                          <span className="shrink-0 rounded bg-[var(--brand-soft)] px-1.5 py-0.5 text-[10px]">
                             {meta.changedIds.length} updated
                           </span>
                         ) : null}

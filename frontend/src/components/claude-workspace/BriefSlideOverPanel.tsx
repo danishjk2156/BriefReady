@@ -6,6 +6,7 @@ import {
   Download,
   FileText,
   GripVertical,
+  HelpCircle,
   Link2,
   Lock,
   MessageSquareWarning,
@@ -15,6 +16,7 @@ import { LazyAtlas } from '@/components/atlas/LazyAtlas';
 import { Button } from '@/components/ui/Button';
 import { workspaceProjectToBriefDetail } from '@/lib/apiClient';
 import { briefToAtlas } from '@/lib/atlas/briefToAtlas';
+import { computeWorkspaceMetrics } from '@/lib/workspaceMetrics';
 import type {
   AcceptanceCriterion,
   ActiveClarityLink,
@@ -28,10 +30,15 @@ import { ClarifyEditorTab } from './ClarifyEditorTab';
 
 export type SlideOverTab = 'brief' | 'clarify' | 'atlas';
 
-const MIN_WIDTH_PX = 380;
+const MIN_WIDTH_PX = 400;
 const SNAP_CLOSE_THRESHOLD_PX = 220;
-const DEFAULT_WIDTH_PX = 600;
+const DEFAULT_WIDTH_PX = 540;
 const WIDTH_STORAGE_KEY = 'briefready_slide_panel_width';
+
+function clampPanelWidthForViewport(desired: number, viewportWidth: number): number {
+  const maxForThreePane = Math.max(MIN_WIDTH_PX, Math.min(680, Math.round(viewportWidth * 0.46)));
+  return Math.max(MIN_WIDTH_PX, Math.min(maxForThreePane, desired));
+}
 
 export interface BriefSlideOverPanelProps {
   project: WorkspaceProject;
@@ -86,16 +93,22 @@ export function BriefSlideOverPanel({
   const dragStateRef = useRef<{ startX: number; startWidth: number; opening: boolean } | null>(null);
 
   useEffect(() => {
-    const updateViewport = () => setIsDesktop(window.innerWidth >= 1024);
-    updateViewport();
+    const updateViewport = () => {
+      const vw = window.innerWidth;
+      setIsDesktop(vw >= 1024);
+      setPanelWidthPx((prev) => clampPanelWidthForViewport(prev, vw));
+    };
     try {
       const saved = Number(window.localStorage.getItem(WIDTH_STORAGE_KEY));
       if (!Number.isNaN(saved) && saved >= MIN_WIDTH_PX) {
-        setPanelWidthPx(saved);
+        setPanelWidthPx(clampPanelWidthForViewport(saved, window.innerWidth));
+      } else {
+        setPanelWidthPx(clampPanelWidthForViewport(DEFAULT_WIDTH_PX, window.innerWidth));
       }
     } catch {
       // ignore localStorage restrictions
     }
+    updateViewport();
     window.addEventListener('resize', updateViewport);
     return () => window.removeEventListener('resize', updateViewport);
   }, []);
@@ -170,14 +183,8 @@ export function BriefSlideOverPanel({
     project.title
       .replace(/[^a-zA-Z0-9]+/g, '_')
       .replace(/^_|_$/g, '') || 'BriefReady_Scope';
-  const openCount = project.briefData.items.filter((i) => i.tier !== 'CONFIRMED').length;
-  const clarifyCount = Math.max(openCount, project.briefData.questions.length);
   const isLocked = project.status === 'locked' || Boolean(project.briefData.isLocked);
-  const bd = project.briefData.readinessBreakdown;
-  const readinessScore = bd?.finalScore ?? 0;
-  const totalItems = project.briefData.items.length;
-  const confirmedItems = project.briefData.items.filter((i) => i.tier === 'CONFIRMED').length;
-  const clarityPct = totalItems > 0 ? Math.round((confirmedItems / totalItems) * 100) : 0;
+  const metrics = computeWorkspaceMetrics(project);
 
   return (
     <>
@@ -277,45 +284,52 @@ export function BriefSlideOverPanel({
           </button>
         </div>
 
-        {/* Top Summary Block: Scope Readiness Score + Efficiency Meter */}
+        {/* Top Summary Block: Scope Readiness vs Clarification Progress (Explicitly Distinguished) */}
         <div className="shrink-0 border-b border-[var(--border)] bg-[var(--bg-canvas)] px-4 py-3">
-          <div className="flex items-baseline justify-between gap-2">
+          <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
-                Scope Readiness
+              <p
+                title={metrics.readinessExplanation}
+                className="inline-flex cursor-help items-center gap-1 text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
+              >
+                <span>Scope Readiness</span>
+                <HelpCircle className="h-3 w-3 opacity-80" aria-hidden="true" />
               </p>
               <p className="mt-0.5 font-mono text-xl font-semibold text-[var(--text-primary)]">
-                {readinessScore}%
+                {metrics.scopeReadiness}%
               </p>
             </div>
             <div className="text-right">
               <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
-                Clarity Resolved
+                Clarification Progress
               </p>
-              <p className="mt-0.5 font-mono text-xs font-medium text-[var(--brand)]">
-                {totalItems > 0 ? `${confirmedItems}/${totalItems} (${clarityPct}%)` : '—'}
+              <p className="mt-0.5 font-mono text-xs font-semibold text-[var(--brand)]">
+                {metrics.clarificationProgressText}
+              </p>
+              <p className="mt-0.5 font-mono text-[10.5px] text-[var(--text-secondary)]">
+                {metrics.questionSummaryText}
               </p>
             </div>
           </div>
           <div
             role="progressbar"
-            aria-label="Scope clarity improvement meter"
-            aria-valuenow={clarityPct}
+            aria-label="Scope readiness meter"
+            aria-valuenow={metrics.scopeReadiness}
             aria-valuemin={0}
             aria-valuemax={100}
-            className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]"
+            className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]"
           >
             <div
               className="h-full rounded-full bg-[var(--brand)] transition-all duration-500"
-              style={{ width: `${clarityPct}%` }}
+              style={{ width: `${metrics.scopeReadiness}%` }}
             />
           </div>
         </div>
 
-        {/* 3 Clean Panel Tabs: Brief, Clarify, Scope Atlas */}
+        {/* 3 Clean Right-Panel Content Views: Brief | Questions | Scope Atlas */}
         <div
           role="tablist"
-          aria-label="Artifact panel tabs"
+          aria-label="Project content views"
           className="grid shrink-0 grid-cols-3 gap-1 border-b border-[var(--border)] bg-[var(--bg-surface)] px-4 py-1.5"
         >
           <button
@@ -329,8 +343,8 @@ export function BriefSlideOverPanel({
                 : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
             }`}
           >
-            <FileText className="h-3.5 w-3.5" />
-            Brief (.docx)
+            <FileText className="h-3.5 w-3.5 shrink-0" />
+            Brief
           </button>
           <button
             type="button"
@@ -343,8 +357,8 @@ export function BriefSlideOverPanel({
                 : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
             }`}
           >
-            <MessageSquareWarning className="h-3.5 w-3.5" />
-            Clarify ({clarifyCount})
+            <MessageSquareWarning className="h-3.5 w-3.5 shrink-0" />
+            {metrics.questionTabLabel}
           </button>
           <button
             type="button"
@@ -357,13 +371,13 @@ export function BriefSlideOverPanel({
                 : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
             }`}
           >
-            <Box className="h-3.5 w-3.5" />
+            <Box className="h-3.5 w-3.5 shrink-0" />
             Scope Atlas
           </button>
         </div>
 
-        {/* Single Unified Scroll Surface (no nested scroll traps) */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5">
+        {/* Single Unified Scroll Surface (no nested scroll traps, generous bottom padding above fixed footer) */}
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-4 pb-8 sm:p-5 sm:pb-10">
           {activeTab === 'brief' ? (
             <BriefDocxView
               project={project}
@@ -405,7 +419,7 @@ export function BriefSlideOverPanel({
           )}
         </div>
 
-        {/* Sticky 3-Button Footer */}
+        {/* Fixed 3-Button Footer */}
         <div className="grid shrink-0 grid-cols-3 gap-2 border-t border-[var(--border)] bg-[var(--bg-surface)] px-4 py-2.5">
           <Button
             size="sm"
@@ -414,7 +428,7 @@ export function BriefSlideOverPanel({
             leftIcon={<Download className="h-3.5 w-3.5" />}
             onClick={() => void onDownloadDocx()}
           >
-            Download .docx
+            Download Brief
           </Button>
           <Button
             size="sm"

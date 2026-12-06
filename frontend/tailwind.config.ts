@@ -11,6 +11,7 @@ const config: Config = {
     extend: {
       fontFamily: {
         sans: [
+          'ABC Diatype',
           'var(--font-sans)',
           'Instrument Sans',
           'var(--font-tamil)',
@@ -20,6 +21,7 @@ const config: Config = {
           'sans-serif',
         ],
         display: [
+          'ABC Diatype',
           'var(--font-sans)',
           'Instrument Sans',
           'var(--font-tamil)',
@@ -28,6 +30,7 @@ const config: Config = {
           'sans-serif',
         ],
         editorial: [
+          'Calvino Grande Variable',
           'Calvino Grande',
           'Calvino',
           'var(--font-editorial)',
@@ -36,6 +39,7 @@ const config: Config = {
           'serif',
         ],
         serif: [
+          'Calvino Grande Variable',
           'Calvino Grande',
           'Calvino',
           'var(--font-editorial)',

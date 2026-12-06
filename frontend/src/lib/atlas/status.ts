@@ -26,11 +26,11 @@ export const ATLAS_STATUS_ORDER: readonly AtlasStatus[] = [
 ];
 
 export const ATLAS_STATUS: Readonly<Record<AtlasStatus, AtlasStatusStyle>> = {
-  CONFIRMED: { label: 'Confirmed', hex: '#2E7D64', cssVar: '--atlas-confirmed', pattern: 'solid', marker: 'disc' },
-  UNCLEAR: { label: 'Unclear', hex: '#D2AD70', cssVar: '--atlas-unclear', pattern: 'solid', marker: 'triangle' },
+  CONFIRMED: { label: 'Confirmed', hex: '#246B59', cssVar: '--atlas-confirmed', pattern: 'solid', marker: 'disc' },
+  UNCLEAR: { label: 'Unclear', hex: '#D0B17C', cssVar: '--atlas-unclear', pattern: 'solid', marker: 'triangle' },
   MISSING: { label: 'Missing', hex: '#7C7E77', cssVar: '--atlas-missing', pattern: 'dashed', marker: 'ring' },
   PROPOSED: { label: 'Proposed', hex: '#58738E', cssVar: '--atlas-proposed', pattern: 'solid', marker: 'square' },
-  CONFLICT: { label: 'Conflict', hex: '#C16A4A', cssVar: '--atlas-conflict', pattern: 'solid', marker: 'diamond' },
+  CONFLICT: { label: 'Conflict', hex: '#BF7658', cssVar: '--atlas-conflict', pattern: 'solid', marker: 'diamond' },
   SUPERSEDED: { label: 'Superseded', hex: '#6E7571', cssVar: '--atlas-superseded', pattern: 'dotted', marker: 'dash' },
   EXCLUDED: { label: 'Excluded', hex: '#76667E', cssVar: '--atlas-excluded', pattern: 'hatched', marker: 'cross' },
 };

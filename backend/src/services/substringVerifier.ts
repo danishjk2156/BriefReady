@@ -249,10 +249,71 @@ export interface VerifiedAuditResult {
   strippedVagueTermsCount: number;
 }
 
+const CONDITIONAL_HEDGE_RE =
+  /\b(would be great if possible|if possible|nice to have|if budget allows|if time permits|if it goes well|maybe|might want|could also|possibly|perhaps|optional)\b/i;
+
+const APPROXIMATE_DATE_RE =
+  /\b(within the next month|within a month|next month|in a few weeks|few weeks|asap|as soon as possible|soon|before the holiday|sometime)\b/i;
+
+const EXPLICIT_CALENDAR_DATE_RE =
+  /\b(20\d{2}-\d{2}-\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|\d{1,2}\/\d{1,2}\/\d{2,4})\b/i;
+
+const APPROXIMATE_BUDGET_RE =
+  /\b(around|approx(?:imately)?|roughly|about|ballpark|maybe around)\s*(?:₹|rs\.?|inr|\$|€|£)?\s*\d/i;
+
+function extractContainingClause(nfcRaw: string, start: number, end: number): string {
+  const before = nfcRaw.slice(0, start);
+  const after = nfcRaw.slice(end);
+  const leftBoundary = Math.max(
+    before.lastIndexOf('.'),
+    before.lastIndexOf('!'),
+    before.lastIndexOf('?'),
+    before.lastIndexOf('\n'),
+    before.lastIndexOf(';')
+  );
+  const clauseStart = leftBoundary >= 0 ? leftBoundary + 1 : 0;
+  const rightMatch = /[.!?\n;]/.exec(after);
+  const clauseEnd = rightMatch ? end + rightMatch.index : nfcRaw.length;
+  return nfcRaw.slice(clauseStart, clauseEnd).trim();
+}
+
+function detectConditionalOrApproximateTerm(
+  item: LlmAuditOutput['items'][number],
+  matchedQuote: string,
+  containingClause: string
+): string | null {
+  const quoteAndClause = `${matchedQuote} ${containingClause}`;
+  const hedge = CONDITIONAL_HEDGE_RE.exec(matchedQuote) ?? CONDITIONAL_HEDGE_RE.exec(containingClause);
+  if (hedge?.[1]) {
+    // Only apply clause-level hedge if the quote itself is inside a conditional/optional clause
+    // (avoid downgrading unrelated firm items in the same long sentence unless the clause is short or directly hedged)
+    if (CONDITIONAL_HEDGE_RE.test(matchedQuote) || containingClause.length <= 160) {
+      return hedge[1];
+    }
+  }
+
+  if (item.category === 'DATE') {
+    const approxDate = APPROXIMATE_DATE_RE.exec(quoteAndClause);
+    if (approxDate?.[1] && !EXPLICIT_CALENDAR_DATE_RE.test(quoteAndClause)) {
+      return approxDate[1];
+    }
+  }
+
+  if (/(budget|cost|price|fee)/i.test(`${item.label} ${item.value} ${matchedQuote}`)) {
+    const approxBudget = APPROXIMATE_BUDGET_RE.exec(quoteAndClause);
+    if (approxBudget?.[1]) {
+      return approxBudget[1];
+    }
+  }
+
+  return null;
+}
+
 /**
  * Zero-Fabrication Scoping Firewall:
  * - Normalizes `rawMessage` to NFC so all verified offsets slice accurately.
  * - Downgrades any CONFIRMED item whose `verbatimQuote` cannot be verified to UNCLEAR.
+ * - Downgrades any CONFIRMED item wrapped in optional/conditional or approximate phrasing to UNCLEAR.
  * - Strips unverified quotes on UNCLEAR items and sets `value: "To be confirmed"`.
  * - Enforces MISSING items to have `value: "To be confirmed"` and `verbatimQuote: null`.
  */
@@ -288,6 +349,33 @@ export function verifyAuditOutput(
         match.matchStatus === 'paraphrased'
           ? item.verbatimQuote
           : nfcRawMessage.slice(match.offset.start, match.offset.end);
+
+      if (item.tier === 'CONFIRMED') {
+        const containingClause = extractContainingClause(
+          nfcRawMessage,
+          match.offset.start,
+          match.offset.end
+        );
+        const hedgedTerm = detectConditionalOrApproximateTerm(
+          item,
+          matchedQuote ?? '',
+          containingClause
+        );
+        if (hedgedTerm) {
+          downgradedCount += 1;
+          return {
+            ...item,
+            tier: 'UNCLEAR',
+            value: 'To be confirmed',
+            verbatimQuote: matchedQuote,
+            verifiedOffset: match.offset,
+            matchStatus: match.matchStatus,
+            vagueTerm: item.vagueTerm ?? hedgedTerm,
+            provenance
+          };
+        }
+      }
+
       const resolvedValue =
         item.tier === 'CONFIRMED' && item.value.trim().toLowerCase() === 'to be confirmed'
           ? item.translatedGloss?.trim() || matchedQuote || item.label

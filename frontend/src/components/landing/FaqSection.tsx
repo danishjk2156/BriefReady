@@ -11,7 +11,7 @@ const FAQS = [
   },
   {
     q: 'Does BriefReady invent missing project requirements?',
-    a: 'Never. Anything the client did not state is explicitly marked "To be confirmed" with no quote. It is never promoted to Client-Confirmed until there is a verified quote or a Clarity Link answer.',
+    a: 'Missing details are explicitly marked "To be confirmed" with no source quote rather than filled in silently. Every confirmed quote is checked against exact character offsets, and unverified claims are downgraded to Unclear for human review.',
   },
   {
     q: 'Are my own clarification answers treated as client-approved?',
@@ -23,7 +23,7 @@ const FAQS = [
   },
   {
     q: 'What happens when a client changes the agreed scope mid-project?',
-    a: 'Lock the baseline first. The API then blocks direct edits (HTTP 409). Paste the client\'s new message into ScopeGuard to get In-Scope, Grey Area, or Out-of-Scope verdicts with side-by-side quotes, a 3D Scope Atlas diff view, and an editable draft Change-Order reply. BriefReady never sends messages on your behalf.',
+    a: 'Lock the baseline first so direct edits are blocked on the server. Paste the client\'s new message into ScopeGuard to get In-Scope, Grey Area, or Out-of-Scope verdicts with side-by-side quotes, a 3D Scope Atlas diff view, and an editable draft Change-Order reply. BriefReady never sends messages on your behalf.',
   },
   {
     q: 'Can I switch out of 3D if I prefer text or a schedule?',

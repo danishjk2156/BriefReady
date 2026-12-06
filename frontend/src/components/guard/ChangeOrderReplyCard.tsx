@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Check, Copy, GitBranch, MessageSquareQuote } from 'lucide-react';
+import { Check, ChevronDown, Copy, GitBranch, MessageSquareQuote } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { copyToClipboard } from '@/lib/clipboard';
@@ -26,6 +26,7 @@ export function ChangeOrderReplyCard({
 }: ChangeOrderReplyCardProps) {
   const [replyText, setReplyText] = useState(initialReply);
   const [selectedAction, setSelectedAction] = useState<'all' | 'opt1' | 'opt2' | 'opt3'>('all');
+  const [showAlternatives, setShowAlternatives] = useState(false);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -48,9 +49,29 @@ export function ChangeOrderReplyCard({
     );
   };
 
+  const alternativeItems = optionsReply
+    ? [
+        {
+          id: 'opt1' as const,
+          heading: '1. Preserve Baseline / Separate Phase',
+          body: optionsReply.option1Phase2,
+        },
+        {
+          id: 'opt2' as const,
+          heading: '2. Scope Trade-Off / Defer',
+          body: optionsReply.option2Swap,
+        },
+        {
+          id: 'opt3' as const,
+          heading: '3. Formal Change Order',
+          body: optionsReply.option3AddNow,
+        },
+      ]
+    : [];
+
   return (
     <Card
-      title="Recommended Response & Alternative Actions"
+      title="Recommended Change-Order Response"
       badge={
         <div className="flex flex-wrap items-center gap-2">
           {onToneChange ? (
@@ -70,7 +91,7 @@ export function ChangeOrderReplyCard({
                   key={t.id}
                   type="button"
                   onClick={() => onToneChange(t.id)}
-                  className={`rounded-[6px] px-2 py-0.5 font-medium ${
+                  className={`rounded-[6px] px-2.5 py-1 font-medium ${
                     tone === t.id
                       ? 'bg-[var(--brand)] text-[var(--on-brand)]'
                       : 'text-[var(--text-secondary)]'
@@ -88,71 +109,60 @@ export function ChangeOrderReplyCard({
         </div>
       }
     >
-      {/* 7. Alternative Actions */}
-      {optionsReply ? (
-        <div className="mb-4 space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <p className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-              <GitBranch className="h-3 w-3 text-[var(--brass)]" aria-hidden="true" />
-              Alternative Actions (Click to focus reply)
-            </p>
-            {selectedAction !== 'all' ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedAction('all');
-                  setReplyText(initialReply);
-                }}
-                className="font-mono text-[10.5px] font-semibold text-[var(--brand)] hover:underline"
-              >
-                Restore full 3-option draft
-              </button>
-            ) : null}
-          </div>
-          <div className="grid grid-cols-1 gap-2 text-[11px] sm:grid-cols-3">
-            {[
-              { id: 'opt1' as const, heading: '1. Preserve Baseline / Separate', body: optionsReply.option1Phase2 },
-              { id: 'opt2' as const, heading: '2. Trade-Off / Defer', body: optionsReply.option2Swap },
-              { id: 'opt3' as const, heading: '3. Formal Change Order', body: optionsReply.option3AddNow },
-            ].map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => applyAlternativeAction(opt.id, opt.body)}
-                className={`rounded-[9px] border p-3 text-left transition-colors ${
-                  selectedAction === opt.id
-                    ? 'border-[var(--brand)] bg-[var(--brand-soft)]/50'
-                    : 'border-[var(--border)] bg-[var(--bg-canvas)] hover:border-[var(--brand)]'
-                }`}
-              >
-                <strong className="block font-display text-xs text-[var(--brand)]">
-                  {opt.heading}
-                </strong>
-                <p className="mt-1 leading-relaxed text-[var(--text-secondary)]">{opt.body}</p>
-              </button>
-            ))}
-          </div>
+      {/* Primary Recommended Response */}
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label
+            htmlFor="scope-recommended-reply"
+            className="block font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[var(--text-secondary)]"
+          >
+            Primary Recommended Reply (Editable)
+          </label>
+          {selectedAction !== 'all' ? (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedAction('all');
+                setReplyText(initialReply);
+              }}
+              className="font-mono text-[11px] font-semibold text-[var(--brand)] hover:underline"
+            >
+              Restore default recommended reply
+            </button>
+          ) : null}
         </div>
-      ) : null}
-
-      {/* 6. Recommended Response */}
-      <div className="space-y-1.5">
-        <label
-          htmlFor="scope-recommended-reply"
-          className="block font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]"
-        >
-          Recommended Response (Editable)
-        </label>
         <textarea
           id="scope-recommended-reply"
-          rows={9}
+          rows={8}
           value={replyText}
           onChange={(e) => setReplyText(e.target.value)}
-          className="w-full rounded-[9px] border border-[var(--border)] bg-[var(--bg-canvas)] p-3.5 text-sm leading-relaxed text-[var(--text-primary)] focus:border-[var(--brand)] focus:outline-none"
+          className="w-full rounded-[10px] border border-[var(--border)] bg-[var(--bg-canvas)] p-4 text-[14px] leading-[1.65] text-[var(--text-primary)] focus:border-[var(--brand)] focus:outline-none"
         />
       </div>
 
-      <div className="mt-3 flex justify-end">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+        {alternativeItems.length > 0 ? (
+          <button
+            type="button"
+            aria-expanded={showAlternatives}
+            onClick={() => setShowAlternatives((open) => !open)}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[8px] border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs font-semibold text-[var(--text-secondary)] transition-colors hover:border-[var(--brand)] hover:text-[var(--text-primary)]"
+          >
+            <GitBranch className="h-3.5 w-3.5 text-[var(--brass-text)] dark:text-[var(--brass)]" aria-hidden="true" />
+            <span>
+              {showAlternatives
+                ? 'Hide alternative actions'
+                : `Alternative actions (${alternativeItems.length})`}
+            </span>
+            <ChevronDown
+              className={`h-3.5 w-3.5 transition-transform ${showAlternatives ? 'rotate-180' : ''}`}
+              aria-hidden="true"
+            />
+          </button>
+        ) : (
+          <span />
+        )}
+
         <Button
           size="sm"
           leftIcon={copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
@@ -161,6 +171,44 @@ export function ChangeOrderReplyCard({
           {copied ? 'Copied Reply' : 'Copy Recommended Reply'}
         </Button>
       </div>
+
+      {/* Collapsible Full-Width Alternative Strategies (Never Cramped Side-by-Side) */}
+      {showAlternatives && alternativeItems.length > 0 ? (
+        <div className="mt-4 space-y-2.5 border-t border-[var(--border)] pt-4">
+          <p className="font-mono text-[10.5px] uppercase tracking-[0.12em] text-[var(--text-muted)]">
+            Choose an alternative framing to load into the reply above
+          </p>
+          {alternativeItems.map((opt) => {
+            const active = selectedAction === opt.id;
+            return (
+              <div
+                key={opt.id}
+                className={`flex flex-col justify-between gap-3 rounded-[10px] border p-3.5 sm:flex-row sm:items-start ${
+                  active
+                    ? 'border-[var(--brand)] bg-[var(--brand-soft)]/50'
+                    : 'border-[var(--border)] bg-[var(--bg-canvas)]'
+                }`}
+              >
+                <div className="min-w-0">
+                  <p className="text-[13.5px] font-semibold text-[var(--text-primary)]">
+                    {opt.heading}
+                  </p>
+                  <p className="mt-1 text-[13px] leading-[1.55] text-[var(--text-secondary)]">
+                    {opt.body}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => applyAlternativeAction(opt.id, opt.body)}
+                  className="inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--brand)] transition-colors hover:border-[var(--brand)]"
+                >
+                  {active ? 'Selected' : 'Use in reply'}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
     </Card>
   );
 }

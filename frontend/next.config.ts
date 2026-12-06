@@ -1,7 +1,7 @@
 import type { NextConfig } from 'next';
 
-// When set, /api/* is proxied to the Express backend so the session cookie stays same-origin.
-const backendUrl = process.env.BACKEND_URL?.replace(/\/$/, '');
+// When set, Express backend API routes are proxied so session cookies stay same-origin.
+const backendUrl = process.env.BACKEND_URL?.replace(/\/api\/?$/i, '').replace(/\/$/, '');
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
@@ -25,7 +25,16 @@ const nextConfig: NextConfig = {
   },
   async rewrites() {
     if (!backendUrl) return [];
-    return { beforeFiles: [{ source: '/api/:path*', destination: `${backendUrl}/api/:path*` }] };
+    return {
+      beforeFiles: [
+        { source: '/api/health', destination: `${backendUrl}/api/health` },
+        { source: '/api/projects', destination: `${backendUrl}/api/projects` },
+        { source: '/api/projects/:path*', destination: `${backendUrl}/api/projects/:path*` },
+        { source: '/api/clarity/:path*', destination: `${backendUrl}/api/clarity/:path*` },
+        { source: '/api/attachments/:path*', destination: `${backendUrl}/api/attachments/:path*` },
+        { source: '/api/speech/:path*', destination: `${backendUrl}/api/speech/:path*` },
+      ],
+    };
   },
 };
 

@@ -59,10 +59,10 @@ export function LandingNav() {
 
           <div className="flex shrink-0 items-center gap-2">
             <ThemeToggle className="hidden h-[42px] w-[42px] !border-[#2B3E38] !bg-[#1B2A25] !text-[#E6E2D8] hover:!bg-[#243831] sm:inline-flex" />
-            <Link
-              href="/workspace"
-              className="inline-flex h-[42px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[9px] bg-[#1B6B58] px-4 text-[13.5px] font-semibold text-[#FFFCF6] transition-colors duration-200 hover:bg-[#145445]"
-            >
+              <Link
+                href="/workspace"
+                className="inline-flex h-[42px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[9px] bg-[#246B59] px-4 text-[13.5px] font-semibold text-[#FCFAF5] transition-colors duration-200 hover:bg-[#1B5546]"
+              >
               <span>Start Brief</span>
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </Link>

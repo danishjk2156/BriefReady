@@ -12,6 +12,7 @@ import { useToast } from '@/components/ui/Toast';
 import { useProjectSync } from '@/hooks/useProjectSync';
 import { ApiError, apiClient } from '@/lib/apiClient';
 import { loadPreferences } from '@/lib/preferences';
+import { isEmptyUntitledDraft } from '@/lib/workspaceMetrics';
 import type {
   AcceptanceCriterion,
   ClarityLanguage,
@@ -31,26 +32,41 @@ export default function ProjectWorkspacePage() {
   const { showToast } = useToast();
   const routeProjectId = params?.projectId;
 
-  // Support `/workspace/new` directly by creating a new project and redirecting cleanly
+  const creatingNewRouteRef = useRef(false);
+  const creatingProjectRef = useRef(false);
+
+  // Support `/workspace/new` cleanly: dedupe strict-mode double-mounts and reuse an existing empty draft instead of spawning duplicates
   useEffect(() => {
-    if (routeProjectId !== 'new') return;
+    if (routeProjectId !== 'new' || creatingNewRouteRef.current) return;
+    creatingNewRouteRef.current = true;
     let cancelled = false;
     const prefs = loadPreferences();
     const outLang: ClarityLanguage =
       prefs.outputLanguage === 'ta' || prefs.outputLanguage === 'hi'
         ? prefs.outputLanguage
         : 'en';
-    apiClient
-      .createProject({
-        title: 'Untitled Scope Brief',
-        outputLanguage: outLang,
-      })
-      .then((proj) => {
+
+    const openOrCreateDraft = async () => {
+      try {
+        const existing = await apiClient.listProjects();
+        const reusableDraft = existing.find((p) => isEmptyUntitledDraft(p));
+        if (reusableDraft) {
+          if (!cancelled) router.replace(`/workspace/${reusableDraft.id}`);
+          return;
+        }
+        const proj = await apiClient.createProject({
+          title: 'Untitled Scope Brief',
+          outputLanguage: outLang,
+        });
         if (!cancelled) router.replace(`/workspace/${proj.id}`);
-      })
-      .catch(() => {
-        if (!cancelled) router.replace('/');
-      });
+      } catch {
+        if (!cancelled) router.replace('/workspace');
+      } finally {
+        creatingNewRouteRef.current = false;
+      }
+    };
+
+    void openOrCreateDraft();
     return () => {
       cancelled = true;
     };
@@ -209,6 +225,8 @@ export default function ProjectWorkspacePage() {
   };
 
   const handleCreateProject = async () => {
+    if (creatingProjectRef.current) return;
+    creatingProjectRef.current = true;
     try {
       const prefs = loadPreferences();
       const outLang: ClarityLanguage =
@@ -222,6 +240,8 @@ export default function ProjectWorkspacePage() {
       router.push(`/workspace/${created.id}`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Could not create project.', 'error');
+    } finally {
+      creatingProjectRef.current = false;
     }
   };
 
