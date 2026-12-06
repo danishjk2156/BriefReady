@@ -1145,7 +1145,92 @@ function toIsoString(d: Date | string): string {
   return d instanceof Date ? d.toISOString() : new Date(d).toISOString();
 }
 
+const WORKSPACE_SCHEMA_BOOTSTRAP_SQL = `
+CREATE TABLE IF NOT EXISTS projects (
+  id              TEXT PRIMARY KEY,
+  session_id      TEXT NOT NULL,
+  title           TEXT NOT NULL,
+  status          TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'locked')),
+  version         INTEGER NOT NULL DEFAULT 1,
+  output_language TEXT NOT NULL DEFAULT 'en' CHECK (output_language IN ('en', 'ta', 'hi')),
+  raw_message     TEXT NOT NULL DEFAULT '',
+  brief_data      JSONB NOT NULL,
+  locked_snapshot JSONB,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_projects_session_id ON projects(session_id);
+
+CREATE TABLE IF NOT EXISTS chats (
+  id          TEXT PRIMARY KEY,
+  project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  title       TEXT NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_chats_project_id ON chats(project_id);
+
+CREATE TABLE IF NOT EXISTS messages (
+  id            TEXT PRIMARY KEY,
+  chat_id       TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+  role          TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'system')),
+  content       TEXT NOT NULL,
+  source_type   TEXT NOT NULL DEFAULT 'paste' CHECK (source_type IN ('paste', 'dictate', 'ocr', 'instruction', 'clarity_sync')),
+  artifact_meta JSONB,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_messages_chat_id ON messages(chat_id);
+
+CREATE TABLE IF NOT EXISTS clarity_links (
+  token            TEXT PRIMARY KEY,
+  brief_id         TEXT,
+  project_id       TEXT REFERENCES projects(id) ON DELETE CASCADE,
+  status           TEXT NOT NULL DEFAULT 'ACTIVE',
+  scoped_questions JSONB NOT NULL,
+  client_answers   JSONB,
+  expires_at       TIMESTAMPTZ NOT NULL,
+  submitted_at     TIMESTAMPTZ,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS provenance_logs (
+  id             BIGSERIAL PRIMARY KEY,
+  brief_id       TEXT,
+  project_id     TEXT REFERENCES projects(id) ON DELETE CASCADE,
+  item_id        TEXT NOT NULL,
+  source_tag     TEXT NOT NULL,
+  previous_value TEXT,
+  new_value      TEXT NOT NULL,
+  english_gloss  TEXT,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE clarity_links ALTER COLUMN brief_id DROP NOT NULL;
+ALTER TABLE clarity_links ADD COLUMN IF NOT EXISTS project_id TEXT REFERENCES projects(id) ON DELETE CASCADE;
+CREATE INDEX IF NOT EXISTS idx_clarity_links_project_id ON clarity_links(project_id);
+
+ALTER TABLE provenance_logs ALTER COLUMN brief_id DROP NOT NULL;
+ALTER TABLE provenance_logs ADD COLUMN IF NOT EXISTS project_id TEXT REFERENCES projects(id) ON DELETE CASCADE;
+CREATE INDEX IF NOT EXISTS idx_provenance_project_id ON provenance_logs(project_id);
+`;
+
 export class PostgresProjectRepository implements ProjectRepository {
+  private schemaReadyPromise: Promise<void> | null = null;
+
+  private ensureSchema(): Promise<void> {
+    if (!this.schemaReadyPromise) {
+      const pool = getPool();
+      this.schemaReadyPromise = pool
+        .query(WORKSPACE_SCHEMA_BOOTSTRAP_SQL)
+        .then(() => undefined)
+        .catch((err) => {
+          this.schemaReadyPromise = null;
+          throw err;
+        });
+    }
+    return this.schemaReadyPromise;
+  }
+
   private async assembleProject(row: PgProjectRow): Promise<WorkspaceProject> {
     const pool = getPool();
     const [chatsRes, provRes, linkRes] = await Promise.all([
@@ -1241,6 +1326,7 @@ export class PostgresProjectRepository implements ProjectRepository {
   }
 
   public async listProjectsBySession(sessionId: string): Promise<ProjectSummary[]> {
+    await this.ensureSchema();
     const pool = getPool();
     const res = await pool.query<PgProjectRow>(
       'SELECT * FROM projects WHERE session_id = $1 ORDER BY updated_at DESC',
@@ -1256,6 +1342,7 @@ export class PostgresProjectRepository implements ProjectRepository {
     outputLanguage?: ClarityLanguage;
     initialChatTitle?: string;
   }): Promise<WorkspaceProject> {
+    await this.ensureSchema();
     const projectId = `prj_${crypto.randomBytes(6).toString('base64url')}`;
     const chatId = `cht_${crypto.randomBytes(6).toString('base64url')}`;
     const briefData = createEmptyBriefData();
@@ -1283,6 +1370,7 @@ export class PostgresProjectRepository implements ProjectRepository {
   }
 
   public async getProjectWithOwner(projectId: string) {
+    await this.ensureSchema();
     const pool = getPool();
     const res = await pool.query<PgProjectRow>('SELECT * FROM projects WHERE id = $1', [projectId]);
     const row = res.rows[0];
