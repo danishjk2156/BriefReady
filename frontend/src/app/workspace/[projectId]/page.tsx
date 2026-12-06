@@ -32,13 +32,13 @@ export default function ProjectWorkspacePage() {
   const { showToast } = useToast();
   const routeProjectId = params?.projectId;
 
-  const creatingNewRouteRef = useRef(false);
+  const pendingDraftPromiseRef = useRef<Promise<string> | null>(null);
   const creatingProjectRef = useRef(false);
 
-  // Support `/workspace/new` cleanly: dedupe strict-mode double-mounts and reuse an existing empty draft instead of spawning duplicates
+  // Support `/workspace/new` cleanly: share one in-flight promise across Strict Mode remounts
+  // so navigation never stalls on cleanup and existing empty drafts are reused without duplicates.
   useEffect(() => {
-    if (routeProjectId !== 'new' || creatingNewRouteRef.current) return;
-    creatingNewRouteRef.current = true;
+    if (routeProjectId !== 'new') return;
     let cancelled = false;
     const prefs = loadPreferences();
     const outLang: ClarityLanguage =
@@ -46,27 +46,33 @@ export default function ProjectWorkspacePage() {
         ? prefs.outputLanguage
         : 'en';
 
-    const openOrCreateDraft = async () => {
-      try {
+    if (!pendingDraftPromiseRef.current) {
+      pendingDraftPromiseRef.current = (async () => {
         const existing = await apiClient.listProjects();
         const reusableDraft = existing.find((p) => isEmptyUntitledDraft(p));
-        if (reusableDraft) {
-          if (!cancelled) router.replace(`/workspace/${reusableDraft.id}`);
-          return;
-        }
+        if (reusableDraft) return reusableDraft.id;
         const proj = await apiClient.createProject({
           title: 'Untitled Scope Brief',
           outputLanguage: outLang,
         });
-        if (!cancelled) router.replace(`/workspace/${proj.id}`);
-      } catch {
-        if (!cancelled) router.replace('/workspace');
-      } finally {
-        creatingNewRouteRef.current = false;
-      }
-    };
+        return proj.id;
+      })();
+    }
 
-    void openOrCreateDraft();
+    pendingDraftPromiseRef.current
+      .then((targetId) => {
+        if (!cancelled) {
+          pendingDraftPromiseRef.current = null;
+          router.replace(`/workspace/${targetId}`);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          pendingDraftPromiseRef.current = null;
+          router.replace('/workspace');
+        }
+      });
+
     return () => {
       cancelled = true;
     };

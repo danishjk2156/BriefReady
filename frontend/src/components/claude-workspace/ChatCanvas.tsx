@@ -123,7 +123,7 @@ export function ChatCanvas({
                 ? 'Paste the client email, WhatsApp thread, or project request here…'
                 : 'Paste a follow-up reply, or instruct: "Exclude tax setup and shift deadline to Dec 20"…'
           }
-          className="w-full resize-none bg-transparent px-1.5 py-1 text-sm leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none"
+          className="w-full resize-none bg-transparent px-1.5 py-1 font-sans text-[15px] font-normal leading-[1.65] tracking-[-0.005em] text-[var(--text-primary)] placeholder:font-sans placeholder:text-[15px] placeholder:font-normal placeholder:text-[var(--text-secondary)] focus:outline-none"
         />
 
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-2">
@@ -141,7 +141,7 @@ export function ChatCanvas({
               type="button"
               onClick={() => setShowUploader((v) => !v)}
               title="Attach PDF or image"
-              className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] hover:border-[var(--brand)] hover:text-[var(--text-primary)]"
+              className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 font-sans text-[13px] font-medium tracking-[-0.01em] text-[var(--text-secondary)] hover:border-[var(--brand)] hover:text-[var(--text-primary)]"
             >
               <Paperclip className="h-3.5 w-3.5" />
               <span>Attach</span>
@@ -150,7 +150,7 @@ export function ChatCanvas({
               aria-label="Output language"
               value={voiceLang}
               onChange={(e) => setVoiceLang(e.target.value as ClarityLanguage)}
-              className="h-8 rounded-[7px] border border-[var(--border)] bg-[var(--bg-canvas)] px-2 text-[12px] font-medium text-[var(--text-secondary)]"
+              className="h-8 rounded-[7px] border border-[var(--border)] bg-[var(--bg-canvas)] px-2 font-sans text-[13px] font-medium tracking-[-0.01em] text-[var(--text-secondary)]"
             >
               <option value="en">EN</option>
               <option value="ta">தமிழ்</option>
@@ -160,12 +160,12 @@ export function ChatCanvas({
 
           <div className="flex items-center gap-2">
             {isLocked ? (
-              <span className="hidden items-center gap-1 font-sans text-[11px] font-semibold text-[var(--brand)] sm:inline-flex">
+              <span className="hidden items-center gap-1 font-sans text-[11.5px] font-semibold tracking-[-0.01em] text-[var(--brand)] sm:inline-flex">
                 <Lock className="h-3 w-3" />
                 ScopeGuard
               </span>
             ) : null}
-            <span className="font-sans text-[11px] tabular-nums text-[var(--text-muted)]">
+            <span className="font-mono text-[11.5px] font-normal tabular-nums tracking-[0.02em] text-[var(--text-muted)]">
               {draft.length.toLocaleString()} / 8,000
             </span>
             <button
@@ -173,7 +173,7 @@ export function ChatCanvas({
               disabled={!draft.trim() || isSending}
               onClick={() => void submitDraft()}
               aria-label="Send message"
-              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-[8px] bg-[var(--brand)] px-3 text-[12px] font-semibold text-[var(--on-brand)] transition-colors hover:bg-[var(--brand-hover)] disabled:opacity-40"
+              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-[8px] bg-[var(--brand)] px-3 font-sans text-[13.5px] font-semibold tracking-[-0.01em] text-[var(--on-brand)] transition-colors hover:bg-[var(--brand-hover)] disabled:opacity-40"
             >
               <span>{isEmpty ? 'Generate Scope Audit' : isLocked ? 'Run ScopeGuard' : 'Send'}</span>
               <ArrowUp className="h-3.5 w-3.5" />
@@ -189,16 +189,20 @@ export function ChatCanvas({
       <div className="flex min-w-0 flex-1 flex-col items-center justify-center overflow-y-auto bg-[var(--bg-canvas)] px-4 py-6 sm:px-8">
         <div className="w-full max-w-2xl space-y-5">
           <div className="space-y-1.5 text-center sm:text-left">
-            <p className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--brand)]">
+            <p className="inline-flex items-center gap-1.5 font-mono text-[11.5px] font-medium uppercase tracking-[0.16em] text-[var(--brand)]">
               <Sparkles className="h-3 w-3" aria-hidden="true" />
               Step 01 · Evidence-Backed Scope Audit
             </p>
-            <h2 className="font-editorial text-[26px] font-medium leading-[1.15] tracking-[-0.015em] text-[var(--text-primary)] sm:text-[32px]">
-              Paste the client&apos;s request to build your brief.
+            <h2 className="font-editorial text-[34px] font-medium leading-[1.03] tracking-[-0.025em] text-[var(--text-primary)] sm:text-[42px]">
+              Paste the client&apos;s request to build your{' '}
+              <em className="font-normal italic">brief.</em>
             </h2>
-            <p className="text-[14px] leading-[1.6] text-[var(--text-secondary)]">
-              Generates <strong className="font-semibold text-[var(--text-primary)]">{slug}_Brief.docx</strong>,
-              verifies every quote by character offset, maps the 3D Scope Atlas, and queues only
+            <p className="font-sans text-[15.5px] font-normal leading-[1.65] tracking-[-0.01em] text-[var(--text-secondary)]">
+              Generates{' '}
+              <strong className="font-mono text-[13.5px] font-medium tracking-[-0.01em] text-[var(--text-primary)]">
+                {slug}_Brief.docx
+              </strong>
+              , verifies every quote by character offset, maps the 3D Scope Atlas, and queues only
               genuine gaps for clarification.
             </p>
           </div>

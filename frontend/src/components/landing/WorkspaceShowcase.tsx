@@ -126,7 +126,7 @@ export function WorkspaceShowcase() {
 
                 <Link
                   href="/workspace/new"
-                  className="mt-5 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-[8px] bg-[#246B59] text-xs font-semibold text-[#FCFAF5] transition hover:bg-[#1B5546]"
+                  className="mt-5 inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-[10px] bg-[var(--brand)] text-xs font-semibold text-[var(--on-brand)] transition hover:bg-[var(--brand-hover)]"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   Audit Your Own Brief

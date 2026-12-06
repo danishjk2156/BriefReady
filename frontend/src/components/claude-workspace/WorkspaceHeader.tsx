@@ -105,7 +105,7 @@ export function WorkspaceHeader({
           </div>
         ) : (
           <div className="flex min-w-0 items-center gap-1.5">
-            <h1 className="truncate font-sans text-[14px] font-semibold tracking-[-0.015em] text-[var(--text-primary)]">
+            <h1 className="truncate font-sans text-[14px] font-semibold leading-[1.35] tracking-[-0.015em] text-[var(--text-primary)]">
               {project.title}
             </h1>
             {!isLocked ? (
@@ -121,7 +121,7 @@ export function WorkspaceHeader({
                 <Pencil className="h-3 w-3" />
               </button>
             ) : null}
-            <span className="rounded-full border border-[var(--border)] bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-secondary)]">
+            <span className="rounded-full border border-[var(--border)] bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[11px] font-medium tracking-[0.04em] text-[var(--text-secondary)]">
               v{project.version}
             </span>
           </div>
@@ -137,7 +137,7 @@ export function WorkspaceHeader({
         ) : (
           <div
             title={formulaTooltip}
-            className={`inline-flex cursor-help items-center gap-1.5 rounded-full border px-2.5 py-1 font-sans text-[12px] font-semibold tabular-nums ${
+            className={`inline-flex cursor-help items-center gap-1.5 rounded-full border px-2.5 py-1 font-sans text-[12.5px] font-medium tabular-nums tracking-[-0.01em] ${
               score >= 85
                 ? 'tier-confirmed'
                 : bd?.cappedAt79
@@ -157,7 +157,7 @@ export function WorkspaceHeader({
           onClick={onToggleBrief}
           aria-expanded={isBriefOpen}
           aria-controls="brief-artifact-panel"
-          className={`inline-flex h-8 items-center gap-1.5 rounded-[8px] border px-2.5 text-xs font-semibold transition-colors ${
+          className={`inline-flex h-8 items-center gap-1.5 rounded-[8px] border px-2.5 font-sans text-[13px] font-medium tracking-[-0.01em] transition-colors ${
             isBriefOpen
               ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)]'
               : 'border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--brand)]'

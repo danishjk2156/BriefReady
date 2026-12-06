@@ -98,7 +98,16 @@ export function ScopeAtlasSection() {
                 LIVE BRIEF · {liveBrief.readinessScore}% READY
               </span>
               <Link
-                href={`/brief/${liveBrief.id}?view=atlas`}
+                href="/workspace/new"
+                onClick={() => {
+                  try {
+                    if (prompt.trim()) {
+                      window.sessionStorage.setItem('briefready_starter_prompt', prompt.trim());
+                    }
+                  } catch {
+                    // ignore storage failures
+                  }
+                }}
                 className="inline-flex h-8 items-center gap-1 rounded-[8px] bg-[var(--brand)] px-3 text-xs font-semibold text-[var(--on-brand)] hover:bg-[var(--brand-hover)]"
               >
                 Open Full Workspace
