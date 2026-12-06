@@ -74,7 +74,14 @@ export function NodeCard3D({
 }: NodeCardBaseProps) {
   const status = node.status ? ATLAS_STATUS[node.status] : null;
   const satellite = node.kind === 'evidence' || node.kind === 'question';
-  const widthClass = width === 'wide' ? 'w-[214px]' : compact || satellite ? 'w-[146px]' : 'w-[172px]';
+  const widthClass =
+    width === 'wide'
+      ? compact
+        ? 'w-[178px]'
+        : 'w-[214px]'
+      : compact || satellite
+      ? 'w-[134px]'
+      : 'w-[172px]';
   const struck = node.status === 'SUPERSEDED';
 
   const prevSig = useRef(`${node.status ?? ''}|${node.detail ?? ''}`);

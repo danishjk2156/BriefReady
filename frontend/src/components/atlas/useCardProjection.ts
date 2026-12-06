@@ -26,7 +26,7 @@ export function useCardProjection() {
     if (!p) return;
     el.style.visibility = p.visible ? 'visible' : 'hidden';
     el.style.zIndex = String(p.z);
-    const clampedScale = Math.max(0.62, Math.min(1.18, p.scale));
+    const clampedScale = Math.max(0.48, Math.min(1.12, p.scale));
     el.style.transform = `translate3d(${p.x}px, ${p.y}px, 0) translate(-50%, -50%) scale(${clampedScale})`;
   };
 

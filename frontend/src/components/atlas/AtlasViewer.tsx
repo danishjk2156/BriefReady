@@ -37,7 +37,7 @@ export interface AtlasViewerProps {
 const HEIGHT: Record<AtlasVariant, string> = {
   hero: 'h-[400px] sm:h-[480px] lg:h-[550px]',
   section: 'h-[460px] sm:h-[560px] lg:h-[620px]',
-  workspace: 'h-[460px] sm:h-[540px] lg:h-[600px]',
+  workspace: 'h-[420px] sm:h-[460px] lg:h-[480px]',
 };
 
 function Placeholder({ label }: { label: string }) {
@@ -66,7 +66,9 @@ export function AtlasViewer({ graph, variant, badge, onSelectNode, onAnswer, foc
   const [mode, setMode] = useState<AtlasDisplayMode>('3d');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() =>
-    variant === 'hero' ? new Set(graph.categories.map((c) => c.id)) : new Set()
+    variant === 'hero' || variant === 'workspace'
+      ? new Set(graph.categories.map((c) => c.id))
+      : new Set()
   );
   const [showConnections, setShowConnections] = useState(true);
   const [showDetails, setShowDetails] = useState(false);
@@ -302,8 +304,8 @@ export function AtlasViewer({ graph, variant, badge, onSelectNode, onAnswer, foc
           />
 
           {/* Compact Filter Bar: All, Confirmed, Needs Attention, More Filters */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2">
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Primary filters">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 py-1.5">
+            <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Primary filters">
               {(
                 [
                   {
@@ -319,7 +321,7 @@ export function AtlasViewer({ graph, variant, badge, onSelectNode, onAnswer, foc
                   type="button"
                   aria-pressed={statusFilter === chip.id}
                   onClick={() => setStatusFilter(chip.id)}
-                  className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors duration-200 ${
+                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors duration-200 ${
                     statusFilter === chip.id
                       ? 'border-[var(--brand)] bg-[var(--brand)] text-[var(--on-brand)]'
                       : 'border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
@@ -334,14 +336,14 @@ export function AtlasViewer({ graph, variant, badge, onSelectNode, onAnswer, foc
               type="button"
               aria-expanded={showMoreFilters}
               onClick={() => setShowMoreFilters((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors duration-200 ${
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors duration-200 ${
                 showMoreFilters || searchQuery || showDetails
                   ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)]'
                   : 'border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'
               }`}
             >
-              <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-              More Filters
+              <SlidersHorizontal className="h-3 w-3" aria-hidden="true" />
+              Filters
             </button>
           </div>
 
@@ -471,7 +473,7 @@ export function AtlasViewer({ graph, variant, badge, onSelectNode, onAnswer, foc
                 selectedId={selectedId}
                 rovingId={rovingId}
                 expanded={expanded}
-                compact={variant === 'hero'}
+                compact={variant === 'hero' || variant === 'workspace'}
                 playIntro={playIntro && !reducedMotion}
                 register={register}
                 flush={flush}

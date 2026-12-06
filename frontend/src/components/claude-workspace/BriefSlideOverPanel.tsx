@@ -30,13 +30,13 @@ import { ClarifyEditorTab } from './ClarifyEditorTab';
 
 export type SlideOverTab = 'brief' | 'clarify' | 'atlas';
 
-const MIN_WIDTH_PX = 400;
-const SNAP_CLOSE_THRESHOLD_PX = 220;
-const DEFAULT_WIDTH_PX = 540;
+const MIN_WIDTH_PX = 360;
+const SNAP_CLOSE_THRESHOLD_PX = 200;
+const DEFAULT_WIDTH_PX = 500;
 const WIDTH_STORAGE_KEY = 'briefready_slide_panel_width';
 
 function clampPanelWidthForViewport(desired: number, viewportWidth: number): number {
-  const maxForThreePane = Math.max(MIN_WIDTH_PX, Math.min(680, Math.round(viewportWidth * 0.46)));
+  const maxForThreePane = Math.max(MIN_WIDTH_PX, Math.min(580, Math.round(viewportWidth * 0.42)));
   return Math.max(MIN_WIDTH_PX, Math.min(maxForThreePane, desired));
 }
 
@@ -219,6 +219,7 @@ export function BriefSlideOverPanel({
           isDesktop
             ? {
                 width: isOpen ? `${panelWidthPx}px` : '0px',
+                maxWidth: isOpen ? '45vw' : '0px',
                 minWidth: isOpen ? `${Math.min(MIN_WIDTH_PX, panelWidthPx)}px` : '0px',
               }
             : undefined
@@ -263,13 +264,13 @@ export function BriefSlideOverPanel({
           title="Drag left/right to resize or slide closed"
           className="flex shrink-0 cursor-grab touch-none items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg-surface)] px-4 py-2 active:cursor-grabbing"
         >
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             <GripVertical className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
             <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--brand)]" aria-hidden="true" />
-            <span className="truncate font-mono text-xs font-semibold text-[var(--text-primary)]">
+            <span className="min-w-0 truncate font-sans text-[12.5px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
               {slug}_Brief.docx
             </span>
-            <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
+            <span className="shrink-0 rounded-[5px] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--text-secondary)]">
               v{project.version}
             </span>
           </div>
@@ -278,35 +279,35 @@ export function BriefSlideOverPanel({
             type="button"
             onClick={onClose}
             aria-label="Close Live Brief panel"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Top Summary Block: Scope Readiness vs Clarification Progress (Explicitly Distinguished) */}
+        {/* Top Summary Block: Scope Readiness vs Clarification Progress (Clean Editorial Presentation) */}
         <div className="shrink-0 border-b border-[var(--border)] bg-[var(--bg-canvas)] px-4 py-3">
-          <div className="flex items-start justify-between gap-3">
-            <div>
+          <div className="flex min-w-0 items-start justify-between gap-3">
+            <div className="min-w-0">
               <p
                 title={metrics.readinessExplanation}
-                className="inline-flex cursor-help items-center gap-1 text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]"
+                className="inline-flex cursor-help items-center gap-1 font-sans text-[11.5px] font-medium text-[var(--text-secondary)]"
               >
                 <span>Scope Readiness</span>
-                <HelpCircle className="h-3 w-3 opacity-80" aria-hidden="true" />
+                <HelpCircle className="h-3 w-3 shrink-0 opacity-75" aria-hidden="true" />
               </p>
-              <p className="mt-0.5 font-mono text-xl font-semibold text-[var(--text-primary)]">
+              <p className="mt-0.5 font-sans text-[22px] font-semibold leading-tight tracking-[-0.02em] tabular-nums text-[var(--text-primary)]">
                 {metrics.scopeReadiness}%
               </p>
             </div>
-            <div className="text-right">
-              <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+            <div className="min-w-0 text-right">
+              <p className="truncate font-sans text-[11.5px] font-medium text-[var(--text-secondary)]">
                 Clarification Progress
               </p>
-              <p className="mt-0.5 font-mono text-xs font-semibold text-[var(--brand)]">
+              <p className="mt-0.5 font-sans text-[13px] font-semibold tabular-nums text-[var(--brand)]">
                 {metrics.clarificationProgressText}
               </p>
-              <p className="mt-0.5 font-mono text-[10.5px] text-[var(--text-secondary)]">
+              <p className="mt-0.5 truncate font-sans text-[11px] tabular-nums text-[var(--text-muted)]">
                 {metrics.questionSummaryText}
               </p>
             </div>

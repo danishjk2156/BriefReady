@@ -105,7 +105,7 @@ export function WorkspaceHeader({
           </div>
         ) : (
           <div className="flex min-w-0 items-center gap-1.5">
-            <h1 className="truncate text-sm font-medium text-[var(--text-primary)]">
+            <h1 className="truncate font-sans text-[14px] font-semibold tracking-[-0.015em] text-[var(--text-primary)]">
               {project.title}
             </h1>
             {!isLocked ? (
@@ -137,7 +137,7 @@ export function WorkspaceHeader({
         ) : (
           <div
             title={formulaTooltip}
-            className={`inline-flex cursor-help items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-xs font-semibold ${
+            className={`inline-flex cursor-help items-center gap-1.5 rounded-full border px-2.5 py-1 font-sans text-[12px] font-semibold tabular-nums ${
               score >= 85
                 ? 'tier-confirmed'
                 : bd?.cappedAt79
@@ -145,7 +145,7 @@ export function WorkspaceHeader({
                   : 'tier-unclear'
             }`}
           >
-            <span>Scope Readiness: {score}%</span>
+            <span>Scope Readiness · {score}%</span>
             <HelpCircle className="h-3.5 w-3.5 opacity-75" aria-hidden="true" />
           </div>
         )}

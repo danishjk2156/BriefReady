@@ -50,27 +50,27 @@ export function VoiceInputButton({
             ? 'Stop voice dictation'
             : 'Dictate short client snippet (max 60s)'
         }
-        className={`inline-flex h-9 items-center gap-2 rounded-full border px-3.5 text-xs font-medium transition-all disabled:cursor-not-allowed disabled:opacity-50 ${
+        className={`inline-flex h-8 items-center gap-1.5 rounded-[7px] border px-2.5 text-[12px] font-medium transition-all disabled:cursor-not-allowed disabled:opacity-50 ${
           isRecording
             ? 'voice-recording-pulse tier-danger'
-            : 'border-[var(--border)] bg-[var(--bg-subtle)] text-[var(--text-primary)] hover:border-[var(--brand)]'
+            : 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--brand)] hover:text-[var(--text-primary)]'
         }`}
       >
         {isTranscribing ? (
           <>
             <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-            <span>Transcribing...</span>
+            <span>Transcribing…</span>
           </>
         ) : isRecording ? (
           <>
             <Square className="h-3 w-3 fill-current" aria-hidden="true" />
             <span>Stop</span>
-            <span className="font-mono text-[11px]">{remaining}s</span>
+            <span className="font-mono text-[11px] tabular-nums">{remaining}s</span>
           </>
         ) : (
           <>
             <Mic className="h-3.5 w-3.5 text-[var(--brand)]" aria-hidden="true" />
-            <span>Dictate ({maxDurationSec}s max)</span>
+            <span>Dictate</span>
           </>
         )}
       </button>

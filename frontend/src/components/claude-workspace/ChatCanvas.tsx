@@ -126,8 +126,8 @@ export function ChatCanvas({
           className="w-full resize-none bg-transparent px-1.5 py-1 text-sm leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none"
         />
 
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-2.5">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-2">
+          <div className="flex items-center gap-1.5">
             <VoiceInputButton
               languageCode={voiceLang === 'ta' ? 'ta-IN' : voiceLang === 'hi' ? 'hi-IN' : 'en-IN'}
               maxDurationSec={60}
@@ -140,16 +140,17 @@ export function ChatCanvas({
             <button
               type="button"
               onClick={() => setShowUploader((v) => !v)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--brand)] hover:text-[var(--text-primary)]"
+              title="Attach PDF or image"
+              className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] hover:border-[var(--brand)] hover:text-[var(--text-primary)]"
             >
               <Paperclip className="h-3.5 w-3.5" />
-              Attach PDF / Image
+              <span>Attach</span>
             </button>
             <select
               aria-label="Output language"
               value={voiceLang}
               onChange={(e) => setVoiceLang(e.target.value as ClarityLanguage)}
-              className="h-8 rounded-[7px] border border-[var(--border)] bg-[var(--bg-canvas)] px-2 text-xs text-[var(--text-secondary)]"
+              className="h-8 rounded-[7px] border border-[var(--border)] bg-[var(--bg-canvas)] px-2 text-[12px] font-medium text-[var(--text-secondary)]"
             >
               <option value="en">EN</option>
               <option value="ta">தமிழ்</option>
@@ -157,14 +158,14 @@ export function ChatCanvas({
             </select>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             {isLocked ? (
-              <span className="hidden items-center gap-1 font-mono text-[10px] font-semibold text-[var(--brand)] sm:inline-flex">
+              <span className="hidden items-center gap-1 font-sans text-[11px] font-semibold text-[var(--brand)] sm:inline-flex">
                 <Lock className="h-3 w-3" />
-                ScopeGuard Active
+                ScopeGuard
               </span>
             ) : null}
-            <span className="font-mono text-[10px] text-[var(--text-secondary)]">
+            <span className="font-sans text-[11px] tabular-nums text-[var(--text-muted)]">
               {draft.length.toLocaleString()} / 8,000
             </span>
             <button
@@ -172,7 +173,7 @@ export function ChatCanvas({
               disabled={!draft.trim() || isSending}
               onClick={() => void submitDraft()}
               aria-label="Send message"
-              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-[9px] bg-[var(--brand)] px-3.5 text-xs font-semibold text-[var(--on-brand)] transition-colors hover:bg-[var(--brand-hover)] disabled:opacity-40"
+              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-[8px] bg-[var(--brand)] px-3 text-[12px] font-semibold text-[var(--on-brand)] transition-colors hover:bg-[var(--brand-hover)] disabled:opacity-40"
             >
               <span>{isEmpty ? 'Generate Scope Audit' : isLocked ? 'Run ScopeGuard' : 'Send'}</span>
               <ArrowUp className="h-3.5 w-3.5" />

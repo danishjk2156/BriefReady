@@ -164,9 +164,14 @@ export function ProjectSidebar({
       </div>
 
       <div ref={menuContainerRef} className="flex-1 space-y-1.5 overflow-y-auto px-2 pb-4">
-        <p className="px-2 pt-1 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--text-muted)]">
-          Projects ({primaryProjects.length})
-        </p>
+        <div className="flex items-center justify-between px-2 pt-1.5 pb-0.5">
+          <span className="font-sans text-[11px] font-semibold tracking-[0.01em] text-[var(--text-muted)]">
+            Projects
+          </span>
+          <span className="font-sans text-[11px] font-medium tabular-nums text-[var(--text-muted)]">
+            {primaryProjects.length}
+          </span>
+        </div>
 
         {primaryProjects.map((proj) => {
           const isRenaming = renamingId === proj.id;
@@ -217,11 +222,11 @@ export function ProjectSidebar({
                       }}
                       className="min-w-0 flex-1 text-left"
                     >
-                      <p className="truncate font-mono text-[9.5px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                      <p className="truncate font-sans text-[10.5px] font-medium text-[var(--text-muted)]">
                         {proj.heading}
                       </p>
                       <p
-                        className={`truncate text-xs ${
+                        className={`truncate font-sans text-[12.5px] tracking-[-0.01em] ${
                           proj.isActive
                             ? 'font-semibold text-[var(--text-primary)]'
                             : 'font-medium text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]'
@@ -308,7 +313,7 @@ export function ProjectSidebar({
 
                   <div className="space-y-0.5">
                     <div className="flex items-center justify-between px-1 pb-0.5">
-                      <span className="font-mono text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                      <span className="font-sans text-[11px] font-medium text-[var(--text-muted)]">
                         Chats ({activeProject.chats.length})
                       </span>
                       <button
@@ -382,7 +387,7 @@ export function ProjectSidebar({
               type="button"
               aria-expanded={draftsOpen}
               onClick={() => setDraftsOpen((v) => !v)}
-              className="flex w-full items-center justify-between gap-2 rounded-[7px] px-2 py-1.5 text-left font-mono text-[10.5px] font-medium uppercase tracking-[0.1em] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+              className="flex w-full items-center justify-between gap-2 rounded-[7px] px-2 py-1.5 text-left font-sans text-[11.5px] font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
             >
               <span className="inline-flex items-center gap-1.5">
                 <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />

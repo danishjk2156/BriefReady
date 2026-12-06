@@ -43,7 +43,7 @@ function ToolButton({ label, icon, onClick, onDark, disabled, pressed }: ToolBut
       onClick={onClick}
       disabled={disabled}
       aria-pressed={pressed}
-      className={`inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-[8px] border px-3 text-xs font-medium transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-45 sm:h-9 ${tone} ${on}`}
+      className={`inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-[7px] border px-2.5 text-[11.5px] font-medium transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-45 ${tone} ${on}`}
     >
       <span aria-hidden="true">{icon}</span>
       {label}
@@ -85,7 +85,7 @@ export function AtlasControls(p: AtlasControlsProps) {
               disabled={opt.disabled}
               aria-pressed={active}
               onClick={() => p.onModeChange(opt.id)}
-              className={`inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-[7px] px-3 text-xs font-semibold transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-40 sm:h-8 ${
+              className={`inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2.5 text-[11.5px] font-semibold transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-40 ${
                 active
                   ? 'bg-[var(--brand)] text-[var(--on-brand)]'
                   : p.onDark

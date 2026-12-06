@@ -24,9 +24,9 @@ export interface CameraRigProps {
   reducedMotion: boolean;
 }
 
-// Controlled isometric three-quarter architectural angle so hierarchy and depth read cleanly.
-const VIEW_DIRECTION = new Vector3(0.24, 0.28, 0.93).normalize();
-const FOCUS_DIRECTION = new Vector3(0.16, 0.18, 0.97).normalize();
+// Controlled isometric three-quarter architectural angle so the central hub and radial clusters separate cleanly.
+const VIEW_DIRECTION = new Vector3(0.22, 0.62, 0.75).normalize();
+const FOCUS_DIRECTION = new Vector3(0.16, 0.34, 0.92).normalize();
 const FOCUS_DISTANCE = 11.5;
 const SETTLE = 0.01;
 
