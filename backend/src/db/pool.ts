@@ -12,9 +12,16 @@ let poolInstance: Pool | null = null;
 
 export function getPool(): Pool {
   if (!poolInstance) {
-    poolInstance = env.DATABASE_URL
-      ? new Pool({ connectionString: env.DATABASE_URL })
-      : new Pool();
+    if (env.DATABASE_URL) {
+      const isSupabase = env.DATABASE_URL.includes('supabase');
+      poolInstance = new Pool({
+        connectionString: env.DATABASE_URL,
+        max: process.env.VERCEL ? 3 : 10,
+        ...(isSupabase ? { ssl: { rejectUnauthorized: false } } : {})
+      });
+    } else {
+      poolInstance = new Pool();
+    }
   }
   return poolInstance;
 }
