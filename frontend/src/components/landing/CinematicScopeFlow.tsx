@@ -2,10 +2,10 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
-import Link from 'next/link';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { ArrowRight, ChevronLeft, ChevronRight, MessageSquareQuote } from 'lucide-react';
+import { ChevronLeft, ChevronRight, MessageSquareQuote } from 'lucide-react';
+import { ButtonLink, getButtonClasses } from '@/components/ui/Button';
 import {
   ARCHITECTURAL_FLOW_MEDIA,
   CINEMATIC_CHAPTERS,
@@ -269,22 +269,22 @@ export function CinematicScopeFlow() {
       id="flow"
       ref={sectionRef}
       aria-label="BriefReady Architectural Visual Flow"
-      className="relative overflow-x-clip bg-[#15221F] text-[#F2EEE3]"
+      className="relative overflow-x-clip bg-[#171311] text-[#F4EFE8]"
     >
       {/* Single Pinned Cinematic Stage (Desktop ~350vh / Tablet ~250vh via GSAP ScrollTrigger) */}
       <div
         ref={stageRef}
         data-cinematic-stage="pinned"
-        className="relative z-0 isolate h-screen w-full overflow-hidden bg-[#15221F]"
+        className="relative z-0 isolate h-screen w-full overflow-hidden bg-[#171311]"
       >
         {/* Continuous Hairline Progress Bar */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 z-30 h-[2px] bg-[#263832]"
+          className="pointer-events-none absolute inset-x-0 top-0 z-30 h-[2px] bg-[#3B2C26]"
         >
           <div
             ref={progressBarRef}
-            className="h-full origin-left bg-[#D2AD70]"
+            className="h-full origin-left bg-[#F05A36]"
             style={{ transform: 'scaleX(0)' }}
           />
         </div>
@@ -322,7 +322,7 @@ export function CinematicScopeFlow() {
           className="pointer-events-none absolute inset-0"
           style={{
             background:
-              'linear-gradient(90deg, rgba(21,34,31,0.92) 0%, rgba(21,34,31,0.74) 28%, rgba(21,34,31,0.18) 54%, rgba(21,34,31,0.38) 100%)',
+              'linear-gradient(90deg, rgba(23,19,17,0.94) 0%, rgba(23,19,17,0.78) 30%, rgba(23,19,17,0.22) 56%, rgba(23,19,17,0.42) 100%)',
           }}
         />
         <div
@@ -330,40 +330,40 @@ export function CinematicScopeFlow() {
           className="pointer-events-none absolute inset-x-0 top-0 h-28"
           style={{
             background:
-              'linear-gradient(180deg, rgba(21,34,31,0.78) 0%, rgba(21,34,31,0) 100%)',
+              'linear-gradient(180deg, rgba(23,19,17,0.82) 0%, rgba(23,19,17,0) 100%)',
           }}
         />
 
         {/* Top Orientation Strip */}
-        <div className="pointer-events-none absolute inset-x-0 top-24 z-20 mx-auto flex max-w-[1280px] items-center justify-between gap-4 px-6 lg:px-8">
-          <div className="inline-flex items-center gap-2.5 border border-[#2B3E38] bg-[#15221F] px-3.5 py-1.5 font-mono text-[11px] font-medium tracking-[0.12em] text-[#B7C4BE]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#BF7658]" aria-hidden="true" />
+        <div className="pointer-events-none absolute inset-x-0 top-24 z-20 mx-auto flex max-w-[1320px] items-center justify-between gap-4 px-6 lg:px-10">
+          <div className="inline-flex items-center gap-2.5 border border-[#3B2C26] bg-[#171311] px-3.5 py-1.5 font-mono text-[11px] font-medium tracking-[0.12em] text-[#CBBDB3]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#F05A36]" aria-hidden="true" />
             <span>
               CHAPTER {chapter.number} / 05 · {chapter.label}
             </span>
           </div>
 
-          <div className="hidden items-center gap-2 border border-[#2B3E38] bg-[#15221F] px-3.5 py-1.5 font-mono text-[11px] tracking-[0.08em] text-[#9EB0A8] md:inline-flex">
+          <div className="hidden items-center gap-2 border border-[#3B2C26] bg-[#171311] px-3.5 py-1.5 font-mono text-[11px] tracking-[0.08em] text-[#A8988E] md:inline-flex">
             <span>SCROLL TO DIRECT SEQUENCE</span>
           </div>
         </div>
 
         {/* Editorial Side Overlay (Positioned in Left Architectural Negative Space) */}
-        <div className="relative z-20 mx-auto flex h-full max-w-[1280px] items-center justify-between px-6 pt-20 pb-10 lg:px-8">
-          <div className="w-full max-w-[390px] lg:max-w-[445px]">
+        <div className="relative z-20 mx-auto flex h-full max-w-[1320px] items-center justify-between px-6 pb-10 pt-20 lg:px-10">
+          <div className="w-full max-w-[400px] lg:max-w-[460px]">
             <div
               key={chapter.id}
-              className="border-l-2 border-[#C16A4A] bg-[#15221F]/95 px-6 py-6 shadow-[0_24px_56px_rgba(0,0,0,0.42)] transition-opacity duration-300 lg:px-7 lg:py-7"
+              className="border-l-2 border-[#B8422B] bg-[#171311]/95 px-6 py-6 shadow-[0_24px_56px_rgba(0,0,0,0.46)] transition-opacity duration-300 lg:px-7 lg:py-7"
             >
-              <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-[#D2AD70]">
+              <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-[#D5B46A]">
                 {chapter.metaTag}
               </p>
 
-              <h2 className="mt-3 font-editorial text-[34px] font-medium leading-[1.08] tracking-[-0.015em] text-[#F3EFE5] lg:text-[44px]">
+              <h2 className="mt-3 font-editorial text-[34px] font-medium leading-[1.04] tracking-[-0.02em] text-[#F4EFE8] lg:text-[44px]">
                 {chapter.headline}
               </h2>
 
-              <p className="mt-4 text-[15px] leading-[1.65] text-[#C8D3CE] lg:text-[16px]">
+              <p className="mt-4 text-[15px] leading-[1.65] text-[#CBBDB3] lg:text-[16px]">
                 {chapter.description}
               </p>
 
@@ -371,12 +371,12 @@ export function CinematicScopeFlow() {
               {chapter.modules ? (
                 <ul
                   aria-label="Structured requirement categories"
-                  className="mt-5 flex flex-wrap gap-2 border-t border-[#263832] pt-4"
+                  className="mt-5 flex flex-wrap gap-2 border-t border-[#3B2C26] pt-4"
                 >
                   {chapter.modules.map((mod) => (
                     <li
                       key={mod}
-                      className="border border-[#2D433C] bg-[#1B2A25] px-2.5 py-1 font-mono text-[11px] tracking-[0.04em] text-[#83B49B]"
+                      className="border border-[#42312A] bg-[#271C18] px-2.5 py-1 font-mono text-[11px] tracking-[0.04em] text-[#E5A18D]"
                     >
                       {mod}
                     </li>
@@ -386,8 +386,8 @@ export function CinematicScopeFlow() {
 
               {/* Chapter 01, 03, 05: Grounded Illustrative Footnote */}
               {chapter.illustrativeNote ? (
-                <div className="mt-5 border-t border-[#263832] pt-4">
-                  <p className="font-mono text-[12px] leading-[1.6] text-[#B4C2BC]">
+                <div className="mt-5 border-t border-[#3B2C26] pt-4">
+                  <p className="font-mono text-[12px] leading-[1.6] text-[#BFB0A6]">
                     {chapter.illustrativeNote}
                   </p>
                 </div>
@@ -397,23 +397,23 @@ export function CinematicScopeFlow() {
               {chapter.clarificationPreview ? (
                 <div
                   data-clarify-overlay="true"
-                  className="mt-5 border border-[#C16A4A]/55 bg-[#1B2A25] p-4"
+                  className="mt-5 border border-[#B8422B]/55 bg-[#271C18] p-4"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#D2AD70]">
-                      <MessageSquareQuote className="h-3.5 w-3.5 text-[#C16A4A]" aria-hidden="true" />
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#D5B46A]">
+                      <MessageSquareQuote className="h-3.5 w-3.5 text-[#F05A36]" aria-hidden="true" />
                       Illustrative Clarification
                     </span>
-                    <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#83B49B]">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-[#E5A18D]">
                       Open Decision
                     </span>
                   </div>
 
-                  <p className="mt-2.5 text-[14.5px] font-medium leading-[1.45] text-[#F3EFE5]">
+                  <p className="mt-2.5 text-[14.5px] font-medium leading-[1.45] text-[#F4EFE8]">
                     {chapter.clarificationPreview.question}
                   </p>
 
-                  <p className="mt-1.5 font-mono text-[11px] text-[#9EB0A8]">
+                  <p className="mt-1.5 font-mono text-[11px] text-[#BFB0A6]">
                     {chapter.clarificationPreview.sourceQuote}
                   </p>
 
@@ -421,9 +421,9 @@ export function CinematicScopeFlow() {
                     {chapter.clarificationPreview.options.map((option, idx) => (
                       <li
                         key={option}
-                        className="flex items-start gap-2 border border-[#2B3E38] bg-[#15221F] px-3 py-2 text-[12.5px] leading-[1.4] text-[#D7E0DC]"
+                        className="flex items-start gap-2 border border-[#3B2C26] bg-[#171311] px-3 py-2 text-[12.5px] leading-[1.4] text-[#E6DDD4]"
                       >
-                        <span className="font-mono text-[10.5px] text-[#D2AD70]">
+                        <span className="font-mono text-[10.5px] text-[#D5B46A]">
                           0{idx + 1}
                         </span>
                         <span>{option}</span>
@@ -434,14 +434,14 @@ export function CinematicScopeFlow() {
               ) : null}
 
               {/* Controls & Final CTA */}
-              <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[#263832] pt-5">
-                <div className="flex items-center gap-1.5">
+              <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[#3B2C26] pt-5">
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
                     aria-label="Previous chapter"
                     disabled={activeIndex === 0}
                     onClick={() => jumpToChapter(activeIndex - 1)}
-                    className="inline-flex h-9 w-9 items-center justify-center border border-[#2B3E38] bg-[#1B2A25] text-[#F3EFE5] transition-colors hover:border-[#83B49B] disabled:cursor-not-allowed disabled:opacity-35"
+                    className={getButtonClasses({ variant: 'icon', size: 'sm', surface: 'dark' })}
                   >
                     <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                   </button>
@@ -450,28 +450,20 @@ export function CinematicScopeFlow() {
                     aria-label="Next chapter"
                     disabled={isFinalChapter}
                     onClick={() => jumpToChapter(activeIndex + 1)}
-                    className="inline-flex h-9 w-9 items-center justify-center border border-[#2B3E38] bg-[#1B2A25] text-[#F3EFE5] transition-colors hover:border-[#83B49B] disabled:cursor-not-allowed disabled:opacity-35"
+                    className={getButtonClasses({ variant: 'icon', size: 'sm', surface: 'dark' })}
                   >
                     <ChevronRight className="h-4 w-4" aria-hidden="true" />
                   </button>
                 </div>
 
                 {isFinalChapter ? (
-                  <Link
-                    href="/workspace/new"
-                    className="inline-flex h-10 items-center gap-2 bg-[#246B59] px-5 text-[13.5px] font-semibold text-[#FCFAF5] transition-colors hover:bg-[#1B5546]"
-                  >
-                    <span>Build Your Scope Atlas</span>
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </Link>
+                  <ButtonLink href="/workspace/new" variant="marketingPrimary" size="sm">
+                    Build Your Scope Atlas
+                  </ButtonLink>
                 ) : (
-                  <Link
-                    href="/workspace/new"
-                    className="inline-flex h-9 items-center gap-1.5 border border-[#2B3E38] bg-[#1B2A25] px-3.5 text-[12.5px] font-medium text-[#D7E0DC] transition-colors hover:border-[#83B49B] hover:text-[#F3EFE5]"
-                  >
-                    <span>Open Workspace</span>
-                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  </Link>
+                  <ButtonLink href="/workspace/new" variant="secondary" surface="dark" size="sm">
+                    Open Workspace
+                  </ButtonLink>
                 )}
               </div>
             </div>
@@ -480,7 +472,7 @@ export function CinematicScopeFlow() {
           {/* Right Chapter Index Rail */}
           <nav
             aria-label="Architectural flow chapters"
-            className="hidden self-end border border-[#2B3E38] bg-[#15221F] p-2 lg:block"
+            className="hidden self-end border border-[#3B2C26] bg-[#171311] p-2 lg:block"
           >
             <ol className="space-y-1">
               {CINEMATIC_CHAPTERS.map((item, idx) => {
@@ -493,11 +485,11 @@ export function CinematicScopeFlow() {
                       aria-current={isActive ? 'step' : undefined}
                       className={`flex w-full items-center gap-3 px-3 py-2 text-left font-mono text-[11px] tracking-[0.1em] transition-colors ${
                         isActive
-                          ? 'bg-[#1B6B58] font-semibold text-[#F3EFE5]'
-                          : 'text-[#9EB0A8] hover:bg-[#1B2A25] hover:text-[#F3EFE5]'
+                          ? 'bg-[#B8422B] font-semibold text-[#F4EFE8]'
+                          : 'text-[#BFB0A6] hover:bg-[#271C18] hover:text-[#F4EFE8]'
                       }`}
                     >
-                      <span className={isActive ? 'text-[#D2AD70]' : 'text-[#6D8079]'}>
+                      <span className={isActive ? 'text-[#F4EFE8]' : 'text-[#8B786F]'}>
                         {item.number}
                       </span>
                       <span>{item.label}</span>
@@ -531,32 +523,32 @@ function StaticArchitecturalFlow({
       ref={sectionRef}
       aria-label="BriefReady Architectural Visual Flow"
       data-cinematic-stage="static"
-      className="bg-[#15221F] py-16 text-[#F3EFE5] sm:py-20"
+      className="bg-[#171311] py-16 text-[#F4EFE8] sm:py-20"
     >
       <div className="mx-auto max-w-[1160px] px-4 sm:px-6 lg:px-8">
         <div className="max-w-2xl">
-          <p className="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-[#D2AD70]">
+          <p className="font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-[#D5B46A]">
             {reducedMotion
               ? 'Architectural Flow · Reduced-Motion View'
               : 'Architectural Flow · Five-Stage Workflow'}
           </p>
-          <h2 className="mt-3 font-editorial text-[34px] font-medium leading-[1.1] tracking-[-0.015em] text-[#F3EFE5] sm:text-[42px]">
+          <h2 className="mt-3 font-editorial text-[36px] font-medium leading-[1.06] tracking-[-0.02em] text-[#F4EFE8] sm:text-[48px]">
             From scattered conversation to protected scope baseline.
           </h2>
         </div>
 
         {/* Full 16:9 Uncropped Architectural Frame */}
-        <figure className="mt-8 overflow-hidden border border-[#2B3E38] bg-[#1B2A25]">
-          <div className="relative aspect-video w-full bg-[#15221F]">
+        <figure className="mt-8 overflow-hidden border border-[#3B2C26] bg-[#271C18]">
+          <div className="relative aspect-video w-full bg-[#171311]">
             <Image
               src={ARCHITECTURAL_FLOW_MEDIA.completePosterSrc}
-              alt="BriefReady dark forest marble architectural modules connected by copper evidence channels"
+              alt="BriefReady architectural scope modules connected by evidence channels"
               fill
               sizes="(max-width: 1160px) 100vw, 1160px"
               className="object-contain"
             />
           </div>
-          <figcaption className="flex flex-wrap items-center justify-between gap-2 border-t border-[#263832] px-4 py-2.5 font-mono text-[11px] text-[#9EB0A8]">
+          <figcaption className="flex flex-wrap items-center justify-between gap-2 border-t border-[#3B2C26] px-4 py-2.5 font-mono text-[11px] text-[#BFB0A6]">
             <span>ILLUSTRATIVE ARCHITECTURAL OVERVIEW · CAPTURE → PROTECT</span>
             <span>NO SCROLL LOCK</span>
           </figcaption>
@@ -567,46 +559,46 @@ function StaticArchitecturalFlow({
           {CINEMATIC_CHAPTERS.map((chapter) => (
             <li
               key={chapter.id}
-              className="flex flex-col justify-between border border-[#2B3E38] bg-[#1B2A25] p-5"
+              className="flex flex-col justify-between border border-[#3B2C26] bg-[#271C18] p-5"
             >
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[11px] font-semibold tracking-[0.14em] text-[#D2AD70]">
+                  <span className="font-mono text-[11px] font-semibold tracking-[0.14em] text-[#D5B46A]">
                     {chapter.number} · {chapter.label}
                   </span>
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#C16A4A]" aria-hidden="true" />
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#F05A36]" aria-hidden="true" />
                 </div>
 
-                <h3 className="mt-3 font-editorial text-[24px] font-medium leading-[1.16] text-[#F3EFE5]">
+                <h3 className="mt-3 font-editorial text-[24px] font-medium leading-[1.16] text-[#F4EFE8]">
                   {chapter.headline}
                 </h3>
 
-                <p className="mt-2.5 text-[14.5px] leading-[1.6] text-[#C8D3CE]">
+                <p className="mt-2.5 text-[14.5px] leading-[1.6] text-[#CBBDB3]">
                   {chapter.description}
                 </p>
 
                 {chapter.modules ? (
-                  <p className="mt-3 border-t border-[#263832] pt-3 font-mono text-[11px] text-[#83B49B]">
+                  <p className="mt-3 border-t border-[#3B2C26] pt-3 font-mono text-[11px] text-[#E5A18D]">
                     {chapter.modules.join(' · ')}
                   </p>
                 ) : null}
 
                 {chapter.clarificationPreview ? (
-                  <div className="mt-4 border border-[#C16A4A]/50 bg-[#15221F] p-3.5">
-                    <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#D2AD70]">
+                  <div className="mt-4 border border-[#B8422B]/50 bg-[#171311] p-3.5">
+                    <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#D5B46A]">
                       Illustrative Clarification
                     </p>
-                    <p className="mt-1.5 text-[13.5px] font-medium text-[#F3EFE5]">
+                    <p className="mt-1.5 text-[13.5px] font-medium text-[#F4EFE8]">
                       {chapter.clarificationPreview.question}
                     </p>
-                    <p className="mt-1 font-mono text-[11px] text-[#9EB0A8]">
+                    <p className="mt-1 font-mono text-[11px] text-[#BFB0A6]">
                       {chapter.clarificationPreview.sourceQuote}
                     </p>
                   </div>
                 ) : null}
 
                 {chapter.illustrativeNote ? (
-                  <p className="mt-3 border-t border-[#263832] pt-3 font-mono text-[11.5px] leading-[1.55] text-[#9EB0A8]">
+                  <p className="mt-3 border-t border-[#3B2C26] pt-3 font-mono text-[11.5px] leading-[1.55] text-[#BFB0A6]">
                     {chapter.illustrativeNote}
                   </p>
                 ) : null}
@@ -615,17 +607,13 @@ function StaticArchitecturalFlow({
           ))}
         </ol>
 
-        <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-[#263832] pt-6">
-          <p className="font-mono text-[12px] text-[#9EB0A8]">
+        <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-[#3B2C26] pt-6">
+          <p className="font-mono text-[12px] text-[#BFB0A6]">
             Ready to map your real project requirements with verified evidence?
           </p>
-          <Link
-            href="/workspace/new"
-            className="inline-flex h-11 items-center gap-2 bg-[#1B6B58] px-6 text-[14px] font-semibold text-[#F3EFE5] transition-colors hover:bg-[#145445]"
-          >
-            <span>Build Your Scope Atlas</span>
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </Link>
+          <ButtonLink href="/workspace/new" variant="marketingPrimary" size="md">
+            Build Your Scope Atlas
+          </ButtonLink>
         </div>
       </div>
     </section>

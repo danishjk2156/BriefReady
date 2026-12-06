@@ -1,7 +1,6 @@
 export const LANDING_LINKS = [
-  { href: '/', label: 'Title' },
-  { href: '/#how-it-works', label: 'Details' },
-  { href: '/workspace', label: 'Main' },
-  { href: '/workflow-3d', label: '3D Workflow' },
-  { href: '/#trust', label: 'Extra Details' },
+  { href: '/#flow', label: 'Workflow' },
+  { href: '/#scope-atlas', label: 'Scope Atlas' },
+  { href: '/#how-it-works', label: 'Capabilities' },
+  { href: '/#trust', label: 'Trust' },
 ] as const;

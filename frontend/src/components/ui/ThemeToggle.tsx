@@ -3,12 +3,15 @@
 import React from 'react';
 import { Moon, Sun } from 'lucide-react';
 import { useTheme } from '@/components/ui/ThemeProvider';
+import { getButtonClasses, type ButtonSurface } from '@/components/ui/Button';
 
 export interface ThemeToggleProps {
   className?: string;
+  surface?: ButtonSurface;
+  size?: 'sm' | 'md';
 }
 
-export function ThemeToggle({ className = '' }: ThemeToggleProps) {
+export function ThemeToggle({ className = '', surface = 'light', size = 'sm' }: ThemeToggleProps) {
   const { theme, toggleTheme } = useTheme();
 
   return (
@@ -16,9 +19,9 @@ export function ThemeToggle({ className = '' }: ThemeToggleProps) {
       type="button"
       onClick={toggleTheme}
       aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-      className={`inline-flex h-11 w-11 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] ${className}`}
+      className={getButtonClasses({ variant: 'icon', size, surface, className })}
     >
-      {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+      {theme === 'dark' ? <Sun className="h-4 w-4" aria-hidden="true" /> : <Moon className="h-4 w-4" aria-hidden="true" />}
     </button>
   );
 }

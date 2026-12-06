@@ -37,7 +37,7 @@ export function SectionHeading({ title, lead, tone = 'light', className = '' }: 
   const leadColor = tone === 'ink' ? 'text-[var(--on-ink-muted)]' : 'text-[var(--text-secondary)]';
   return (
     <div className={`max-w-3xl ${className}`}>
-      <h2 className="font-editorial text-[34px] font-medium leading-[1.08] tracking-[-0.015em] sm:text-[44px]">
+      <h2 className="font-editorial text-[36px] font-medium leading-[1.03] tracking-[-0.025em] sm:text-[48px] lg:text-[56px]">
         {title}
       </h2>
       {lead ? <p className={`mt-4 font-sans text-[16.5px] leading-[1.65] ${leadColor}`}>{lead}</p> : null}

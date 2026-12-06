@@ -1,31 +1,27 @@
 import React from 'react';
-import Link from 'next/link';
-import { ArrowRight } from 'lucide-react';
+import { ButtonLink } from '@/components/ui/Button';
 
 export function FinalCta() {
   return (
-    <section className="ink-section border-t border-[var(--ink-border)]">
-      <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6 sm:py-28">
-        <p className="text-[11.5px] font-semibold uppercase tracking-[0.16em] text-[#35CCB8]">
+    <section className="ink-section border-t border-[#3B2C26]">
+      <div className="mx-auto max-w-[1320px] px-5 py-20 sm:px-8 sm:py-28 lg:px-10">
+        <p className="font-mono text-[11.5px] font-medium uppercase tracking-[0.16em] text-[#E5A18D]">
           BriefReady — See the Scope. Understand the Details. Protect the Agreement.
         </p>
-        <h2 className="mt-4 max-w-3xl font-display text-[36px] font-bold leading-[1.08] tracking-[-0.03em] text-[var(--on-ink)] sm:text-[50px]">
+        <h2 className="mt-5 max-w-3xl font-editorial text-[42px] font-medium leading-[1.02] tracking-[-0.025em] text-[#F4EFE8] sm:text-[56px] lg:text-[64px]">
           From one informal client message to a scope you can{' '}
-          <span className="font-serif text-[1.12em] font-normal italic text-[#45D6C3]">
-            defend.
-          </span>
+          <em className="font-normal italic text-[#D5B46A]">defend.</em>
         </h2>
-        <p className="mt-4 max-w-xl text-[17px] leading-[1.65] text-[var(--on-ink-muted)]">
+        <p className="mt-5 max-w-xl font-sans text-[16.5px] leading-[1.65] text-[#CBBDB3]">
           Start with what your client actually said — map every requirement into a live 3D Scope Atlas in seconds.
         </p>
-        <div className="mt-9 flex flex-col gap-3 sm:flex-row">
-          <Link
-            href="/workspace"
-            className="inline-flex h-12 items-center justify-center gap-2 rounded-[10px] bg-[var(--brand)] px-7 text-[15px] font-semibold text-[var(--on-brand)] transition-colors duration-200 hover:bg-[var(--brand-hover)]"
-          >
-            Open Workspace
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </Link>
+        <div className="mt-9 flex flex-wrap items-center gap-3.5">
+          <ButtonLink href="/workspace" variant="marketingPrimary" size="md">
+            Build Your Scope Atlas
+          </ButtonLink>
+          <ButtonLink href="/workspace/new" variant="secondary" surface="dark" size="lg" className="h-[52px]">
+            Start Blank Audit
+          </ButtonLink>
         </div>
       </div>
     </section>

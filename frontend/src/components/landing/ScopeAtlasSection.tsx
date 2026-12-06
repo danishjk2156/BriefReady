@@ -80,12 +80,12 @@ export function ScopeAtlasSection() {
         lead="Inspired by prompt-to-3D workspaces and visual graph explorers: type any client request below to generate a live, interactive 3D Scope Atlas — complete with search, status filters, dependency links, and Timeline view."
       />
 
-      {/* Illoca-Plamo inspired Prompt -> Live Editable 3D Scope bar */}
-      <div className="mt-8 rounded-[16px] border border-[#2C3538] bg-[#141819] p-4 text-[#F1F2EE] shadow-[0_14px_34px_rgba(20,24,25,0.16)] sm:p-5">
+      {/* Prompt -> Live Editable 3D Scope bar */}
+      <div className="mt-8 rounded-[16px] border border-[#3B2C26] bg-[#171311] p-4 text-[#F4EFE8] shadow-[0_14px_34px_rgba(23,19,17,0.18)] sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="inline-flex items-center gap-2 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#2BC0AE]">
+          <p className="inline-flex items-center gap-2 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#E5A18D]">
             <span
-              className={`h-2 w-2 rounded-full ${backendOnline ? 'bg-emerald-400' : 'bg-[#6F7B78]'}`}
+              className={`h-2 w-2 rounded-full ${backendOnline ? 'bg-[#D8DC79]' : 'bg-[#7A6E68]'}`}
               aria-hidden="true"
             />
             {backendOnline
@@ -94,12 +94,12 @@ export function ScopeAtlasSection() {
           </p>
           {liveBrief ? (
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full border border-[#26845D]/40 bg-[#26845D]/20 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#A5DDB4]">
+              <span className="rounded-full border border-[#D8DC79]/40 bg-[#D8DC79]/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#D8DC79]">
                 LIVE BRIEF · {liveBrief.readinessScore}% READY
               </span>
               <Link
                 href={`/brief/${liveBrief.id}?view=atlas`}
-                className="inline-flex items-center gap-1 rounded-[8px] bg-[var(--brand)] px-3 py-1 text-xs font-semibold text-[var(--on-brand)] hover:bg-[var(--brand-hover)]"
+                className="inline-flex h-8 items-center gap-1 rounded-[8px] bg-[var(--brand)] px-3 text-xs font-semibold text-[var(--on-brand)] hover:bg-[var(--brand-hover)]"
               >
                 Open Full Workspace
                 <ArrowRight className="h-3 w-3" aria-hidden="true" />
@@ -107,7 +107,7 @@ export function ScopeAtlasSection() {
               <button
                 type="button"
                 onClick={resetToSample}
-                className="inline-flex items-center gap-1 rounded-full border border-[#30393C] px-2.5 py-1 text-xs text-[#A7AFAB] hover:text-[#F1F2EE]"
+                className="inline-flex items-center gap-1 rounded-full border border-[#3B2C26] px-2.5 py-1 text-xs text-[#BFB0A6] hover:text-[#F4EFE8]"
               >
                 <RotateCcw className="h-3 w-3" aria-hidden="true" />
                 Reset
@@ -135,19 +135,15 @@ export function ScopeAtlasSection() {
             }}
             placeholder='Try: "Build a modern bakery website ASAP with 5 pages and online menu..."'
             aria-label="Client project request for live 3D Scope Atlas"
-            className="h-11 flex-1 rounded-[10px] border border-[#2E383B] bg-[#1C2325] px-3.5 text-sm text-[#F1F2EE] placeholder:text-[#7E8986] focus:border-[#2BC0AE] focus:outline-none"
+            className="h-11 flex-1 rounded-[10px] border border-[#3D2E27] bg-[#271C18] px-3.5 text-sm text-[#F4EFE8] placeholder:text-[#9D8D82] focus:border-[#F05A36] focus:outline-none"
           />
-          <Button
-            type="submit"
-            isLoading={isBuilding}
-            className="h-11 rounded-[10px] bg-[var(--brand)] px-5 font-semibold text-[var(--on-brand)] hover:bg-[var(--brand-hover)]"
-          >
+          <Button type="submit" variant="appPrimary" size="md" isLoading={isBuilding}>
             Build Live 3D Scope
           </Button>
         </form>
 
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
-          <span className="font-mono text-[10px] uppercase tracking-wider text-[#8F9A97]">
+          <span className="font-mono text-[10px] uppercase tracking-wider text-[#A8988E]">
             Try one:
           </span>
           {PRESET_PROMPTS.map((sample) => (
@@ -158,7 +154,7 @@ export function ScopeAtlasSection() {
                 setPrompt(sample);
                 void buildLiveAtlas(sample);
               }}
-              className="max-w-full truncate rounded-full border border-[#2E383B] bg-[#1B2224] px-3 py-1 text-xs text-[#CBD3D0] transition-colors hover:border-[#2BC0AE] hover:text-[#F1F2EE]"
+              className="max-w-full truncate rounded-full border border-[#3D2E27] bg-[#271C18] px-3 py-1 text-xs text-[#D5C8BF] transition-colors hover:border-[#E5A18D] hover:text-[#F4EFE8]"
             >
               {sample.length > 54 ? `${sample.slice(0, 54)}…` : sample}
             </button>
@@ -166,7 +162,7 @@ export function ScopeAtlasSection() {
         </div>
 
         {error ? (
-          <p role="alert" className="mt-2.5 text-xs font-medium text-[#F4A39A]">
+          <p role="alert" className="mt-2.5 text-xs font-medium text-[#F2A493]">
             {error}
           </p>
         ) : null}

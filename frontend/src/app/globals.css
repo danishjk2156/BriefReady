@@ -3,153 +3,192 @@
 @tailwind utilities;
 
 /*
- * BriefReady design tokens.
- * Status semantics are fixed across the whole app:
- *   confirmed (green)  unclear (amber)  missing (neutral grey, dashed)
- *   danger (red: out-of-scope, conflict, high priority, errors)
- *   proposed (blue)
- * "Missing" and "Out-of-scope" must never share a style.
+ * BriefReady — Ember / Smoked Umber Design System & Editorial Typography Scale.
+ * Approved Palette:
+ *   Obsidian:        #171311
+ *   Roasted Cocoa:   #271C18
+ *   Oxblood:         #702A26
+ *   Burnt Vermilion: #B8422B
+ *   Signal Orange:   #F05A36
+ *   Dusty Peach:     #E5A18D
+ *   Warm Linen:      #F4EFE8
+ *   Muted Brass:     #D5B46A
+ *   Acid Citron:     #D8DC79
+ *
+ * Status semantics remain strictly distinct across light, dark, and 3D views:
+ *   confirmed (grounded olive-sage)  unclear (muted brass)  missing (warm neutral grey, dashed)
+ *   danger / conflict / out-of-scope (oxblood / burnt vermilion)  proposed (slate)
+ * "Missing" and "Out-of-scope" never share a style.
  */
 :root {
   color-scheme: light;
-  --bg-app: #F2EEE3;
-  --bg-canvas: #F2EEE3;
-  --bg-surface: #FCFAF5;
-  --bg-subtle: #E7E1D3;
-  --text-primary: #15221F;
-  --text-secondary: #495A54;
-  --text-muted: #5F6F69;
-  --border: #DDD6C6;
-  --border-strong: #C5BDAB;
-  --brand: #246B59;
-  --brand-hover: #1B5546;
-  --brand-soft: #DFECE6;
-  --brand-highlight: #92AE9B;
-  --on-brand: #FCFAF5;
-  --sage: #92AE9B;
-  --copper: #BF7658;
-  --copper-soft: #F6E7E0;
-  --brass: #D0B17C;
-  --brass-soft: #F5EDDE;
-  --brass-text: #725420;
-  --amber: #D0B17C;
-  --amber-soft: #F5EDDE;
-  --accent-tertiary: #58738E;
-  --accent-tertiary-soft: #E5ECF1;
-  --accent-tertiary-border: #9AB1C4;
-  --ink: #15221F;
-  --ink-raised: #1B2A25;
-  --on-ink: #F2EEE3;
-  --on-ink-muted: #A6B5AE;
-  --ink-border: #2B3E38;
-  --danger: #B34E3C;
-  --danger-soft: #F7E6E0;
 
-  --tier-confirmed-bg: #E3EFE9;
-  --tier-confirmed-text: #164C3D;
-  --tier-confirmed-border: #92AE9B;
+  /* Core Ember / Smoked Umber palette */
+  --ember-obsidian: #171311;
+  --ember-cocoa: #271C18;
+  --ember-oxblood: #702A26;
+  --ember-vermilion: #B8422B;
+  --ember-signal: #F05A36;
+  --ember-peach: #E5A18D;
+  --ember-linen: #F4EFE8;
+  --ember-brass: #D5B46A;
+  --ember-citron: #D8DC79;
 
-  --tier-unclear-bg: #F6EFE1;
-  --tier-unclear-text: #725420;
-  --tier-unclear-border: #D0B17C;
+  /* Editorial Typography Scale */
+  --type-hero: clamp(3rem, 6.2vw, 6rem); /* 48px mobile -> 76–96px desktop */
+  --type-section: clamp(2.25rem, 4.1vw, 3.75rem); /* 36px -> 48–60px */
+  --type-page: clamp(2.125rem, 2.8vw, 2.625rem); /* 34px -> 36–42px */
+  --type-workspace: clamp(1.5rem, 1.9vw, 1.875rem); /* 24–30px */
+  --type-card: 1.0625rem; /* 17px (16–18px) */
+  --type-body: 1rem; /* 16px (15–17px) */
+  --type-meta: 0.71875rem; /* 11.5px (11–12px) */
 
-  --tier-missing-bg: #EAE5DA;
-  --tier-missing-text: #4D524C;
-  --tier-missing-border: #B8B3A7;
+  /* Restrained Warm Linen application surfaces */
+  --bg-app: #F4EFE8;
+  --bg-canvas: #F4EFE8;
+  --bg-surface: #FBF8F3;
+  --bg-subtle: #EAE2D7;
+  --text-primary: #171311;
+  --text-secondary: #534640;
+  --text-muted: #76675F;
+  --border: #DED4C7;
+  --border-strong: #C7B9A8;
 
-  --tier-danger-bg: #F7E6E0;
-  --tier-danger-text: #7D2D1F;
-  --tier-danger-border: #BF7658;
+  /* Application primary accent: Burnt Vermilion */
+  --brand: #B8422B;
+  --brand-hover: #9C3420;
+  --brand-signal: #F05A36;
+  --brand-soft: #F7E5DF;
+  --brand-highlight: #E5A18D;
+  --on-brand: #FBF8F3;
 
-  --tier-proposed-bg: #E5ECF1;
-  --tier-proposed-text: #2E4963;
-  --tier-proposed-border: #9AB1C4;
+  --sage: #D8DC79;
+  --copper: #B8422B;
+  --copper-soft: #F7E5DF;
+  --brass: #D5B46A;
+  --brass-soft: #F8F0DC;
+  --brass-text: #70531A;
+  --amber: #D5B46A;
+  --amber-soft: #F8F0DC;
+  --accent-tertiary: #566E82;
+  --accent-tertiary-soft: #E7EDF2;
+  --accent-tertiary-border: #9CB1C2;
 
-  --shadow-float: 0 12px 32px rgba(21, 34, 31, 0.1);
+  /* Editorial Dark Ink Surfaces */
+  --ink: #171311;
+  --ink-raised: #271C18;
+  --on-ink: #F4EFE8;
+  --on-ink-muted: #BFB0A6;
+  --ink-border: #3B2C26;
+  --danger: #9E2E24;
+  --danger-soft: #F8E3DF;
+
+  --tier-confirmed-bg: #E6EFE9;
+  --tier-confirmed-text: #1F4E38;
+  --tier-confirmed-border: #8FB29C;
+
+  --tier-unclear-bg: #F8F0DC;
+  --tier-unclear-text: #70531A;
+  --tier-unclear-border: #D5B46A;
+
+  --tier-missing-bg: #ECE6DE;
+  --tier-missing-text: #544D47;
+  --tier-missing-border: #BEB4A9;
+
+  --tier-danger-bg: #F8E3DF;
+  --tier-danger-text: #702A26;
+  --tier-danger-border: #B8422B;
+
+  --tier-proposed-bg: #E7EDF2;
+  --tier-proposed-text: #2F495E;
+  --tier-proposed-border: #9CB1C2;
+
+  --shadow-float: 0 12px 32px rgba(23, 19, 17, 0.12);
 }
 
 .dark {
   color-scheme: dark;
-  --bg-app: #15221F;
-  --bg-canvas: #15221F;
-  --bg-surface: #1B2A25;
-  --bg-subtle: #23352F;
-  --text-primary: #F2EEE3;
-  --text-secondary: #B7C4BE;
-  --text-muted: #90A19A;
-  --border: #2C3E38;
-  --border-strong: #3C524B;
-  --brand: #92AE9B;
-  --brand-hover: #A6C0AE;
-  --brand-soft: rgba(146, 174, 155, 0.16);
-  --brand-highlight: #92AE9B;
-  --on-brand: #111D1A;
-  --sage: #92AE9B;
-  --copper: #BF7658;
-  --copper-soft: rgba(191, 118, 88, 0.18);
-  --brass: #D0B17C;
-  --brass-soft: rgba(208, 177, 124, 0.16);
-  --brass-text: #E6CFA3;
-  --amber: #D0B17C;
-  --amber-soft: rgba(208, 177, 124, 0.16);
-  --accent-tertiary: #87A3BC;
-  --accent-tertiary-soft: rgba(135, 163, 188, 0.15);
-  --accent-tertiary-border: rgba(135, 163, 188, 0.36);
-  --ink: #111C19;
-  --ink-raised: #182722;
-  --on-ink: #F2EEE3;
-  --on-ink-muted: #A6B5AE;
-  --ink-border: #293B35;
-  --danger: #DF8D77;
-  --danger-soft: rgba(191, 118, 88, 0.18);
+  --bg-app: #171311;
+  --bg-canvas: #171311;
+  --bg-surface: #221916;
+  --bg-subtle: #2D211D;
+  --text-primary: #F4EFE8;
+  --text-secondary: #CBBDB3;
+  --text-muted: #9D8D82;
+  --border: #3A2B25;
+  --border-strong: #4E3B33;
+  --brand: #B8422B;
+  --brand-hover: #F05A36;
+  --brand-signal: #F05A36;
+  --brand-soft: rgba(184, 66, 43, 0.2);
+  --brand-highlight: #E5A18D;
+  --on-brand: #FBF8F3;
+  --sage: #D8DC79;
+  --copper: #E5A18D;
+  --copper-soft: rgba(184, 66, 43, 0.2);
+  --brass: #D5B46A;
+  --brass-soft: rgba(213, 180, 106, 0.16);
+  --brass-text: #E9D29B;
+  --amber: #D5B46A;
+  --amber-soft: rgba(213, 180, 106, 0.16);
+  --accent-tertiary: #8EA8BE;
+  --accent-tertiary-soft: rgba(142, 168, 190, 0.16);
+  --accent-tertiary-border: rgba(142, 168, 190, 0.36);
+  --ink: #171311;
+  --ink-raised: #271C18;
+  --on-ink: #F4EFE8;
+  --on-ink-muted: #BFB0A6;
+  --ink-border: #3B2C26;
+  --danger: #F07B63;
+  --danger-soft: rgba(184, 66, 43, 0.22);
 
-  --tier-confirmed-bg: rgba(146, 174, 155, 0.16);
-  --tier-confirmed-text: #BDD8C6;
-  --tier-confirmed-border: rgba(146, 174, 155, 0.4);
+  --tier-confirmed-bg: rgba(216, 220, 121, 0.12);
+  --tier-confirmed-text: #DCE096;
+  --tier-confirmed-border: rgba(216, 220, 121, 0.36);
 
-  --tier-unclear-bg: rgba(208, 177, 124, 0.16);
-  --tier-unclear-text: #E6CFA3;
-  --tier-unclear-border: rgba(208, 177, 124, 0.42);
+  --tier-unclear-bg: rgba(213, 180, 106, 0.16);
+  --tier-unclear-text: #ECD59E;
+  --tier-unclear-border: rgba(213, 180, 106, 0.42);
 
-  --tier-missing-bg: rgba(154, 158, 150, 0.13);
-  --tier-missing-text: #C5C7C0;
-  --tier-missing-border: rgba(184, 180, 168, 0.34);
+  --tier-missing-bg: rgba(176, 164, 155, 0.12);
+  --tier-missing-text: #CFC4BC;
+  --tier-missing-border: rgba(190, 180, 169, 0.34);
 
-  --tier-danger-bg: rgba(191, 118, 88, 0.18);
-  --tier-danger-text: #ECA894;
-  --tier-danger-border: rgba(191, 118, 88, 0.44);
+  --tier-danger-bg: rgba(184, 66, 43, 0.2);
+  --tier-danger-text: #F2A493;
+  --tier-danger-border: rgba(240, 90, 54, 0.48);
 
-  --tier-proposed-bg: rgba(135, 163, 188, 0.16);
-  --tier-proposed-text: #B8CDE0;
-  --tier-proposed-border: rgba(135, 163, 188, 0.36);
+  --tier-proposed-bg: rgba(142, 168, 190, 0.16);
+  --tier-proposed-text: #C0D3E3;
+  --tier-proposed-border: rgba(142, 168, 190, 0.36);
 
-  --shadow-float: 0 14px 36px rgba(0, 0, 0, 0.45);
+  --shadow-float: 0 14px 36px rgba(0, 0, 0, 0.5);
 }
 
 /*
- * Scope Atlas — Forest Ink / Verdigris / Warm Paper / Muted Brass / Oxidised Copper.
+ * Scope Atlas — Obsidian / Roasted Cocoa / Warm Linen / Burnt Vermilion / Muted Brass / Acid Citron.
  */
 :root {
-  --atlas-bg: #15221F;
-  --atlas-surface: #1B2A25;
-  --atlas-grid: #20322D;
-  --atlas-grid-major: #2B403A;
-  --atlas-card: #FCFAF5;
-  --atlas-card-ink: #15221F;
-  --atlas-card-muted: #586862;
-  --atlas-edge: #5D746C;
-  --atlas-edge-strong: #92AE9B;
-  --atlas-primary: #246B59;
-  --atlas-sage: #92AE9B;
-  --atlas-brass: #D0B17C;
-  --atlas-copper: #BF7658;
-  --atlas-confirmed: #246B59;
-  --atlas-unclear: #D0B17C;
-  --atlas-missing: #7C7E77;
-  --atlas-conflict: #BF7658;
-  --atlas-proposed: #58738E;
-  --atlas-superseded: #6E7571;
-  --atlas-excluded: #76667E;
+  --atlas-bg: #171311;
+  --atlas-surface: #271C18;
+  --atlas-grid: #2A1E1A;
+  --atlas-grid-major: #3D2C26;
+  --atlas-card: #FBF8F3;
+  --atlas-card-ink: #171311;
+  --atlas-card-muted: #6C5D55;
+  --atlas-edge: #6E584E;
+  --atlas-edge-strong: #E5A18D;
+  --atlas-primary: #B8422B;
+  --atlas-sage: #D8DC79;
+  --atlas-brass: #D5B46A;
+  --atlas-copper: #F05A36;
+  --atlas-confirmed: #3B7A57;
+  --atlas-unclear: #D5B46A;
+  --atlas-missing: #827871;
+  --atlas-conflict: #B8422B;
+  --atlas-proposed: #566E82;
+  --atlas-superseded: #7A6E68;
+  --atlas-excluded: #702A26;
 }
 
 @keyframes atlas-in {
@@ -171,17 +210,17 @@
 
 @keyframes atlas-status-pulse {
   0% {
-    box-shadow: 0 0 0 0 rgba(146, 174, 155, 0.72), 0 8px 22px rgba(0, 0, 0, 0.38);
+    box-shadow: 0 0 0 0 rgba(240, 90, 54, 0.65), 0 8px 22px rgba(0, 0, 0, 0.42);
     transform: scale(1.04);
   }
 
   55% {
-    box-shadow: 0 0 0 10px rgba(146, 174, 155, 0), 0 8px 22px rgba(0, 0, 0, 0.38);
+    box-shadow: 0 0 0 10px rgba(240, 90, 54, 0), 0 8px 22px rgba(0, 0, 0, 0.42);
     transform: scale(1);
   }
 
   100% {
-    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
     transform: scale(1);
   }
 }
@@ -259,14 +298,13 @@
 }
 
 @keyframes voicePulse {
-
   0%,
   100% {
-    box-shadow: 0 0 0 0 rgba(180, 35, 24, 0.4);
+    box-shadow: 0 0 0 0 rgba(184, 66, 43, 0.45);
   }
 
   50% {
-    box-shadow: 0 0 0 8px rgba(180, 35, 24, 0);
+    box-shadow: 0 0 0 8px rgba(184, 66, 43, 0);
   }
 }
 
@@ -293,32 +331,40 @@
   animation: shimmer 1.5s infinite linear;
 }
 
-/* Marketing surfaces — Restrained Forest Ink + Verdigris + Brass */
-.ink-section {
+/* Selective warm Ember gradient — reserved exclusively for the landing hero */
+.hero-ember-surface {
   color-scheme: dark;
-  background-color: var(--ink);
-  color: var(--on-ink);
+  background-color: #171311;
+  color: #F4EFE8;
   background-image:
-    radial-gradient(ellipse 64% 52% at 72% 18%, rgba(27, 107, 88, 0.16), transparent 66%),
-    radial-gradient(ellipse 52% 44% at 18% 88%, rgba(210, 173, 112, 0.07), transparent 66%);
+    radial-gradient(ellipse 64% 58% at 76% 36%, rgba(184, 66, 43, 0.25), rgba(112, 42, 38, 0.14) 44%, transparent 72%),
+    radial-gradient(ellipse 46% 42% at 14% 88%, rgba(112, 42, 38, 0.18), transparent 68%),
+    linear-gradient(155deg, #171311 0%, #231916 52%, #171311 100%);
 }
 
-/* Crisp, solid architectural surfaces (zero glassmorphism) */
+/* Restrained Obsidian marketing sections (no loud gradients) */
+.ink-section {
+  color-scheme: dark;
+  background-color: #171311;
+  color: #F4EFE8;
+}
+
+/* Solid architectural dark surfaces */
 .stage-shell {
   color-scheme: dark;
-  background-color: #15221F;
-  border: 1px solid #2A3D37;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
+  background-color: #171311;
+  border: 1px solid #3B2C26;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.34);
 }
 
 .stage-pane {
-  background-color: #1B2A25;
-  border: 1px solid #2D423B;
+  background-color: #271C18;
+  border: 1px solid #3D2D27;
 }
 
 .stage-card {
-  background-color: #162320;
-  border: 1px solid #293B35;
+  background-color: #1E1613;
+  border: 1px solid #382923;
 }
 
 .reveal {

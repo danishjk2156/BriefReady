@@ -78,7 +78,7 @@ export function WorkspaceShowcase() {
           <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--brand)]">
             Raw Message → Project Requirement Audit
           </p>
-          <h2 className="mt-3 font-editorial text-[34px] font-medium leading-[1.1] tracking-[-0.015em] text-[var(--text-primary)] sm:text-[42px]">
+          <h2 className="mt-3 font-editorial text-[36px] font-medium leading-[1.03] tracking-[-0.025em] text-[var(--text-primary)] sm:text-[48px] lg:text-[54px]">
             Every claim traced back to exact words in the client&apos;s request.
           </h2>
           <p className="mt-3 text-[16px] leading-[1.65] text-[var(--text-secondary)]">
@@ -91,17 +91,17 @@ export function WorkspaceShowcase() {
         <ScrollDepthStage className="mt-10">
           <div className="stage-shell dark overflow-hidden rounded-[18px] p-4 sm:p-6">
             {/* Clean Top Bar */}
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-[#252d2f] pb-4">
-              <div className="flex flex-wrap items-center gap-2.5 text-xs text-[#F1F2EE]">
-                <span className="font-display text-sm font-bold">{CANONICAL_DEMO_TITLE}</span>
-                <span className="font-mono text-[11px] text-[#8A9491]">{CANONICAL_DEMO_PROJECT_ID}</span>
-                <span className="rounded-full border border-[#2F3A3D] bg-[#171C1E] px-2.5 py-0.5 font-mono text-[10px] text-[#B0BAB7]">
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-[#3B2C26] pb-4">
+              <div className="flex flex-wrap items-center gap-2.5 text-xs text-[#F4EFE8]">
+                <span className="font-sans text-sm font-semibold">{CANONICAL_DEMO_TITLE}</span>
+                <span className="font-mono text-[11px] text-[#9D8D82]">{CANONICAL_DEMO_PROJECT_ID}</span>
+                <span className="rounded-full border border-[#3D2D27] bg-[#271C18] px-2.5 py-0.5 font-mono text-[10px] text-[#CBBDB3]">
                   Illustrative sample · not live AI output
                 </span>
               </div>
-              <div className="flex items-center gap-3 font-mono text-[11px] text-[#9EB0A8]">
-                <span className="text-[#92AE9B]">{readiness.confirmedCount} Confirmed</span>
-                <span className="text-[#D0B17C]">{readiness.unclearCount} Unclear</span>
+              <div className="flex items-center gap-3 font-mono text-[11px] text-[#BFB0A6]">
+                <span className="text-[#D8DC79]">{readiness.confirmedCount} Confirmed</span>
+                <span className="text-[#D5B46A]">{readiness.unclearCount} Unclear</span>
                 <span>{readiness.missingCount} Missing</span>
                 <span>Readiness {readiness.score}%</span>
               </div>
@@ -110,12 +110,12 @@ export function WorkspaceShowcase() {
             {/* 3-Pane Neat Layout */}
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-[260px_minmax(0,1fr)_280px]">
               {/* Left: Original Request with Exact Offset Highlights */}
-              <div className="stage-pane flex flex-col justify-between rounded-[14px] p-4 text-[#F1F2EE]">
+              <div className="stage-pane flex flex-col justify-between rounded-[14px] p-4 text-[#F4EFE8]">
                 <div>
-                  <p className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-[#8E9895]">
+                  <p className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-[#A8988E]">
                     Original Client Request
                   </p>
-                  <div className="mt-3 rounded-[10px] border border-[#252d2f] bg-[#121617] p-3.5 text-[13px] leading-[1.85] text-[#E4E7E5]">
+                  <div className="mt-3 rounded-[10px] border border-[#3B2C26] bg-[#171311] p-3.5 text-[13px] leading-[1.85] text-[#F4EFE8]">
                     <EvidenceText text={EXAMPLE.message} marks={marks} className="text-[13px]" />
                   </div>
                   <p className="mt-3 text-xs leading-relaxed text-[#949E9B]">
@@ -253,21 +253,21 @@ export function WorkspaceShowcase() {
               </div>
 
               {/* Right: 3-Language Clarity Link Preview */}
-              <div className="stage-pane flex flex-col justify-between rounded-[14px] p-4 text-[#F1F2EE]">
+              <div className="stage-pane flex flex-col justify-between rounded-[14px] p-4 text-[#F4EFE8]">
                 <div>
                   <div className="flex items-center justify-between">
                     <div>
-                      <p className="text-xs font-bold uppercase tracking-[0.1em] text-[#D0B17C]">
+                      <p className="text-xs font-bold uppercase tracking-[0.1em] text-[#D5B46A]">
                         Clarity Link
                       </p>
-                      <p className="mt-0.5 font-mono text-[10px] text-[#9EB0A8]">
+                      <p className="mt-0.5 font-mono text-[10px] text-[#BFB0A6]">
                         2 selected questions (of {EXAMPLE.questions.length} open)
                       </p>
                     </div>
-                    <Link2 className="h-4 w-4 text-[#92AE9B]" aria-hidden="true" />
+                    <Link2 className="h-4 w-4 text-[#E5A18D]" aria-hidden="true" />
                   </div>
 
-                  <div className="mt-3 grid grid-cols-3 gap-1 rounded-[8px] border border-[#252d2f] bg-[#121617] p-1">
+                  <div className="mt-3 grid grid-cols-3 gap-1 rounded-[8px] border border-[#3B2C26] bg-[#171311] p-1">
                     {(
                       [
                         { id: 'en', label: 'English' },
@@ -282,7 +282,7 @@ export function WorkspaceShowcase() {
                         className={`rounded-[6px] py-1 text-[11px] font-semibold transition ${
                           lang === item.id
                             ? 'bg-[var(--brand)] text-[var(--on-brand)]'
-                            : 'text-[#8E9895] hover:text-[#F1F2EE]'
+                            : 'text-[#A8988E] hover:text-[#F4EFE8]'
                         }`}
                       >
                         {item.label}
@@ -290,14 +290,14 @@ export function WorkspaceShowcase() {
                     ))}
                   </div>
 
-                  <div className="mt-3 flex items-center justify-between gap-2 rounded-[8px] border border-[#6D94CC]/30 bg-[#121617] px-3 py-2">
-                    <span className="truncate font-mono text-[10.5px] text-[#BDD3F2]">
+                  <div className="mt-3 flex items-center justify-between gap-2 rounded-[8px] border border-[#42312A] bg-[#171311] px-3 py-2">
+                    <span className="truncate font-mono text-[10.5px] text-[#E5A18D]">
                       /c/{CANONICAL_DEMO_PROJECT_ID}
                     </span>
                     <button
                       type="button"
                       onClick={() => void handleCopySlug()}
-                      className="inline-flex items-center gap-1 rounded-[6px] bg-[#1F2628] px-2 py-1 text-[10.5px] font-medium text-[#F1F2EE] hover:bg-[#2A3336]"
+                      className="inline-flex items-center gap-1 rounded-[6px] bg-[#2D211D] px-2 py-1 text-[10.5px] font-medium text-[#F4EFE8] hover:bg-[#3B2C26]"
                     >
                       <Copy className="h-3 w-3" aria-hidden="true" />
                       Copy
@@ -305,18 +305,18 @@ export function WorkspaceShowcase() {
                   </div>
 
                   <div className="stage-card mt-3 rounded-[10px] p-3">
-                    <p className="text-xs font-semibold text-[#F1F2EE]">1. {clarity.q1}</p>
+                    <p className="text-xs font-semibold text-[#F4EFE8]">1. {clarity.q1}</p>
                     <input
                       type="date"
                       value={launchDate}
                       onChange={(e) => setLaunchDate(e.target.value)}
                       aria-label={clarity.q1}
-                      className="mt-2 w-full rounded-[7px] border border-[#2A3336] bg-[#171B1D] px-2.5 py-1.5 font-mono text-[11px] text-[#F1F2EE] focus:border-[var(--brand-highlight)] focus:outline-none"
+                      className="mt-2 w-full rounded-[7px] border border-[#3B2C26] bg-[#171311] px-2.5 py-1.5 font-mono text-[11px] text-[#F4EFE8] focus:border-[#F05A36] focus:outline-none"
                     />
                   </div>
 
                   <div className="stage-card mt-2.5 rounded-[10px] p-3">
-                    <p className="text-xs font-semibold text-[#F1F2EE]">2. {clarity.q2}</p>
+                    <p className="text-xs font-semibold text-[#F4EFE8]">2. {clarity.q2}</p>
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {clarity.choices.map((choice, idx) => (
                         <button
@@ -326,7 +326,7 @@ export function WorkspaceShowcase() {
                           className={`rounded-[7px] px-2.5 py-1 text-[10.5px] font-medium transition ${
                             selectedChoice === idx
                               ? 'bg-[var(--brand)] text-[var(--on-brand)]'
-                              : 'bg-[#1F2628] text-[#B8C1BE] hover:bg-[#293235]'
+                              : 'bg-[#2D211D] text-[#CBBDB3] hover:bg-[#3B2C26]'
                           }`}
                         >
                           {choice}
@@ -347,9 +347,9 @@ export function WorkspaceShowcase() {
                       'success'
                     );
                   }}
-                  className={`mt-4 inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-[8px] text-xs font-bold transition ${
+                  className={`mt-4 inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-[10px] text-xs font-semibold transition ${
                     locked
-                      ? 'bg-emerald-600 text-white hover:bg-emerald-500'
+                      ? 'bg-[#3B7A57] text-[#FBF8F3] hover:bg-[#306647]'
                       : 'bg-[var(--brand)] text-[var(--on-brand)] hover:bg-[var(--brand-hover)]'
                   }`}
                 >

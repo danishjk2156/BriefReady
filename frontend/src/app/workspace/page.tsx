@@ -47,12 +47,12 @@ const STARTER_EXAMPLES = [
 ] as const;
 
 const PREVIEW_CLUSTERS = [
-  { name: 'Deliverables', count: 'Core pages & build', dot: '#246B59' },
-  { name: 'Features', count: 'Interactive forms & flows', dot: '#246B59' },
-  { name: 'Design', count: 'Visual references needed', dot: '#D0B17C' },
-  { name: 'Timeline', count: 'Anchor target launch date', dot: '#D0B17C' },
-  { name: 'Responsibilities', count: 'Copy & media ownership', dot: '#7C7E77' },
-  { name: 'Constraints', count: 'Budget & revision limits', dot: '#BF7658' },
+  { name: 'Deliverables', count: 'Core pages & build', dot: '#D8DC79' },
+  { name: 'Features', count: 'Interactive forms & flows', dot: '#D8DC79' },
+  { name: 'Design', count: 'Visual references needed', dot: '#D5B46A' },
+  { name: 'Timeline', count: 'Anchor target launch date', dot: '#D5B46A' },
+  { name: 'Responsibilities', count: 'Copy & media ownership', dot: '#827871' },
+  { name: 'Constraints', count: 'Budget & revision limits', dot: '#F05A36' },
 ] as const;
 
 function ScopeAtlasMiniIllustration() {
@@ -64,34 +64,34 @@ function ScopeAtlasMiniIllustration() {
       role="img"
       aria-label="Scope Atlas architectural diagram showing one central Project Hub connected to six requirement clusters"
     >
-      <rect x="0.5" y="0.5" width="359" height="153" rx="10" fill="#15221F" stroke="#2B3E38" />
+      <rect x="0.5" y="0.5" width="359" height="153" rx="10" fill="#171311" stroke="#3B2C26" />
       {/* Architectural perspective grid */}
-      <path d="M24 128H336M44 106H316M64 84H296" stroke="#223530" strokeWidth="1" />
-      {/* Copper & Brass structural connectors from central hub */}
-      <path d="M180 77L76 42" stroke="#92AE9B" strokeWidth="1.25" />
-      <path d="M180 77L180 28" stroke="#92AE9B" strokeWidth="1.25" />
-      <path d="M180 77L284 42" stroke="#D0B17C" strokeWidth="1.25" />
-      <path d="M180 77L284 112" stroke="#D0B17C" strokeWidth="1.25" />
-      <path d="M180 77L180 126" stroke="#7C7E77" strokeDasharray="3 3" strokeWidth="1.2" />
-      <path d="M180 77L76 112" stroke="#BF7658" strokeWidth="1.25" />
+      <path d="M24 128H336M44 106H316M64 84H296" stroke="#2D211D" strokeWidth="1" />
+      {/* Ember & Brass structural connectors from central hub */}
+      <path d="M180 77L76 42" stroke="#D8DC79" strokeOpacity="0.8" strokeWidth="1.25" />
+      <path d="M180 77L180 28" stroke="#D8DC79" strokeOpacity="0.8" strokeWidth="1.25" />
+      <path d="M180 77L284 42" stroke="#D5B46A" strokeWidth="1.25" />
+      <path d="M180 77L284 112" stroke="#D5B46A" strokeWidth="1.25" />
+      <path d="M180 77L180 126" stroke="#827871" strokeDasharray="3 3" strokeWidth="1.2" />
+      <path d="M180 77L76 112" stroke="#F05A36" strokeWidth="1.25" />
 
       {/* Central Project Hub */}
-      <rect x="136" y="61" width="88" height="32" rx="6" fill="#1B2A25" stroke="#D0B17C" strokeWidth="1.4" />
-      <text x="180" y="75" textAnchor="middle" fill="#D0B17C" fontSize="8" fontFamily="monospace">
+      <rect x="136" y="61" width="88" height="32" rx="6" fill="#271C18" stroke="#D5B46A" strokeWidth="1.4" />
+      <text x="180" y="75" textAnchor="middle" fill="#D5B46A" fontSize="8" fontFamily="monospace">
         PROJECT HUB
       </text>
-      <text x="180" y="86" textAnchor="middle" fill="#F2EEE3" fontSize="9.5" fontWeight="600">
+      <text x="180" y="86" textAnchor="middle" fill="#F4EFE8" fontSize="9.5" fontWeight="600">
         Scope Atlas
       </text>
 
       {/* Six deterministic category nodes */}
       {[
-        { x: 24, y: 28, label: 'Deliverables', color: '#246B59' },
-        { x: 140, y: 12, label: 'Features', color: '#246B59' },
-        { x: 256, y: 28, label: 'Design', color: '#D0B17C' },
-        { x: 256, y: 98, label: 'Timeline', color: '#D0B17C' },
-        { x: 132, y: 118, label: 'Responsibilities', color: '#7C7E77' },
-        { x: 24, y: 98, label: 'Constraints', color: '#BF7658' },
+        { x: 24, y: 28, label: 'Deliverables', color: '#3B7A57' },
+        { x: 140, y: 12, label: 'Features', color: '#3B7A57' },
+        { x: 256, y: 28, label: 'Design', color: '#D5B46A' },
+        { x: 256, y: 98, label: 'Timeline', color: '#D5B46A' },
+        { x: 132, y: 118, label: 'Responsibilities', color: '#827871' },
+        { x: 24, y: 98, label: 'Constraints', color: '#B8422B' },
       ].map((n) => (
         <g key={n.label}>
           <rect
@@ -100,12 +100,12 @@ function ScopeAtlasMiniIllustration() {
             width={n.label === 'Responsibilities' ? 96 : 80}
             height="24"
             rx="5"
-            fill="#FCFAF5"
+            fill="#FBF8F3"
             stroke={n.color}
             strokeWidth="1.2"
           />
           <circle cx={n.x + 10} cy={n.y + 12} r="3" fill={n.color} />
-          <text x={n.x + 18} y={n.y + 15} fill="#15221F" fontSize="9" fontWeight="600">
+          <text x={n.x + 18} y={n.y + 15} fill="#171311" fontSize="9" fontWeight="600">
             {n.label}
           </text>
         </g>
@@ -241,7 +241,7 @@ export default function WorkspaceDashboardPage() {
                   <Layers className="h-3.5 w-3.5" aria-hidden="true" />
                   Welcome to BriefReady
                 </p>
-                <h1 className="mt-3 font-editorial text-[32px] font-medium leading-[1.1] tracking-[-0.015em] text-[var(--text-primary)] sm:text-[40px]">
+                <h1 className="mt-3 font-editorial text-[36px] font-medium leading-[1.06] tracking-[-0.02em] text-[var(--text-primary)] sm:text-[42px]">
                   Turn your first client message into an evidence-backed scope brief.
                 </h1>
                 <p className="mt-3 max-w-xl text-[15px] leading-[1.65] text-[var(--text-secondary)]">
@@ -311,20 +311,20 @@ export default function WorkspaceDashboardPage() {
             </div>
 
             {/* Small Scope Atlas Architectural Illustration */}
-            <aside className="rounded-[16px] border border-[#2B3E38] bg-[#15221F] p-6 text-[#F2EEE3] lg:col-span-5">
+            <aside className="rounded-[16px] border border-[#3B2C26] bg-[#171311] p-6 text-[#F4EFE8] lg:col-span-5">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-[#92AE9B]">
+                <span className="font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-[#E5A18D]">
                   Scope Atlas Architecture
                 </span>
-                <span className="rounded-full border border-[#2B3E38] bg-[#1B2A25] px-2.5 py-0.5 font-mono text-[10px] text-[#D0B17C]">
+                <span className="rounded-full border border-[#3B2C26] bg-[#271C18] px-2.5 py-0.5 font-mono text-[10px] text-[#D5B46A]">
                   Illustrative Preview
                 </span>
               </div>
 
-              <h2 className="mt-3 font-editorial text-[24px] font-medium leading-[1.15] text-[#F2EEE3]">
+              <h2 className="mt-3 font-editorial text-[26px] font-medium leading-[1.12] text-[#F4EFE8]">
                 Six structured clusters around one central hub.
               </h2>
-              <p className="mt-2 text-[13.5px] leading-[1.6] text-[#B7C4BE]">
+              <p className="mt-2 text-[13.5px] leading-[1.6] text-[#CBBDB3]">
                 Every real project you audit is deterministically mapped across six clusters with
                 verbatim source offsets and linked clarification questions.
               </p>
@@ -337,9 +337,9 @@ export default function WorkspaceDashboardPage() {
                 {PREVIEW_CLUSTERS.map((cluster) => (
                   <div
                     key={cluster.name}
-                    className="rounded-[9px] border border-[#263832] bg-[#1B2A25] px-3 py-2.5"
+                    className="rounded-[9px] border border-[#382923] bg-[#271C18] px-3 py-2.5"
                   >
-                    <p className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#F2EEE3]">
+                    <p className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#F4EFE8]">
                       <span
                         className="h-1.5 w-1.5 shrink-0 rounded-full"
                         style={{ backgroundColor: cluster.dot }}
@@ -347,7 +347,7 @@ export default function WorkspaceDashboardPage() {
                       />
                       {cluster.name}
                     </p>
-                    <p className="mt-0.5 text-[11px] text-[#90A19A]">{cluster.count}</p>
+                    <p className="mt-0.5 text-[11px] text-[#A8988E]">{cluster.count}</p>
                   </div>
                 ))}
               </div>
@@ -361,7 +361,7 @@ export default function WorkspaceDashboardPage() {
                 <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--brand)]">
                   Live Workspace Overview
                 </p>
-                <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl">
+                <h1 className="mt-1 font-sans text-[28px] font-semibold tracking-[-0.02em] text-[var(--text-primary)] sm:text-[36px]">
                   Your Scope Projects
                 </h1>
               </div>

@@ -74,14 +74,14 @@ export function AtlasArchitecture3D({
     });
     const marbleActiveMat = new MeshPhysicalMaterial({
       map: marbleTex,
-      color: '#B6D1C6',
+      color: '#E5A18D',
       roughness: 0.34,
       metalness: 0.2,
       clearcoat: 0.38,
       clearcoatRoughness: 0.24,
     });
     const brassMat = new MeshPhysicalMaterial({
-      color: '#D2AD70',
+      color: '#D5B46A',
       metalness: 0.88,
       roughness: 0.28,
       roughnessMap: brushedTex,
@@ -89,26 +89,26 @@ export function AtlasArchitecture3D({
       clearcoatRoughness: 0.28,
     });
     const sageTrimMat = new MeshStandardMaterial({
-      color: '#83B49B',
-      metalness: 0.4,
-      roughness: 0.38,
+      color: '#B8422B',
+      metalness: 0.44,
+      roughness: 0.36,
     });
     const pillarMat = new MeshStandardMaterial({
-      color: '#5B6E67',
+      color: '#6E584E',
       metalness: 0.6,
       roughness: 0.4,
       transparent: true,
-      opacity: 0.38,
+      opacity: 0.42,
     });
     const footMat = new MeshStandardMaterial({
-      color: '#D2AD70',
+      color: '#D5B46A',
       metalness: 0.8,
       roughness: 0.32,
       transparent: true,
-      opacity: 0.35,
+      opacity: 0.38,
     });
     const reqMatDefault = new MeshPhysicalMaterial({
-      color: '#1B2A25',
+      color: '#271C18',
       roughness: 0.56,
       metalness: 0.24,
       roughnessMap: brushedTex,
@@ -116,7 +116,7 @@ export function AtlasArchitecture3D({
       clearcoatRoughness: 0.44,
     });
     const reqMatActive = new MeshPhysicalMaterial({
-      color: '#253A33',
+      color: '#3A2822',
       roughness: 0.42,
       metalness: 0.34,
       roughnessMap: brushedTex,
@@ -124,10 +124,10 @@ export function AtlasArchitecture3D({
       clearcoatRoughness: 0.3,
     });
     const reqMatMissing = new MeshStandardMaterial({
-      color: '#344740',
+      color: '#524038',
       wireframe: true,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.45,
     });
 
     return {
@@ -176,34 +176,34 @@ export function AtlasArchitecture3D({
         <Lightformer
           form="rect"
           intensity={1.9}
-          color="#F3EFE5"
+          color="#F4EFE8"
           position={[0, 14, 4]}
           rotation={[Math.PI / 2, 0, 0]}
           scale={[20, 14, 1]}
         />
         <Lightformer
           form="rect"
-          intensity={1.6}
-          color="#D2AD70"
+          intensity={1.7}
+          color="#D5B46A"
           position={[-16, 8, -8]}
           rotation={[0, Math.PI / 3, 0]}
           scale={[14, 4, 1]}
         />
         <Lightformer
           form="rect"
-          intensity={1.2}
-          color="#83B49B"
+          intensity={1.35}
+          color="#E5A18D"
           position={[16, 6, 8]}
           rotation={[0, -Math.PI / 3, 0]}
           scale={[12, 3.5, 1]}
         />
       </Environment>
 
-      <hemisphereLight args={['#EDE8DC', '#15221F', 0.62]} />
-      <directionalLight position={[14, 22, 18]} intensity={1.25} color="#FFFCF6" />
-      <directionalLight position={[-16, 10, -12]} intensity={0.62} color="#D2AD70" />
+      <hemisphereLight args={['#F4EFE8', '#171311', 0.64]} />
+      <directionalLight position={[14, 22, 18]} intensity={1.25} color="#FFF9F2" />
+      <directionalLight position={[-16, 10, -12]} intensity={0.68} color="#D5B46A" />
 
-      {/* Low-Contrast Architectural Forest-Ink Floor + Subtle Brass Calibration Datum */}
+      {/* Low-Contrast Obsidian Architectural Floor + Subtle Brass Calibration Datum */}
       <group position={[0, floorY, 0]}>
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.04, 0]}>
           <planeGeometry args={[128, 128]} />
@@ -219,11 +219,11 @@ export function AtlasArchitecture3D({
           <mesh key={radius} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.015, 0]}>
             <ringGeometry args={[radius - 0.025, radius + 0.025, 84]} />
             <meshStandardMaterial
-              color="#D2AD70"
+              color="#D5B46A"
               metalness={0.82}
               roughness={0.32}
               transparent
-              opacity={0.18}
+              opacity={0.2}
             />
           </mesh>
         ))}

@@ -142,8 +142,8 @@ function Scene(props: AtlasCanvasProps) {
 
   return (
     <>
-      <color attach="background" args={['#15221F']} />
-      <fog attach="fog" args={['#15221F', 38, 102]} />
+      <color attach="background" args={['#171311']} />
+      <fog attach="fog" args={['#171311', 38, 102]} />
       <IntroDriver progress={intro} />
       <CameraRig command={command} positions={positions} visibleIds={ids} reducedMotion={props.reducedMotion} />
       {props.controlsEnabled ? (

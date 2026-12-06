@@ -35,7 +35,7 @@ export interface AtlasViewerProps {
 }
 
 const HEIGHT: Record<AtlasVariant, string> = {
-  hero: 'h-[400px] sm:h-[480px] lg:h-[550px]',
+  hero: 'h-[360px] sm:h-[420px] lg:h-[450px]',
   section: 'h-[460px] sm:h-[560px] lg:h-[620px]',
   workspace: 'h-[420px] sm:h-[460px] lg:h-[480px]',
 };
@@ -430,15 +430,15 @@ export function AtlasViewer({ graph, variant, badge, onSelectNode, onAnswer, foc
       <div className={`grid grid-cols-[minmax(0,1fr)] gap-3 ${variant === 'section' ? 'lg:grid-cols-[minmax(0,1fr)_300px]' : ''}`}>
         <div
           ref={container}
-          className={`relative isolate overflow-hidden rounded-[12px] border border-[var(--ink-border,#2C3639)] bg-[var(--atlas-bg)] ${HEIGHT[variant]}`}
+          className={`relative isolate overflow-hidden rounded-[12px] border border-[var(--ink-border,#3B2C26)] bg-[var(--atlas-bg)] ${HEIGHT[variant]}`}
         >
           {badge ? (
-            <span className="pointer-events-none absolute left-3 top-3 z-[60] rounded-full border border-[#2F3A3D] bg-[#14191B]/95 px-3 py-1 text-[11px] font-medium tracking-[0.01em] text-[#E6EAE8]">
+            <span className="pointer-events-none absolute left-3 top-3 z-[60] rounded-full border border-[#42312A] bg-[#171311]/95 px-3 py-1 text-[11px] font-medium tracking-[0.01em] text-[#F4EFE8]">
               {badge}
             </span>
           ) : null}
           {canvasMode ? (
-            <span className="pointer-events-none absolute bottom-3 right-3 z-[60] hidden rounded-full border border-[#2F3A3D] bg-[#14191B]/90 px-3 py-1 text-[11px] font-medium text-[#A3AEAB] sm:inline-flex">
+            <span className="pointer-events-none absolute bottom-3 right-3 z-[60] hidden rounded-full border border-[#42312A] bg-[#171311]/90 px-3 py-1 text-[11px] font-medium text-[#BFB0A6] sm:inline-flex">
               Drag to orbit 3D · Click card to inspect
             </span>
           ) : null}

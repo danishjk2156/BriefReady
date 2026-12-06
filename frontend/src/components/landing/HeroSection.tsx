@@ -1,63 +1,90 @@
 import React from 'react';
-import Link from 'next/link';
-import { ArrowRight } from 'lucide-react';
 import { HeroAtlas } from '@/components/landing/HeroAtlas';
+import { ButtonLink } from '@/components/ui/Button';
+
+const WORKFLOW_STAGES = [
+  {
+    number: '01',
+    title: 'Capture',
+    detail: 'Paste raw client messages, PDFs, or voice notes without losing wording.',
+  },
+  {
+    number: '02',
+    title: 'Understand',
+    detail: 'Separate confirmed facts, subjective phrasing, and unstated gaps.',
+  },
+  {
+    number: '03',
+    title: 'Verify',
+    detail: 'Resolve open decisions through a no-login Clarity Link.',
+  },
+  {
+    number: '04',
+    title: 'Protect',
+    detail: 'Lock your baseline and evaluate mid-project requests with ScopeGuard.',
+  },
+] as const;
 
 export function HeroSection() {
   return (
-    <section id="hero" className="ink-section relative overflow-hidden">
-      <div className="mx-auto max-w-[1280px] px-4 pb-20 pt-24 sm:px-6 sm:pt-28 lg:px-8 lg:pb-24 lg:pt-32">
-        <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-12">
-          {/* Deliberate 5-column editorial hierarchy */}
-          <div className="lg:col-span-5">
-            <p className="font-mono text-xs font-medium tracking-[0.08em] text-[#92AE9B]">
-              BriefReady · Scope Architecture
+    <section id="hero" className="hero-ember-surface relative overflow-hidden">
+      <div className="mx-auto flex min-h-[min(100svh,900px)] max-w-[1320px] flex-col justify-between px-5 pb-10 pt-24 sm:px-8 sm:pt-28 lg:px-10 lg:pb-12 lg:pt-28">
+        {/* Asymmetrical editorial split: oversized display left, architectural 3D right */}
+        <div className="my-auto grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-10">
+          <div className="lg:col-span-6 lg:pr-4">
+            <p className="font-mono text-[11.5px] font-medium uppercase tracking-[0.16em] text-[#E5A18D]">
+              BriefReady · Architectural Scope Intelligence
             </p>
-            <h1 className="mt-4 font-editorial text-[44px] font-medium leading-[1.03] tracking-[-0.02em] text-[#F2EEE3] sm:text-[56px] lg:text-[64px] xl:text-[72px]">
-              Every project starts with a conversation.
-              <span className="mt-2 block">
-                Make sure it ends with{' '}
-                <em className="font-normal italic text-[#D0B17C]">clarity.</em>
-              </span>
+
+            <h1 className="mt-5 font-editorial text-[52px] font-medium leading-[0.94] tracking-[-0.03em] text-[#F4EFE8] sm:text-[68px] lg:text-[82px] xl:text-[92px]">
+              Verified scope,
+              <br />
+              before work
+              <br />
+              <em className="font-normal italic text-[#E5A18D]">begins.</em>
             </h1>
-            <p className="mt-6 max-w-md font-sans text-[16px] leading-[1.65] text-[#B7C4BE]">
-              Turn informal client messages into structured, evidence-backed project blueprints.
-              Verify every requirement against exact source wording, resolve open decisions, and
-              protect your approved baseline.
+
+            <p className="mt-6 max-w-[440px] font-sans text-[16px] leading-[1.65] text-[#CBBDB3]">
+              Turn informal client messages into structured, evidence-backed blueprints. Anchor
+              every requirement to exact source quotes, clarify open decisions, and protect your
+              approved baseline.
             </p>
 
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-              <Link
-                href="/workspace"
-                className="inline-flex h-12 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-[10px] bg-[#246B59] px-6 font-sans text-[15px] font-semibold text-[#FCFAF5] transition-colors duration-200 hover:bg-[#1B5546]"
-              >
-                Open Workspace
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </Link>
-              <a
-                href="#scope-atlas"
-                className="inline-flex h-12 shrink-0 items-center justify-center whitespace-nowrap rounded-[10px] border border-[#2C423B] bg-[#1B2A25] px-6 font-sans text-[15px] font-medium text-[#F2EEE3] transition-colors duration-200 hover:border-[#92AE9B]"
-              >
-                Explore Scope Atlas
-              </a>
-            </div>
-
-            <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-[#263832] pt-5 font-mono text-[11.5px] text-[#90A19A]">
-              <span>Exact quote offsets</span>
-              <span>Six scope clusters</span>
-              <Link
-                href="/workspace/new"
-                className="text-[#D0B17C] underline decoration-[#D0B17C]/45 underline-offset-4 hover:text-[#F2EEE3]"
-              >
-                Start blank audit →
-              </Link>
+            <div className="mt-7 flex flex-col items-start gap-3.5 sm:flex-row sm:items-center">
+              <ButtonLink href="/workspace" variant="marketingPrimary" size="md">
+                Build Your Scope Atlas
+              </ButtonLink>
+              <ButtonLink href="#flow" variant="secondary" surface="dark" size="lg" className="h-[52px]">
+                Explore 3D Workflow
+              </ButtonLink>
             </div>
           </div>
 
-          {/* Deliberate 7-column expansive architectural 3D Scope Atlas */}
-          <div className="lg:col-span-7">
+          <div className="lg:col-span-6">
             <HeroAtlas />
           </div>
+        </div>
+
+        {/* Four numbered workflow stages along the hero floor */}
+        <div
+          aria-label="BriefReady workflow stages"
+          className="mt-10 grid grid-cols-1 gap-5 border-t border-[#3B2C26] pt-6 sm:grid-cols-2 lg:mt-10 lg:grid-cols-4 lg:gap-8"
+        >
+          {WORKFLOW_STAGES.map((stage) => (
+            <div key={stage.number} className="group flex flex-col">
+              <div className="flex items-baseline gap-2.5">
+                <span className="font-mono text-[11.5px] font-medium tracking-[0.08em] text-[#F05A36]">
+                  {stage.number}
+                </span>
+                <span className="font-sans text-[16px] font-semibold tracking-[-0.015em] text-[#F4EFE8]">
+                  {stage.title}
+                </span>
+              </div>
+              <p className="mt-2 font-sans text-[13.5px] leading-[1.55] text-[#A8988E]">
+                {stage.detail}
+              </p>
+            </div>
+          ))}
         </div>
       </div>
     </section>

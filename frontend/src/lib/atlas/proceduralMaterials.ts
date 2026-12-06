@@ -39,7 +39,7 @@ export function createBrushedMetalTexture(): CanvasTexture {
 }
 
 /**
- * Deep Verdigris architectural veined marble texture (Forest Ink #15221F + Deep Verdigris #1B6B58 + subtle Sage Patina #83B49B veins).
+ * Smoked Umber & Obsidian architectural veined stone texture (#171311 + #271C18 + subtle Muted Brass / Dusty Peach veins).
  */
 export function createVerdigrisMarbleTexture(): CanvasTexture {
   const size = 512;
@@ -49,25 +49,25 @@ export function createVerdigrisMarbleTexture(): CanvasTexture {
   const ctx = canvas.getContext('2d');
   if (ctx) {
     const grad = ctx.createLinearGradient(0, 0, size, size);
-    grad.addColorStop(0, '#14231F');
-    grad.addColorStop(0.5, '#19352D');
-    grad.addColorStop(1, '#12201D');
+    grad.addColorStop(0, '#1B1412');
+    grad.addColorStop(0.5, '#2A1E19');
+    grad.addColorStop(1, '#171311');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
 
-    // Subtle organic stone mineral clouds
+    // Subtle organic mineral clouds
     for (let i = 0; i < 95; i += 1) {
       const x = (i * 157) % size;
       const y = (i * 239) % size;
       const r = 36 + (i % 70);
       const rg = ctx.createRadialGradient(x, y, 4, x, y, r);
-      rg.addColorStop(0, i % 3 === 0 ? 'rgba(27, 107, 88, 0.14)' : 'rgba(131, 180, 155, 0.06)');
-      rg.addColorStop(1, 'rgba(21, 34, 31, 0)');
+      rg.addColorStop(0, i % 3 === 0 ? 'rgba(112, 42, 38, 0.16)' : 'rgba(229, 161, 141, 0.06)');
+      rg.addColorStop(1, 'rgba(23, 19, 17, 0)');
       ctx.fillStyle = rg;
       ctx.fillRect(x - r, y - r, r * 2, r * 2);
     }
 
-    // Fine mineral marble veins (sage patina + muted brass dust)
+    // Fine mineral veins (muted brass + dusty peach)
     for (let v = 0; v < 18; v += 1) {
       ctx.beginPath();
       let x = ((v * 83) % size) - 40;
@@ -79,7 +79,7 @@ export function createVerdigrisMarbleTexture(): CanvasTexture {
         ctx.lineTo(x, y);
       }
       ctx.strokeStyle =
-        v % 5 === 0 ? 'rgba(210, 173, 112, 0.14)' : 'rgba(131, 180, 155, 0.11)';
+        v % 5 === 0 ? 'rgba(213, 180, 106, 0.16)' : 'rgba(229, 161, 141, 0.1)';
       ctx.lineWidth = v % 4 === 0 ? 1.6 : 0.85;
       ctx.stroke();
     }
@@ -131,7 +131,7 @@ export function createWarmTravertineTexture(): CanvasTexture {
 }
 
 /**
- * Low-contrast Forest Ink architectural floor surface with ultra-restrained engraved brass lines.
+ * Low-contrast Obsidian architectural floor surface with ultra-restrained engraved brass lines.
  */
 export function createArchitecturalFloorTexture(): CanvasTexture {
   const size = 512;
@@ -140,19 +140,19 @@ export function createArchitecturalFloorTexture(): CanvasTexture {
   canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = '#13201D';
+    ctx.fillStyle = '#171311';
     ctx.fillRect(0, 0, size, size);
 
     for (let i = 0; i < 2400; i += 1) {
       const x = (i * 197) % size;
       const y = (i * 313) % size;
-      const v = 20 + (i % 10);
-      ctx.fillStyle = `rgba(${v},${v + 12},${v + 9},0.22)`;
+      const v = 24 + (i % 10);
+      ctx.fillStyle = `rgba(${v + 8},${v + 2},${v},0.22)`;
       ctx.fillRect(x, y, 2, 2);
     }
 
-    // Ultra-subtle architectural tile joints (restrained contrast)
-    ctx.strokeStyle = 'rgba(210, 173, 112, 0.055)';
+    // Ultra-subtle architectural tile joints (restrained brass contrast)
+    ctx.strokeStyle = 'rgba(213, 180, 106, 0.06)';
     ctx.lineWidth = 1;
     for (let p = 0; p <= size; p += 128) {
       ctx.beginPath();

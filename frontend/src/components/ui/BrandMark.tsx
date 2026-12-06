@@ -17,8 +17,8 @@ export interface BrandMarkProps {
 function BriefReadyGlyph({ tone }: { tone: 'default' | 'onInk' }) {
   const frameBg =
     tone === 'onInk'
-      ? 'bg-[#1B2A25] border-[#2E433C] shadow-[inset_0_1px_0_rgba(242,238,227,0.08)]'
-      : 'bg-[#15221F] border-[#2B3E38] shadow-[0_2px_10px_rgba(21,34,31,0.18)]';
+      ? 'bg-[#271C18] border-[#42312A] shadow-[inset_0_1px_0_rgba(244,239,232,0.08)]'
+      : 'bg-[#171311] border-[#382A24] shadow-[0_2px_10px_rgba(23,19,17,0.2)]';
 
   return (
     <span
@@ -33,30 +33,30 @@ function BriefReadyGlyph({ tone }: { tone: 'default' | 'onInk' }) {
         {/* Outer isometric scope hexagon */}
         <path
           d="M14 2.5L24 8.25V19.75L14 25.5L4 19.75V8.25L14 2.5Z"
-          stroke="#F2EEE3"
-          strokeOpacity="0.88"
+          stroke="#F4EFE8"
+          strokeOpacity="0.9"
           strokeWidth="1.6"
           strokeLinejoin="round"
         />
         {/* Internal architectural axis lines */}
         <path
           d="M14 2.5V13.8M14 13.8L23.5 8.5M14 13.8L4.5 8.5"
-          stroke="#92AE9B"
-          strokeOpacity="0.92"
+          stroke="#E5A18D"
+          strokeOpacity="0.9"
           strokeWidth="1.35"
           strokeLinecap="round"
         />
         {/* Lower structural spine */}
         <path
           d="M14 13.8V25"
-          stroke="#F2EEE3"
-          strokeOpacity="0.35"
+          stroke="#F4EFE8"
+          strokeOpacity="0.34"
           strokeWidth="1.2"
           strokeDasharray="2 2"
         />
         {/* Verified core decision node */}
-        <circle cx="14" cy="13.8" r="3.1" fill="#D0B17C" />
-        <circle cx="14" cy="13.8" r="1.2" fill="#15221F" />
+        <circle cx="14" cy="13.8" r="3.1" fill="#F05A36" />
+        <circle cx="14" cy="13.8" r="1.2" fill="#171311" />
       </svg>
     </span>
   );
@@ -69,9 +69,9 @@ export function BrandMark({
   className = '',
   ariaLabel,
 }: BrandMarkProps) {
-  const primaryText = tone === 'onInk' ? 'text-[#F2EEE3]' : 'text-[var(--text-primary)]';
-  const accentText = tone === 'onInk' ? 'text-[#92AE9B]' : 'text-[var(--brand)]';
-  const subText = tone === 'onInk' ? 'text-[#9DAFA8]' : 'text-[var(--text-muted)]';
+  const primaryText = tone === 'onInk' ? 'text-[#F4EFE8]' : 'text-[var(--text-primary)]';
+  const accentText = tone === 'onInk' ? 'text-[#E5A18D]' : 'text-[var(--brand)]';
+  const subText = tone === 'onInk' ? 'text-[#B5A59B]' : 'text-[var(--text-muted)]';
 
   return (
     <Link
@@ -81,13 +81,13 @@ export function BrandMark({
     >
       <BriefReadyGlyph tone={tone} />
       <span className="flex flex-col">
-        <span className="flex items-baseline gap-1 font-display text-[17px] font-extrabold leading-none tracking-[-0.025em]">
+        <span className="flex items-baseline gap-1.5 font-sans text-[17px] font-bold leading-none tracking-[-0.025em]">
           <span>BriefReady</span>
           <span
-            className="hidden h-1.5 w-1.5 rounded-full bg-[#14A392] sm:inline-block"
+            className="hidden h-1.5 w-1.5 rounded-full bg-[#F05A36] sm:inline-block"
             aria-hidden="true"
           />
-          <span className={`hidden font-mono text-[10px] font-semibold uppercase tracking-[0.14em] sm:inline ${accentText}`}>
+          <span className={`hidden font-mono text-[10px] font-medium uppercase tracking-[0.14em] sm:inline ${accentText}`}>
             SCOPE
           </span>
         </span>
