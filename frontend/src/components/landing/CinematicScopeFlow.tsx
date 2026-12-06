@@ -17,12 +17,22 @@ import {
 gsap.registerPlugin(ScrollTrigger);
 
 const PIN_MIN_WIDTH = 768;
+const RAIL_ROW_HEIGHT = 40;
+const RAIL_ROW_GAP = 4;
+const RAIL_ROW_STRIDE = RAIL_ROW_HEIGHT + RAIL_ROW_GAP;
+
+function formatStageTitle(label: string): string {
+  return label
+    .toLowerCase()
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
 
 export function CinematicScopeFlow() {
   const sectionRef = useRef<HTMLElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const progressBarRef = useRef<HTMLDivElement | null>(null);
+  const railFillRef = useRef<HTMLDivElement | null>(null);
   const scrollTriggerRef = useRef<ScrollTrigger | null>(null);
 
   const metadataReadyRef = useRef(false);
@@ -171,6 +181,9 @@ export function CinematicScopeFlow() {
 
         if (progressBarRef.current) {
           progressBarRef.current.style.transform = `scaleX(${p.toFixed(4)})`;
+        }
+        if (railFillRef.current) {
+          railFillRef.current.style.transform = `scaleY(${p.toFixed(4)})`;
         }
 
         const nextChapter = chapterIndexForProgress(p);
@@ -336,15 +349,19 @@ export function CinematicScopeFlow() {
 
         {/* Top Orientation Strip */}
         <div className="pointer-events-none absolute inset-x-0 top-24 z-20 mx-auto flex max-w-[1320px] items-center justify-between gap-4 px-6 lg:px-10">
-          <div className="inline-flex items-center gap-2.5 border border-[#3B2C26] bg-[#171311] px-3.5 py-1.5 font-mono text-[11px] font-medium tracking-[0.12em] text-[#CBBDB3]">
+          <div className="inline-flex items-center gap-2.5 rounded-full border border-[#3B2C26] bg-[#171311]/95 px-3.5 py-1.5 backdrop-blur-sm">
             <span className="h-1.5 w-1.5 rounded-full bg-[#F05A36]" aria-hidden="true" />
-            <span>
-              CHAPTER {chapter.number} / 05 · {chapter.label}
+            <span className="font-mono text-[11px] font-medium tabular-nums tracking-[0.08em] text-[#E5A18D]">
+              {chapter.number} / 05
+            </span>
+            <span className="h-3 w-px bg-[#3B2C26]" aria-hidden="true" />
+            <span className="font-sans text-[12.5px] font-medium tracking-[-0.01em] text-[#F4EFE8]">
+              {formatStageTitle(chapter.label)}
             </span>
           </div>
 
-          <div className="hidden items-center gap-2 border border-[#3B2C26] bg-[#171311] px-3.5 py-1.5 font-mono text-[11px] tracking-[0.08em] text-[#A8988E] md:inline-flex">
-            <span>SCROLL TO DIRECT SEQUENCE</span>
+          <div className="hidden items-center gap-2 rounded-full border border-[#3B2C26] bg-[#171311]/95 px-3.5 py-1.5 font-sans text-[12px] font-medium text-[#BFB0A6] backdrop-blur-sm md:inline-flex">
+            <span>Scroll to direct sequence</span>
           </div>
         </div>
 
@@ -353,7 +370,7 @@ export function CinematicScopeFlow() {
           <div className="w-full max-w-[400px] lg:max-w-[460px]">
             <div
               key={chapter.id}
-              className="border-l-2 border-[#B8422B] bg-[#171311]/95 px-6 py-6 shadow-[0_24px_56px_rgba(0,0,0,0.46)] transition-opacity duration-300 lg:px-7 lg:py-7"
+              className="chapter-flow-in rounded-r-[12px] border-l-2 border-[#B8422B] bg-[#171311]/95 px-6 py-6 shadow-[0_24px_56px_rgba(0,0,0,0.46)] lg:px-7 lg:py-7"
             >
               <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-[#D5B46A]">
                 {chapter.metaTag}
@@ -469,35 +486,87 @@ export function CinematicScopeFlow() {
             </div>
           </div>
 
-          {/* Right Chapter Index Rail */}
+          {/* Right Chapter Index Rail — Editorial Sans Labels + Scroll-Synced Flow Track & Gliding Active Pill */}
           <nav
             aria-label="Architectural flow chapters"
-            className="hidden self-end border border-[#3B2C26] bg-[#171311] p-2 lg:block"
+            className="hidden min-w-[204px] self-end rounded-[14px] border border-[#3B2C26] bg-[#171311]/95 p-2.5 shadow-[0_20px_48px_rgba(0,0,0,0.46)] backdrop-blur-sm lg:block"
           >
-            <ol className="space-y-1">
-              {CINEMATIC_CHAPTERS.map((item, idx) => {
-                const isActive = idx === activeIndex;
-                return (
-                  <li key={item.id}>
-                    <button
-                      type="button"
-                      onClick={() => jumpToChapter(idx)}
-                      aria-current={isActive ? 'step' : undefined}
-                      className={`flex w-full items-center gap-3 px-3 py-2 text-left font-mono text-[11px] tracking-[0.1em] transition-colors ${
-                        isActive
-                          ? 'bg-[#B8422B] font-semibold text-[#F4EFE8]'
-                          : 'text-[#BFB0A6] hover:bg-[#271C18] hover:text-[#F4EFE8]'
-                      }`}
-                    >
-                      <span className={isActive ? 'text-[#F4EFE8]' : 'text-[#8B786F]'}>
-                        {item.number}
-                      </span>
-                      <span>{item.label}</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ol>
+            <div className="relative pl-3">
+              {/* Continuous Scroll-Synced Vertical Flow Spine */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute bottom-2 left-[3px] top-2 w-[2px] overflow-hidden rounded-full bg-[#2E221D]"
+              >
+                <div
+                  ref={railFillRef}
+                  className="h-full w-full origin-top rounded-full bg-gradient-to-b from-[#D5B46A] via-[#F05A36] to-[#B8422B]"
+                  style={{ transform: 'scaleY(0)' }}
+                />
+              </div>
+
+              {/* Smoothly Gliding Burnt Vermilion Active Pill */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute left-3 right-0 top-0 h-10 rounded-[9px] bg-[#B8422B] shadow-[0_8px_22px_rgba(184,66,43,0.34)] transition-transform duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+                style={{ transform: `translate3d(0, ${activeIndex * RAIL_ROW_STRIDE}px, 0)` }}
+              />
+
+              <ol className="relative z-10 flex flex-col gap-1">
+                {CINEMATIC_CHAPTERS.map((item, idx) => {
+                  const isActive = idx === activeIndex;
+                  const isCompleted = idx < activeIndex;
+                  return (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        onClick={() => jumpToChapter(idx)}
+                        aria-current={isActive ? 'step' : undefined}
+                        className={`group flex h-10 w-full items-center justify-between gap-3 rounded-[9px] px-3 text-left transition-colors duration-300 ${
+                          isActive
+                            ? 'text-[#F4EFE8]'
+                            : isCompleted
+                            ? 'text-[#D8CCC2] hover:bg-[#271C18]/75 hover:text-[#F4EFE8]'
+                            : 'text-[#9D8D82] hover:bg-[#271C18]/75 hover:text-[#F4EFE8]'
+                        }`}
+                      >
+                        <span className="flex items-center gap-3">
+                          <span
+                            className={`font-mono text-[10.5px] font-medium tabular-nums tracking-[0.06em] transition-colors duration-300 ${
+                              isActive
+                                ? 'text-[#F4EFE8]'
+                                : isCompleted
+                                ? 'text-[#D5B46A]'
+                                : 'text-[#7A685E] group-hover:text-[#E5A18D]'
+                            }`}
+                          >
+                            {item.number}
+                          </span>
+                          <span
+                            className={`font-sans text-[13.5px] tracking-[-0.01em] transition-all duration-300 ${
+                              isActive
+                                ? 'translate-x-0.5 font-semibold text-[#F4EFE8]'
+                                : 'font-medium'
+                            }`}
+                          >
+                            {formatStageTitle(item.label)}
+                          </span>
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className={`h-1.5 w-1.5 rounded-full transition-all duration-300 ${
+                            isActive
+                              ? 'scale-100 bg-[#F4EFE8] opacity-100'
+                              : isCompleted
+                              ? 'scale-75 bg-[#D5B46A]/80 opacity-80'
+                              : 'scale-50 bg-[#5C4940] opacity-0 group-hover:opacity-60'
+                          }`}
+                        />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
           </nav>
         </div>
       </div>
