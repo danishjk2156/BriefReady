@@ -51,7 +51,7 @@ export function getOrCreateSessionId(req: Request, res: Response): string {
   const signedCookie = signSessionId(sessionId, env.SESSION_SECRET);
   res.cookie(SESSION_COOKIE_NAME, signedCookie, {
     httpOnly: true,
-    sameSite: 'lax',
+    sameSite: env.NODE_ENV === 'production' ? 'none' : 'lax',
     secure: env.NODE_ENV === 'production',
     maxAge: 30 * 24 * 60 * 60 * 1000,
     path: '/'

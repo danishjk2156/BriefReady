@@ -37,7 +37,16 @@ export function createApp(deps: AppDependencies = {}): Express {
 
   app.use(
     cors({
-      origin: allowedOrigins.length === 1 ? allowedOrigins[0] : allowedOrigins,
+      origin: (origin, callback) => {
+        if (!origin) return callback(null, true);
+        if (
+          allowedOrigins.includes(origin) ||
+          /^https:\/\/briefready(?:-[a-z0-9-]+)*\.vercel\.app$/i.test(origin)
+        ) {
+          return callback(null, true);
+        }
+        return callback(null, false);
+      },
       credentials: true
     })
   );
