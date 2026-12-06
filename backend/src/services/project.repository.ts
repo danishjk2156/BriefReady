@@ -1789,6 +1789,9 @@ export class PostgresProjectRepository implements ProjectRepository {
   }
 }
 
-export const defaultProjectRepository = new PostgresProjectRepository();
+export const defaultProjectRepository: ProjectRepository =
+  process.env.DATABASE_URL || process.env.PGDATABASE
+    ? new PostgresProjectRepository()
+    : new FileProjectRepository();
 
 export { selectOpenQuestionsForBrief };
