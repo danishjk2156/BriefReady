@@ -44,13 +44,15 @@ export function createApp(deps: AppDependencies = {}): Express {
   app.use(cookieParser());
   app.use(express.json({ limit: '1mb' }));
 
-  app.get('/health', (_req, res) => {
+  const healthHandler = (_req: express.Request, res: express.Response) => {
     res.status(200).json({
       status: 'ok',
       service: 'briefready-backend',
       phase: 7
     });
-  });
+  };
+  app.get('/health', healthHandler);
+  app.get('/api/health', healthHandler);
 
   app.use('/api/speech', createSpeechRouter({ speechProvider: deps.speechProvider }));
   app.use(

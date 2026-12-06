@@ -38,7 +38,7 @@ export type AppEnv = z.infer<typeof envSchema>;
 export function loadEnv(source: Record<string, string | undefined> = process.env): AppEnv {
   const parsed = envSchema.parse(source);
   if (parsed.NODE_ENV === 'production') {
-    if (!source.DATABASE_URL && !source.PGDATABASE) {
+    if (!source.VERCEL && !source.DATABASE_URL && !source.PGDATABASE) {
       throw new Error('DATABASE_URL (or PG* PostgreSQL env vars) is required in production.');
     }
     if (!source.ADAPTION_API_KEY) {

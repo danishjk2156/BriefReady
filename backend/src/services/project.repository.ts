@@ -518,7 +518,9 @@ interface ProjectDiskStore {
   provCounter: number;
 }
 
-const DEFAULT_PROJECTS_STORE_PATH = path.resolve(process.cwd(), '.briefready-projects-store.json');
+const DEFAULT_PROJECTS_STORE_PATH = process.env.VERCEL
+  ? '/tmp/.briefready-projects-store.json'
+  : path.resolve(process.cwd(), '.briefready-projects-store.json');
 
 export class InMemoryProjectRepository implements ProjectRepository {
   protected store: ProjectDiskStore = {
