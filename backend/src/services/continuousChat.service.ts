@@ -187,10 +187,10 @@ function buildFallbackPatchFromMessage(
 export type ChatIntent = 'chat_qa' | 'brief_update' | 'scope_guard';
 
 const GREETING_ACK_REGEX =
-  /^(?:hi+|hello+|hey+|helo+|yo|sup|hiya|good\s+(?:morning|afternoon|evening)|thanks?(?:\s+you)?|thx|ok(?:ay)?|got\s+it|cool|great|awesome|sounds\s+good|sure|nice|bye|goodbye)[!.?,\s]*$/i;
+  /^(?:(?:hi+|hello+|hey+|helo+)(?:\s+there)?|yo|sup|hiya|good\s+(?:morning|afternoon|evening)|thanks?(?:\s+you)?|thx|ok(?:ay)?|got\s+it|cool|great|awesome|sounds\s+good|sure|nice|bye|goodbye)[!.?,\s]*$/i;
 
 const WHATSAPP_EMAIL_PASTE_REGEX =
-  /\[\d{1,2}:\d{2}(?:\s*(?:AM|PM))?\]|\d{1,2}\/\d{1,2}\/\d{2,4},?\s+\d{1,2}:\d{2}|^(?:from|to|subject|sent|dear|hi\s+[a-z]+,)/im;
+  /\[\d{1,2}:\d{2}(?:\s*(?:AM|PM))?\]|\d{1,2}\/\d{1,2}\/\d{2,4},?\s+\d{1,2}:\d{2}|\b\d{1,2}:\d{2}\s*(?:AM|PM)\s*[-–]\s*[^:\n]+:|^(?:from|to|subject|sent|dear|hi\s+[a-z]+,|client\s*:|customer\s*:)/im;
 
 const QA_QUESTION_START_REGEX =
   /^(?:what(?:'s|\s+is|\s+are|\s+did|\s+was|\s+should)?|why(?:'s|\s+is|\s+are)?|how(?:\s+should|\s+do|\s+can|\s+much|\s+many)?|who|when|which|where|is\s+there|are\s+there|do\s+we|did\s+we|can\s+you|could\s+you|would\s+you|please\s+(?:summarize|explain|list|tell|show|help)|summarize|explain|list\s+the|tell\s+me|show\s+me|help\s+me)\b/i;
@@ -208,8 +208,9 @@ export async function classifyMessageIntent(input: {
   sourceType: MessageSourceType;
   applyChangeOrder?: boolean;
   runner: StreamingTextRunner;
+  useLlm?: boolean;
 }): Promise<ChatIntent> {
-  const { content, project, sourceType, applyChangeOrder, runner } = input;
+  const { content, project, sourceType, applyChangeOrder, runner, useLlm } = input;
   const isLocked = project.status === 'locked' || Boolean(project.briefData.isLocked);
 
   if (applyChangeOrder) {
@@ -240,7 +241,7 @@ export async function classifyMessageIntent(input: {
     return 'chat_qa';
   }
 
-  if (env.ADAPTION_API_KEY && trimmed.length < 240) {
+  if ((useLlm ?? Boolean(env.ADAPTION_API_KEY)) && trimmed.length < 240) {
     try {
       const raw = await runner.generateText({
         model: env.ADAPTION_MODEL,
@@ -300,7 +301,7 @@ function buildDeterministicQaReply(content: string, project: WorkspaceProject): 
     return `Explicit exclusions on "${project.title}":\n${exclusions.map((e) => `- ${e.text} [${e.origin}]`).join('\n')}`;
   }
 
-  if (/\b(miss|unclear|open|left|remain|need|gap|question)\b/i.test(trimmed)) {
+  if (/\b(miss(?:ing)?|unclear|open|left|remain(?:ing)?|need(?:ed)?|gaps?|questions?)\b/i.test(trimmed)) {
     if (briefData.items.length === 0) {
       return `"${project.title}" doesn't have any extracted requirements yet. Paste a client request first and I'll identify what's confirmed vs missing.`;
     }
@@ -343,14 +344,15 @@ async function answerBriefQa(input: {
   project: WorkspaceProject;
   recentMessages: WorkspaceMessage[];
   runner: StreamingTextRunner;
+  useLlm?: boolean;
 }): Promise<string> {
-  const { content, project, recentMessages, runner } = input;
+  const { content, project, recentMessages, runner, useLlm } = input;
   const trimmed = content.trim();
   if (GREETING_ACK_REGEX.test(trimmed)) {
     return buildDeterministicQaReply(trimmed, project);
   }
 
-  if (!env.ADAPTION_API_KEY) {
+  if (!(useLlm ?? Boolean(env.ADAPTION_API_KEY))) {
     return buildDeterministicQaReply(trimmed, project);
   }
 
@@ -372,7 +374,7 @@ async function answerBriefQa(input: {
         .filter((c) => c.status === 'open')
         .map((c) => ({ severity: c.severity, title: c.title, description: c.description })),
       explicitExclusions: (bd.explicitExclusions ?? []).map((e) => e.text),
-      recentTurns: recentMessages.slice(-6).map((m) => ({ role: m.role, content: m.content.slice(0, 400) }))
+      recentTurns: recentMessages.slice(-8).map((m) => ({ role: m.role, content: m.content.slice(0, 400) }))
     };
 
     const reply = await runner.generateText({
@@ -428,6 +430,7 @@ export async function processWorkspaceChatMessage(input: {
 }): Promise<ContinuousChatResult> {
   const { project, recentMessages, content, sourceType } = input;
   const runner = input.llmRunner ?? defaultAdaptionClient;
+  const useLlm = Boolean(env.ADAPTION_API_KEY || input.llmRunner);
   const outLang = input.outputLanguage ?? project.outputLanguage;
   const nfcContent = content.normalize('NFC').trim();
   const now = new Date().toISOString();
@@ -438,7 +441,8 @@ export async function processWorkspaceChatMessage(input: {
     project,
     sourceType,
     applyChangeOrder: input.applyChangeOrder,
-    runner
+    runner,
+    useLlm
   });
 
   if (intent === 'chat_qa') {
@@ -446,7 +450,8 @@ export async function processWorkspaceChatMessage(input: {
       content: nfcContent,
       project,
       recentMessages,
-      runner
+      runner,
+      useLlm
     });
     return {
       mode: 'chat_qa',
@@ -669,7 +674,7 @@ export async function processWorkspaceChatMessage(input: {
 
   // MODE B: Continuous Draft Patch (brief exists and status === 'draft')
   let patch: DraftPatchOutput | null = null;
-  if (env.ADAPTION_API_KEY) {
+  if (useLlm) {
     try {
       const jsonSchema = buildFlatJsonSchema(draftPatchOutputSchema);
       const compactBrief = {
@@ -702,8 +707,10 @@ RULES:
 2. For client_followup facts, copy an exact contiguous substring from newMessage into verbatim_quote.
 3. For exclusion requests (e.g., "Exclude X"), add short crisp items to add_exclusions.
 4. For approver assignments (e.g., "Maya is the approver"), set set_approver.
-5. Do NOT fabricate facts missing from the message.
-6. Output valid JSON strictly conforming to this schema: ${JSON.stringify(jsonSchema)}`,
+5. Use category "TECHNICAL" ONLY when the message explicitly specifies tech stack, frameworks, CMS, hosting, APIs, databases, integrations, or performance/security constraints. Never invent or mark technical requirements as missing.
+6. If newMessage contains "[Visual Observations]" from an attached screenshot, only promote explicitly stated requirements to CONFIRMED; keep unverified visual/design observations as reference details.
+7. Do NOT fabricate facts missing from the message.
+8. Output valid JSON strictly conforming to this schema: ${JSON.stringify(jsonSchema)}`,
         input: JSON.stringify({
           currentBrief: compactBrief,
           recentChatTurns: recentHistory,

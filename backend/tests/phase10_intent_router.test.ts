@@ -69,7 +69,7 @@ function createIntentMockRunner(): StreamingTextRunner {
         update_items: [],
         remove_item_ids: [],
         resolve_item_ids: [],
-        add_exclusions: [],
+        add_exclusions: req.input && typeof req.input === 'string' && req.input.includes('Exclude shipping') ? ['Shipping'] : [],
         resolve_collision_ids: [],
         set_approver: null,
         chat_reply_summary: 'Updated brief.'
@@ -118,8 +118,19 @@ describe('Phase 10 — Smart Intent Router (chat_qa vs brief_update vs scope_gua
     expect(qaRes.status).toBe(200);
     expect(qaRes.body.intent).toBe('chat_qa');
     expect(qaRes.body.didUpdateBrief).toBe(false);
+    expect(qaRes.body.version).toBe(1);
     expect(qaRes.body.changedIds).toHaveLength(0);
     expect(qaRes.body.assistantMessage.content).toContain('Project Budget');
+
+    // 3b. Explicit edit instruction -> brief_update, bumps version to v2
+    const editRes = await agent.post(`/api/projects/${projectId}/chats/${chatId}/message`).send({
+      content: 'Exclude shipping'
+    });
+    expect(editRes.status).toBe(200);
+    expect(editRes.body.intent).toBe('brief_update');
+    expect(editRes.body.didUpdateBrief).toBe(true);
+    expect(editRes.body.version).toBe(2);
+    expect(editRes.body.changedIds.length).toBeGreaterThan(0);
 
     // Add an exclusion and lock baseline
     await agent.patch(`/api/projects/${projectId}`).send({

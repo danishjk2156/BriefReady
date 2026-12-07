@@ -42,7 +42,9 @@ ENGLISH-PIVOT & MULTI-LANGUAGE RULES:
 4. If rawMessage is in a different language than ${targetLangName}, populate "translatedGloss" with a concise translation of the quote in ${targetLangName} (otherwise null).
 
 STRICT ZERO-FABRICATION RULES:
-1. Extract explicit items across the 7 categories: DELIVERABLE, FEATURE, DESIGN, CONSTRAINT, DATE, RESPONSIBILITY, RISK.
+1. Extract explicit items across the 8 categories: DELIVERABLE, FEATURE, DESIGN, TECHNICAL, CONSTRAINT, DATE, RESPONSIBILITY, RISK.
+   - Use TECHNICAL ONLY when the client explicitly specifies tech stack, frameworks, CMS, hosting, APIs, databases, integrations, or performance/security constraints. Technical requirements are strictly optional: NEVER invent technical specs and NEVER emit MISSING technical items when omitted.
+   - When analyzing attached screenshot OCR or "[Visual Observations]", tag unverified visual details honestly as UNCLEAR (mark CONFIRMED only when explicitly stated as a requirement).
 2. Classify "projectType" into one of:
    - PORTFOLIO_BROCHURE (portfolio, agency, landing page, brochure site -> check lead form routing & domain/hosting)
    - ECOMMERCE (online store, shop, cart, products -> check payment gateway, catalog ownership & shipping/tax rules)
@@ -70,7 +72,7 @@ OUTPUT FORMAT (return valid JSON ONLY):
   "items": [
     {
       "id": "itm_1",
-      "category": "DELIVERABLE | FEATURE | DESIGN | CONSTRAINT | DATE | RESPONSIBILITY | RISK",
+      "category": "DELIVERABLE | FEATURE | DESIGN | TECHNICAL | CONSTRAINT | DATE | RESPONSIBILITY | RISK",
       "label": "string",
       "value": "string (must be 'To be confirmed' if tier is UNCLEAR or MISSING)",
       "tier": "CONFIRMED | UNCLEAR | MISSING",

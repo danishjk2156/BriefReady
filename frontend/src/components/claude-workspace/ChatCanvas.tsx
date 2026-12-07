@@ -6,24 +6,81 @@ import {
   ArrowUpRight,
   CheckCircle2,
   FileText,
+  Image as ImageIcon,
   Loader2,
   Lock,
   Paperclip,
   ShieldAlert,
+  X,
 } from 'lucide-react';
 import { ChangeOrderReplyCard } from '@/components/guard/ChangeOrderReplyCard';
 import { ScopeDiffCard } from '@/components/guard/ScopeDiffCard';
-import { AttachmentUploader } from '@/components/intake/AttachmentUploader';
 import { VoiceInputButton } from '@/components/intake/VoiceInputButton';
 import { Button } from '@/components/ui/Button';
+import { useToast } from '@/components/ui/Toast';
+import { apiClient } from '@/lib/apiClient';
 import type {
   ClarityLanguage,
+  MessageAttachmentMeta,
   MessageSourceType,
   WorkspaceMessage,
   WorkspaceProject,
 } from '@/types/brief';
 
 const MAX_CHARS = 8000;
+const MAX_FILES = 3;
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
+const ALLOWED_EXT = /\.(pdf|docx|txt|png|jpg|jpeg|webp)$/i;
+const IMAGE_MIME_EXT: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+};
+
+interface PendingAttachment {
+  id: string;
+  file: File;
+  previewUrl?: string;
+  isImage: boolean;
+}
+
+function createImageThumbnailDataUrl(file: File): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : undefined;
+      if (!dataUrl || typeof Image === 'undefined') {
+        resolve(dataUrl);
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 320;
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(dataUrl.slice(0, 350_000));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        try {
+          resolve(canvas.toDataURL('image/jpeg', 0.8));
+        } catch {
+          resolve(dataUrl.slice(0, 350_000));
+        }
+      };
+      img.onerror = () => resolve(undefined);
+      img.src = dataUrl;
+    };
+    reader.onerror = () => resolve(undefined);
+    reader.readAsDataURL(file);
+  });
+}
 
 const QUICK_STARTER_ROWS = [
   {
@@ -55,6 +112,7 @@ export interface ChatCanvasProps {
     content: string;
     sourceType: MessageSourceType;
     applyChangeOrder?: boolean;
+    attachments?: MessageAttachmentMeta[];
   }) => Promise<boolean>;
   onOpenArtifactChip: (changedIds?: string[]) => void;
   onOpenTab?: (tab: 'brief' | 'clarify' | 'atlas') => void;
@@ -67,13 +125,17 @@ export function ChatCanvas({
   onSendMessage,
   onOpenArtifactChip,
 }: ChatCanvasProps) {
+  const { showToast } = useToast();
   const [draft, setDraft] = useState('');
   const [sourceType, setSourceType] = useState<MessageSourceType>('paste');
-  const [showUploader, setShowUploader] = useState(false);
+  const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([]);
+  const [isExtractingAttachments, setIsExtractingAttachments] = useState(false);
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [voiceLang, setVoiceLang] = useState<ClarityLanguage>(project.outputLanguage);
   const [stageIdx, setStageIdx] = useState(0);
   const bottomRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const isLocked = project.status === 'locked' || Boolean(project.briefData.isLocked);
 
@@ -123,47 +185,231 @@ export function ChatCanvas({
     }
   }, [messages.length]);
 
+  const addPendingFiles = (incoming: FileList | File[]) => {
+    const list = Array.from(incoming);
+    if (list.length === 0) return;
+
+    setPendingAttachments((prev) => {
+      const next = [...prev];
+      for (const rawFile of list) {
+        let file = rawFile;
+        const isImage =
+          file.type.startsWith('image/') || /\.(png|jpg|jpeg|webp)$/i.test(file.name);
+
+        // Normalize clipboard screenshot names if needed
+        if (isImage && (!file.name || file.name === 'image.png' || !ALLOWED_EXT.test(file.name))) {
+          const ext = IMAGE_MIME_EXT[file.type] ?? 'png';
+          file = new File([rawFile], `screenshot-${Date.now()}.${ext}`, {
+            type: file.type || 'image/png',
+          });
+        }
+
+        if (!ALLOWED_EXT.test(file.name) && !isImage) {
+          showToast(
+            `Unsupported file "${file.name}". Allowed: .png, .jpg, .jpeg, .webp, .pdf, .docx, .txt.`,
+            'error'
+          );
+          continue;
+        }
+        if (file.size > MAX_FILE_BYTES) {
+          showToast(`"${file.name}" exceeds the 5MB file limit.`, 'error');
+          continue;
+        }
+        if (next.length >= MAX_FILES) {
+          showToast(`You can attach up to ${MAX_FILES} files at once.`, 'error');
+          break;
+        }
+
+        const previewUrl = isImage ? URL.createObjectURL(file) : undefined;
+        next.push({
+          id: `${file.name}-${file.size}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          file,
+          previewUrl,
+          isImage,
+        });
+      }
+      return next;
+    });
+  };
+
+  const removePendingAttachment = (id: string) => {
+    setPendingAttachments((prev) => {
+      const target = prev.find((p) => p.id === id);
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((p) => p.id !== id);
+    });
+  };
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+
+    const imageFiles: File[] = [];
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (item && item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file) imageFiles.push(file);
+      }
+    }
+
+    if (imageFiles.length > 0) {
+      e.preventDefault();
+      addPendingFiles(imageFiles);
+    }
+  };
+
   const submitDraft = async () => {
     const trimmed = draft.trim();
-    if (!trimmed || trimmed.length > MAX_CHARS || isSending) return;
-    const textToSend = trimmed;
-    const kind = sourceType;
+    const hasFiles = pendingAttachments.length > 0;
+    if ((!trimmed && !hasFiles) || trimmed.length > MAX_CHARS || isSending || isExtractingAttachments) {
+      return;
+    }
+
+    const currentAttachments = [...pendingAttachments];
+    let textToSend = trimmed;
+    let kind: MessageSourceType = sourceType;
+    let attachmentMetas: MessageAttachmentMeta[] | undefined;
+
+    if (hasFiles) {
+      setIsExtractingAttachments(true);
+      try {
+        const [extracted, thumbs] = await Promise.all([
+          apiClient.extractAttachments(currentAttachments.map((p) => p.file)),
+          Promise.all(
+            currentAttachments.map(async (p) => ({
+              name: p.file.name,
+              mimeType: p.file.type || 'application/octet-stream',
+              isImage: p.isImage,
+              previewDataUrl: p.isImage ? await createImageThumbnailDataUrl(p.file) : undefined,
+            }))
+          ),
+        ]);
+        attachmentMetas = thumbs;
+        kind = 'ocr';
+        const extractedBlock = extracted.extractedText?.trim();
+        if (extractedBlock) {
+          textToSend = trimmed
+            ? `${trimmed}\n\n[Attached Screenshot / Document Content]\n${extractedBlock}`
+            : `[Attached Screenshot / Document Content]\n${extractedBlock}`;
+        } else if (!textToSend) {
+          textToSend = `[Attached ${currentAttachments.map((p) => p.file.name).join(', ')}]`;
+        }
+        textToSend = textToSend.slice(0, MAX_CHARS);
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'Unable to extract text from attachment(s).',
+          'error'
+        );
+        setIsExtractingAttachments(false);
+        return;
+      } finally {
+        setIsExtractingAttachments(false);
+      }
+    }
+
     setDraft('');
     setSourceType('paste');
-    setShowUploader(false);
-    const ok = await onSendMessage({ content: textToSend, sourceType: kind });
+    for (const p of currentAttachments) {
+      if (p.previewUrl) URL.revokeObjectURL(p.previewUrl);
+    }
+    setPendingAttachments([]);
+
+    const ok = await onSendMessage({
+      content: textToSend,
+      sourceType: kind,
+      attachments: attachmentMetas,
+    });
     if (!ok) {
-      setDraft(textToSend);
+      setDraft(trimmed);
       setSourceType(kind);
     }
   };
 
   const isEmpty = messages.length === 0 && !isSending;
   const activeStage = PROGRESS_STAGES[stageIdx] ?? PROGRESS_STAGES[0];
+  const busy = isSending || isExtractingAttachments;
 
   const composerCapsule = (
     <div className="space-y-2.5">
-      {showUploader ? (
-        <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] p-3.5">
-          <AttachmentUploader
-            onExtracted={(res) => {
-              const text = res.extractedText;
-              setDraft((prev) => (prev ? `${prev}\n\n${text}` : text).slice(0, MAX_CHARS));
-              setSourceType('ocr');
-              setShowUploader(false);
-            }}
-          />
-        </div>
-      ) : null}
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        disabled={busy}
+        accept=".png,.jpg,.jpeg,.webp,.pdf,.docx,.txt"
+        onChange={(e) => {
+          if (e.target.files) addPendingFiles(e.target.files);
+          e.target.value = '';
+        }}
+        className="hidden"
+      />
 
-      <div className="rounded-3xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 py-3 shadow-[0_6px_24px_rgba(36,26,23,0.06)] transition-colors focus-within:border-[var(--brand)]">
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          if (!busy) setIsDraggingOver(true);
+        }}
+        onDragLeave={() => setIsDraggingOver(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setIsDraggingOver(false);
+          if (!busy && e.dataTransfer.files.length > 0) {
+            addPendingFiles(e.dataTransfer.files);
+          }
+        }}
+        className={`rounded-3xl border bg-[var(--bg-surface)] px-4 py-3 shadow-[0_6px_24px_rgba(36,26,23,0.06)] transition-colors focus-within:border-[var(--brand)] ${
+          isDraggingOver ? 'border-[var(--brand)] bg-[var(--brand-soft)]/30' : 'border-[var(--border-strong)]'
+        }`}
+      >
+        {pendingAttachments.length > 0 ? (
+          <div className="mb-2.5 flex flex-wrap gap-2">
+            {pendingAttachments.map((att) => (
+              <div
+                key={att.id}
+                className="group relative flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-subtle)]/70 p-1.5 pr-7"
+              >
+                {att.isImage && att.previewUrl ? (
+                  <img
+                    src={att.previewUrl}
+                    alt={att.file.name}
+                    className="h-12 w-12 rounded-lg object-cover"
+                  />
+                ) : (
+                  <div className="flex h-12 w-10 items-center justify-center rounded-lg bg-[var(--bg-surface)] text-[var(--brand)]">
+                    <FileText className="h-5 w-5" aria-hidden="true" />
+                  </div>
+                )}
+                <div className="max-w-[140px] min-w-0">
+                  <p className="truncate font-sans text-xs font-medium text-[var(--text-primary)]">
+                    {att.file.name}
+                  </p>
+                  <p className="font-mono text-[10px] text-[var(--text-muted)]">
+                    {att.isImage ? 'Image · Vision OCR' : 'Document'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-label={`Remove ${att.file.name}`}
+                  onClick={() => removePendingAttachment(att.id)}
+                  className="absolute right-1.5 top-1.5 rounded-full bg-[var(--bg-surface)] p-0.5 text-[var(--text-muted)] shadow-sm hover:text-[var(--danger)]"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : null}
+
         <textarea
           ref={textareaRef}
           data-chat-composer="true"
           rows={1}
           dir="auto"
           value={draft}
-          disabled={isSending}
+          disabled={busy}
+          onPaste={handlePaste}
           onChange={(e) => setDraft(e.target.value.slice(0, MAX_CHARS))}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
@@ -173,10 +419,10 @@ export function ChatCanvas({
           }}
           placeholder={
             isLocked
-              ? 'Baseline locked — paste any new client message to run ScopeGuard…'
+              ? 'Baseline locked — paste any new client message or screenshot to run ScopeGuard…'
               : project.briefData.items.length === 0
-                ? 'Paste a client request, email, or WhatsApp message…'
-                : 'Send a follow-up, or instruct: "Exclude tax setup and shift deadline to Dec 20"…'
+                ? 'Paste a client request, email, WhatsApp message, or Ctrl+V a screenshot…'
+                : 'Send a follow-up, paste a screenshot (Ctrl+V), or instruct a brief edit…'
           }
           className="w-full resize-none bg-transparent px-1 py-1 font-sans text-[14px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none disabled:opacity-60"
         />
@@ -185,13 +431,24 @@ export function ChatCanvas({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              disabled={isSending}
-              onClick={() => setShowUploader((v) => !v)}
-              title="Attach PDF, DOCX, or image"
-              aria-label="Attach document or image"
+              disabled={busy}
+              onClick={() => fileInputRef.current?.click()}
+              title="Upload image (.png, .jpg, .webp) or document (.pdf, .docx)"
+              aria-label="Upload image or document"
               className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] disabled:opacity-45"
             >
               <Paperclip className="h-4 w-4" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => fileInputRef.current?.click()}
+              title="Add photo or screenshot (or Ctrl+V in chat)"
+              aria-label="Add photo or screenshot"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] disabled:opacity-45"
+            >
+              <ImageIcon className="h-4 w-4" aria-hidden="true" />
             </button>
 
             <select
@@ -232,12 +489,12 @@ export function ChatCanvas({
             ) : null}
             <button
               type="button"
-              disabled={!draft.trim() || isSending}
+              disabled={(!draft.trim() && pendingAttachments.length === 0) || busy}
               onClick={() => void submitDraft()}
               aria-label="Send message"
               className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[var(--brand)] text-[var(--on-brand)] transition-colors hover:bg-[var(--brand-hover)] disabled:opacity-40"
             >
-              {isSending ? (
+              {busy ? (
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
               ) : (
                 <ArrowUp className="h-4 w-4" aria-hidden="true" />
@@ -314,9 +571,32 @@ export function ChatCanvas({
             }
 
             if (msg.role === 'user') {
+              const msgAttachments = msg.artifactMeta?.attachments ?? [];
               return (
                 <div key={msg.id} className="flex min-w-0 justify-end">
-                  <div className="min-w-0 max-w-[85%] rounded-2xl bg-[var(--bg-subtle)]/80 px-4 py-2.5">
+                  <div className="min-w-0 max-w-[85%] space-y-2 rounded-2xl bg-[var(--bg-subtle)]/80 px-4 py-2.5">
+                    {msgAttachments.length > 0 ? (
+                      <div className="flex flex-wrap gap-2">
+                        {msgAttachments.map((att, idx) =>
+                          att.isImage && att.previewDataUrl ? (
+                            <img
+                              key={`${att.name}-${idx}`}
+                              src={att.previewDataUrl}
+                              alt={att.name}
+                              className="max-h-36 rounded-xl border border-[var(--border)] object-cover"
+                            />
+                          ) : (
+                            <span
+                              key={`${att.name}-${idx}`}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs text-[var(--text-secondary)]"
+                            >
+                              <FileText className="h-3.5 w-3.5 text-[var(--brand)]" aria-hidden="true" />
+                              {att.name}
+                            </span>
+                          )
+                        )}
+                      </div>
+                    ) : null}
                     <p
                       dir="auto"
                       className="whitespace-pre-wrap break-words font-sans text-[13.5px] leading-relaxed text-[var(--text-primary)] [overflow-wrap:anywhere]"

@@ -168,6 +168,9 @@ export function getPrimaryRubricDimensionForItem(
     }
   }
 
+  if (item.category === 'TECHNICAL') {
+    return 'technical';
+  }
   if (item.category === 'DATE' || TIMELINE_KEYWORDS_RE.test(text)) {
     return 'timeline';
   }
@@ -744,9 +747,13 @@ export function evaluateRubricAndLint(input: {
   }
 
   // Fixed-rubric Readiness v2 calculation (with mandatory missing dimensions anchored cleanly)
-  const confirmedCount = items.filter((i) => i.tier === ('CONFIRMED' as AuditTier)).length;
-  const unclearCount = items.filter((i) => i.tier === ('UNCLEAR' as AuditTier)).length;
-  const rawMissingCount = items.filter((i) => i.tier === ('MISSING' as AuditTier)).length;
+  // Zero-Penalty Rule: Technical requirements are strictly optional — never penalize or count MISSING technical items.
+  const effectiveItems = items.filter(
+    (i) => !(i.category === 'TECHNICAL' && i.tier === ('MISSING' as AuditTier))
+  );
+  const confirmedCount = effectiveItems.filter((i) => i.tier === ('CONFIRMED' as AuditTier)).length;
+  const unclearCount = effectiveItems.filter((i) => i.tier === ('UNCLEAR' as AuditTier)).length;
+  const rawMissingCount = effectiveItems.filter((i) => i.tier === ('MISSING' as AuditTier)).length;
   const mandatoryMissingDims = Object.values(rubricCoverage).filter((v) => v === 'missing').length;
   const effectiveMissingCount = Math.max(rawMissingCount, mandatoryMissingDims);
 

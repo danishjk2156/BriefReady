@@ -132,7 +132,7 @@ export function createProjectsController(deps: ProjectsControllerDeps) {
           role: 'user',
           content: body.content,
           sourceType: body.sourceType,
-          artifactMeta: null
+          artifactMeta: body.attachments?.length ? { attachments: body.attachments } : null
         },
         assistantMessage: {
           role: 'assistant',

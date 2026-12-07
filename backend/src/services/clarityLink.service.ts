@@ -2,11 +2,15 @@ import crypto from 'node:crypto';
 import { z } from 'zod';
 import { env } from '../config/env.js';
 import { AppError } from '../middleware/errorHandler.js';
-import type {
-  BriefDetail,
-  ClarifyingQuestion,
-  VerifiedAuditItem
+import {
+  formattedDocumentSchema,
+  type BriefDetail,
+  type ClarifyingQuestion,
+  type FormattedBriefItem,
+  type FormattedDocument,
+  type VerifiedAuditItem
 } from '../schemas/audit.schema.js';
+import type { ClarityReceiptEntry, WorkspaceProject } from '../schemas/project.schema.js';
 import type {
   ClarityFlaggedField,
   NormalizedClarityAnswer
@@ -194,6 +198,168 @@ async function verifyCustomClarityAnswers(
   return flagged;
 }
 
+function buildDeterministicFormattedDocument(input: {
+  project: WorkspaceProject;
+  receipt: ClarityReceiptEntry[];
+  signerName: string | null;
+  signerRole: string | null;
+  submittedAt: string;
+}): FormattedDocument {
+  const { project, receipt, signerName, signerRole, submittedAt } = input;
+  const brief = project.briefData;
+  const confirmed = brief.items.filter((i) => i.tier === 'CONFIRMED');
+  const open = brief.items.filter((i) => i.tier !== 'CONFIRMED');
+
+  const toFormattedItem = (item: VerifiedAuditItem): FormattedBriefItem => ({
+    label: item.label,
+    detail:
+      item.value.trim().toLowerCase() === 'to be confirmed'
+        ? item.translatedGloss || item.verbatimQuote || 'To be confirmed'
+        : item.value,
+    isClientDelegated: item.confirmationState === 'CLIENT_DELEGATED',
+    quote: item.verbatimQuote ?? null
+  });
+
+  const technicalRequirements = confirmed
+    .filter((i) => i.category === 'TECHNICAL')
+    .map(toFormattedItem);
+
+  const deliverablesAndTimeline = confirmed
+    .filter((i) => i.category === 'DELIVERABLE' || i.category === 'DATE')
+    .map(toFormattedItem);
+
+  const otherConfirmed = confirmed.filter(
+    (i) => i.category !== 'TECHNICAL' && i.category !== 'DELIVERABLE' && i.category !== 'DATE'
+  );
+
+  const featuresAndDesign = otherConfirmed.filter(
+    (i) => i.category === 'FEATURE' || i.category === 'DESIGN'
+  );
+  const constraintsAndResp = otherConfirmed.filter(
+    (i) => i.category !== 'FEATURE' && i.category !== 'DESIGN'
+  );
+
+  const confirmedScopeGroups = [
+    ...(featuresAndDesign.length > 0
+      ? [{ groupTitle: 'Features & Design Direction', items: featuresAndDesign.map(toFormattedItem) }]
+      : []),
+    ...(constraintsAndResp.length > 0
+      ? [
+          {
+            groupTitle: 'Constraints, Ownership & Guardrails',
+            items: constraintsAndResp.map(toFormattedItem)
+          }
+        ]
+      : [])
+  ];
+
+  const objectiveSnippet = project.rawMessage?.trim()
+    ? project.rawMessage.trim().split(/(?<=[.!?])\s+/).slice(0, 2).join(' ')
+    : `${project.title} scope baseline with ${confirmed.length} confirmed requirement${confirmed.length === 1 ? '' : 's'}.`;
+
+  return {
+    executiveSummary: objectiveSnippet,
+    confirmedScopeGroups,
+    technicalRequirements,
+    deliverablesAndTimeline,
+    explicitExclusions: (brief.explicitExclusions ?? []).map((e) => e.text),
+    remainingOpenDecisions: open.map(toFormattedItem),
+    clientSignOff:
+      signerName || receipt.length > 0
+        ? {
+            signerName,
+            signerRole,
+            submittedAt,
+            summaryNote: `${receipt.length} clarification${receipt.length === 1 ? '' : 's'} confirmed via Clarity Link.`
+          }
+        : null,
+    synthesizedAt: new Date().toISOString()
+  };
+}
+
+export async function synthesizeFormattedBriefDocument(input: {
+  project: WorkspaceProject;
+  receipt: ClarityReceiptEntry[];
+  signerName: string | null;
+  signerRole: string | null;
+  submittedAt: string;
+  llmRunner?: StreamingTextRunner;
+}): Promise<FormattedDocument> {
+  const fallback = buildDeterministicFormattedDocument(input);
+  const runner = input.llmRunner ?? defaultAdaptionClient;
+  if (!env.ADAPTION_API_KEY) {
+    return fallback;
+  }
+
+  try {
+    const brief = input.project.briefData;
+    const raw = await runner.generateText({
+      model: env.ADAPTION_MODEL,
+      temperature: 0.1,
+      reasoningEffort: 'none',
+      systemInstruction: `You are BriefReady's Zero-Fabrication Document Formatter.
+Reformat and organize the confirmed brief_data and submitted Clarity Link answers into a clean, readable JSON document.
+STRICT ZERO-FABRICATION CONSTRAINTS:
+1. ONLY reformat, group logically, and polish phrasing from the provided items, exclusions, and Clarity Link receipt.
+2. NEVER invent features, numbers, dates, prices, tech stack details, or assumptions not present in the input.
+3. Preserve "isClientDelegated": true whenever an item has confirmationState === "CLIENT_DELEGATED".
+4. If there are NO items with category === "TECHNICAL", set "technicalRequirements" to [].
+5. Return valid JSON ONLY matching:
+{
+  "executiveSummary": "string",
+  "confirmedScopeGroups": [{ "groupTitle": "string", "items": [{ "label": "string", "detail": "string", "isClientDelegated": false, "quote": "string|null" }] }],
+  "technicalRequirements": [{ "label": "string", "detail": "string", "isClientDelegated": false, "quote": "string|null" }],
+  "deliverablesAndTimeline": [{ "label": "string", "detail": "string", "isClientDelegated": false, "quote": "string|null" }],
+  "explicitExclusions": ["string"],
+  "remainingOpenDecisions": [{ "label": "string", "detail": "string", "isClientDelegated": false, "quote": "string|null" }],
+  "clientSignOff": { "signerName": "string|null", "signerRole": "string|null", "submittedAt": "string|null", "summaryNote": "string|null" }
+}`,
+      input: JSON.stringify({
+        title: input.project.title,
+        rawObjective: input.project.rawMessage.slice(0, 1200),
+        items: brief.items.map((i) => ({
+          category: i.category,
+          label: i.label,
+          value: i.value,
+          tier: i.tier,
+          confirmationState: i.confirmationState ?? 'UNDECIDED',
+          verbatimQuote: i.verbatimQuote
+        })),
+        explicitExclusions: (brief.explicitExclusions ?? []).map((e) => e.text),
+        clarityReceipt: input.receipt.map((r) => ({
+          question: r.question,
+          answer: r.englishGloss ?? r.answer
+        })),
+        signerName: input.signerName,
+        signerRole: input.signerRole,
+        submittedAt: input.submittedAt
+      }),
+      textFormat: { type: 'json_object' }
+    });
+
+    const cleaned = raw
+      .trim()
+      .replace(/^```(?:json)?\s*\r?\n([\s\S]*?)\r?\n```$/i, '$1')
+      .trim();
+    const parsed = formattedDocumentSchema.safeParse({
+      ...JSON.parse(cleaned),
+      synthesizedAt: new Date().toISOString()
+    });
+    if (parsed.success) {
+      // Enforce zero-fabrication guard on technicalRequirements when none exist in briefData
+      const hasTechItems = brief.items.some((i) => i.category === 'TECHNICAL');
+      return {
+        ...parsed.data,
+        technicalRequirements: hasTechItems ? parsed.data.technicalRequirements : []
+      };
+    }
+  } catch {
+    // Fall back deterministically if LLM is offline/mocked or returns malformed JSON
+  }
+
+  return fallback;
+}
+
 export async function submitClarityLinkAnswers(
   token: string,
   answers: NormalizedClarityAnswer[],
@@ -205,8 +371,8 @@ export async function submitClarityLinkAnswers(
   if (current.status === 'SUBMITTED') {
     throw new AppError(
       409,
-      'CLARITY_LINK_ALREADY_SUBMITTED',
-      'This Clarity Link has already been submitted and locked as a read-only receipt.'
+      'LINK_ALREADY_SUBMITTED',
+      'This Clarity Link has already been submitted and closed as a read-only receipt.'
     );
   }
 
@@ -232,7 +398,22 @@ export async function submitClarityLinkAnswers(
     llmRunner
   );
 
-  return repo.submitClarityAnswers(token, enriched, meta);
+  const result = await repo.submitClarityAnswers(token, enriched, meta);
+
+  if (result.status === 'SUBMITTED' && repo.updateFormattedDocument) {
+    await repo.updateFormattedDocument(result.briefId, (proj) =>
+      synthesizeFormattedBriefDocument({
+        project: proj,
+        receipt: result.receipt ?? [],
+        signerName: result.signerName ?? null,
+        signerRole: result.signerRole ?? null,
+        submittedAt: result.submittedAt ?? new Date().toISOString(),
+        llmRunner
+      })
+    );
+  }
+
+  return result;
 }
 
 const REPLY_SYNC_LLM_SCHEMA = z.object({

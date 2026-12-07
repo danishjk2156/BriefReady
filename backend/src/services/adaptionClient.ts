@@ -353,14 +353,14 @@ export class AdaptionResponsesClient implements VisionOcrRunner, StreamingTextRu
       temperature: 0.0,
       reasoningEffort: 'none',
       systemInstruction:
-        'You are a verbatim OCR transcriber. Transcribe ALL visible text in the image word-for-word, preserving the exact original script and language (English, Tamil, Hindi, etc.), numbers, punctuation, and line breaks. Do NOT summarize, translate, interpret, or add missing details. Output ONLY the transcribed text.',
+        'You are a verbatim OCR & visual reference analyzer. First, transcribe ALL visible text in the image word-for-word, preserving the exact original script and language (English, Tamil, Hindi, etc.), numbers, punctuation, and line breaks. Second, if the image is a UI/design screenshot, wireframe, or mockup, append a short "[Visual Observations]" section listing only directly visible layout, components, colors, or style references. Do NOT invent requirements, dates, budgets, or features that are not visible.',
       input: [
         {
           role: 'user',
           content: [
             {
               type: 'input_text',
-              text: 'Transcribe all text visible in this image verbatim.'
+              text: 'Transcribe all text visible in this image verbatim, and note any directly visible UI/design observations if applicable.'
             },
             {
               type: 'input_image',

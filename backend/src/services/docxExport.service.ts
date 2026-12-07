@@ -16,13 +16,20 @@ import type { WorkspaceProject } from '../schemas/project.schema.js';
  * Splits any raw string containing newlines into clean separate Paragraphs so Word formatting never breaks
  * (docx TextRuns must not contain literal '\n' characters).
  */
-function makePlainParagraphs(text: string, options?: { italics?: boolean; bold?: boolean; bullet?: boolean }): Paragraph[] {
+function makePlainParagraphs(
+  text: string,
+  options?: { italics?: boolean; bold?: boolean; bullet?: boolean; color?: string }
+): Paragraph[] {
   const lines = text
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
   if (lines.length === 0) {
-    return [new Paragraph({ children: [new TextRun({ text: '—', italics: options?.italics })] })];
+    return [
+      new Paragraph({
+        children: [new TextRun({ text: '—', italics: options?.italics, color: options?.color })]
+      })
+    ];
   }
   return lines.map(
     (line) =>
@@ -33,17 +40,18 @@ function makePlainParagraphs(text: string, options?: { italics?: boolean; bold?:
           new TextRun({
             text: line,
             italics: options?.italics,
-            bold: options?.bold
+            bold: options?.bold,
+            color: options?.color
           })
         ]
       })
   );
 }
 
-function makeTableCell(text: string, header = false): TableCell {
+function makeTableCell(text: string, header = false, color?: string): TableCell {
   return new TableCell({
     shading: header ? { fill: 'ECEAE2' } : undefined,
-    children: makePlainParagraphs(text, { bold: header })
+    children: makePlainParagraphs(text, { bold: header, color })
   });
 }
 
@@ -56,7 +64,9 @@ export async function buildProjectBriefDocxBuffer(project: WorkspaceProject): Pr
     : project.briefData;
 
   const readinessPct = brief.readinessBreakdown?.finalScore ?? 0;
+  const formatted = brief.formattedDocument ?? null;
   const confirmedItems = brief.items.filter((i) => i.tier === 'CONFIRMED');
+  const technicalItems = brief.items.filter((i) => i.category === 'TECHNICAL');
   const openItems = brief.items.filter((i) => i.tier !== 'CONFIRMED');
   const openCollisions = (brief.collisions ?? []).filter((c) => c.status === 'open');
   const exclusions = brief.explicitExclusions ?? [];
@@ -79,15 +89,167 @@ export async function buildProjectBriefDocxBuffer(project: WorkspaceProject): Pr
           size: 20
         })
       ]
-    }),
+    })
+  ];
 
-    // Section 1: Confirmed Scope
+  if (formatted) {
+    children.push(
+      new Paragraph({
+        heading: HeadingLevel.HEADING_1,
+        spacing: { before: 200, after: 120 },
+        children: [new TextRun({ text: '1. Executive Summary', bold: true })]
+      }),
+      ...makePlainParagraphs(formatted.executiveSummary)
+    );
+
+    children.push(
+      new Paragraph({
+        heading: HeadingLevel.HEADING_1,
+        spacing: { before: 240, after: 120 },
+        children: [new TextRun({ text: '2. Confirmed Scope', bold: true })]
+      })
+    );
+    if (formatted.confirmedScopeGroups.length > 0) {
+      for (const grp of formatted.confirmedScopeGroups) {
+        children.push(
+          new Paragraph({
+            heading: HeadingLevel.HEADING_2,
+            spacing: { before: 140, after: 80 },
+            children: [new TextRun({ text: grp.groupTitle, bold: true })]
+          })
+        );
+        for (const it of grp.items) {
+          children.push(
+            new Paragraph({
+              bullet: { level: 0 },
+              spacing: { after: 80 },
+              children: [
+                new TextRun({ text: `${it.label}: `, bold: true }),
+                new TextRun({ text: it.detail }),
+                ...(it.isClientDelegated
+                  ? [new TextRun({ text: '  (Client delegated)', bold: true, color: '047857' })]
+                  : [])
+              ]
+            })
+          );
+        }
+      }
+    } else {
+      children.push(...makePlainParagraphs('No confirmed scope items recorded yet.', { italics: true }));
+    }
+
+    if (formatted.technicalRequirements.length > 0) {
+      children.push(
+        new Paragraph({
+          heading: HeadingLevel.HEADING_1,
+          spacing: { before: 240, after: 120 },
+          children: [new TextRun({ text: 'Technical Requirements', bold: true })]
+        })
+      );
+      for (const tech of formatted.technicalRequirements) {
+        children.push(
+          new Paragraph({
+            bullet: { level: 0 },
+            spacing: { after: 80 },
+            children: [
+              new TextRun({ text: `${tech.label}: `, bold: true }),
+              new TextRun({ text: tech.detail }),
+              ...(tech.isClientDelegated
+                ? [new TextRun({ text: '  (Client delegated)', bold: true, color: '047857' })]
+                : [])
+            ]
+          })
+        );
+      }
+    }
+
+    children.push(
+      new Paragraph({
+        heading: HeadingLevel.HEADING_1,
+        spacing: { before: 240, after: 120 },
+        children: [new TextRun({ text: '3. Deliverables & Timeline', bold: true })]
+      })
+    );
+    if (formatted.deliverablesAndTimeline.length > 0) {
+      for (const del of formatted.deliverablesAndTimeline) {
+        children.push(
+          new Paragraph({
+            bullet: { level: 0 },
+            spacing: { after: 80 },
+            children: [
+              new TextRun({ text: `${del.label}: `, bold: true }),
+              new TextRun({ text: del.detail }),
+              ...(del.isClientDelegated
+                ? [new TextRun({ text: '  (Client delegated)', bold: true, color: '047857' })]
+                : [])
+            ]
+          })
+        );
+      }
+    } else {
+      children.push(...makePlainParagraphs('Pending deliverable & timeline confirmation.', { italics: true }));
+    }
+
+    children.push(
+      new Paragraph({
+        heading: HeadingLevel.HEADING_1,
+        spacing: { before: 240, after: 120 },
+        children: [new TextRun({ text: '4. Explicit Exclusions', bold: true })]
+      })
+    );
+    if (formatted.explicitExclusions.length > 0) {
+      for (const exc of formatted.explicitExclusions) {
+        children.push(...makePlainParagraphs(exc, { bullet: true }));
+      }
+    } else {
+      children.push(...makePlainParagraphs('None explicitly locked yet.', { italics: true }));
+    }
+
+    if (formatted.remainingOpenDecisions.length > 0) {
+      children.push(
+        new Paragraph({
+          heading: HeadingLevel.HEADING_1,
+          spacing: { before: 240, after: 120 },
+          children: [new TextRun({ text: '5. Remaining Open Decisions', bold: true })]
+        })
+      );
+      for (const op of formatted.remainingOpenDecisions) {
+        children.push(...makePlainParagraphs(`${op.label}: ${op.detail}`, { bullet: true }));
+      }
+    }
+
+    if (formatted.clientSignOff) {
+      children.push(
+        new Paragraph({
+          heading: HeadingLevel.HEADING_1,
+          spacing: { before: 240, after: 120 },
+          children: [new TextRun({ text: '6. Client Sign-Off', bold: true })]
+        }),
+        ...makePlainParagraphs(
+          `Confirmed by: ${formatted.clientSignOff.signerName ?? 'Client'}${
+            formatted.clientSignOff.signerRole ? ` (${formatted.clientSignOff.signerRole})` : ''
+          }${formatted.clientSignOff.submittedAt ? ` on ${new Date(formatted.clientSignOff.submittedAt).toLocaleString()}` : ''}`
+        ),
+        ...(formatted.clientSignOff.summaryNote
+          ? makePlainParagraphs(formatted.clientSignOff.summaryNote, { italics: true })
+          : [])
+      );
+    }
+
+    const doc = new Document({
+      sections: [{ children }]
+    });
+    return Packer.toBuffer(doc);
+  }
+
+  // Section 1: Confirmed Scope
+  children.push(
     new Paragraph({
       heading: HeadingLevel.HEADING_1,
       spacing: { before: 200, after: 120 },
       children: [new TextRun({ text: '1. Confirmed Scope & Verbatim Citations', bold: true })]
     })
-  ];
+  );
 
   if (confirmedItems.length > 0) {
     children.push(
@@ -119,7 +281,9 @@ export async function buildProjectBriefDocxBuffer(project: WorkspaceProject): Pr
                       ? `[Client Delegated via ${item.provenance?.source ?? 'Clarity Link'}]`
                       : item.verbatimQuote
                         ? `"${item.verbatimQuote}" [${item.provenance?.source ?? 'Original Request'}]`
-                        : `[${item.provenance?.source ?? 'Manual Edit'}]`
+                        : `[${item.provenance?.source ?? 'Manual Edit'}]`,
+                    false,
+                    item.confirmationState === 'CLIENT_DELEGATED' ? '047857' : undefined
                   )
                 ]
               })
@@ -129,6 +293,31 @@ export async function buildProjectBriefDocxBuffer(project: WorkspaceProject): Pr
     );
   } else {
     children.push(...makePlainParagraphs('No confirmed items recorded yet.', { italics: true }));
+  }
+
+  if (technicalItems.length > 0) {
+    children.push(
+      new Paragraph({
+        heading: HeadingLevel.HEADING_1,
+        spacing: { before: 240, after: 120 },
+        children: [new TextRun({ text: 'Technical Requirements', bold: true })]
+      })
+    );
+    for (const tech of technicalItems) {
+      children.push(
+        new Paragraph({
+          bullet: { level: 0 },
+          spacing: { after: 80 },
+          children: [
+            new TextRun({ text: `${tech.label}: `, bold: true }),
+            new TextRun({ text: tech.value }),
+            ...(tech.confirmationState === 'CLIENT_DELEGATED'
+              ? [new TextRun({ text: '  (Client delegated)', bold: true, color: '047857' })]
+              : [])
+          ]
+        })
+      );
+    }
   }
 
   // Section 2: Deliverables & Definition of Done

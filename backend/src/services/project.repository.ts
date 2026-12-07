@@ -11,6 +11,7 @@ import {
   type AuditPayload,
   type ClarityLanguage,
   type ClarifyingQuestion,
+  type FormattedDocument,
   type ProvenanceEntry,
   type SourceTag
 } from '../schemas/audit.schema.js';
@@ -177,6 +178,10 @@ export interface ProjectRepository {
     answers: NormalizedClarityAnswer[],
     meta?: ClaritySubmitMeta
   ): Promise<ClaritySubmitResult>;
+  updateFormattedDocument?(
+    projectId: string,
+    buildFn: (project: WorkspaceProject) => Promise<FormattedDocument>
+  ): Promise<void>;
 }
 
 function makeReceiptEntries(
@@ -1014,7 +1019,7 @@ export class InMemoryProjectRepository implements ProjectRepository {
       throw new AppError(410, 'CLARITY_LINK_REVOKED', 'This Clarity Link has been revoked.');
     }
     if (link.status === 'SUBMITTED') {
-      throw new AppError(409, 'CLARITY_LINK_ALREADY_SUBMITTED', 'This Clarity Link has already been submitted.');
+      throw new AppError(409, 'LINK_ALREADY_SUBMITTED', 'This Clarity Link has already been submitted.');
     }
     const project = this.store.projects[link.projectId];
     if (!project) throw new AppError(404, 'PROJECT_NOT_FOUND', 'Parent project no longer exists.');
@@ -1098,6 +1103,27 @@ export class InMemoryProjectRepository implements ProjectRepository {
       acknowledgedAt: meta?.acknowledgedAt ?? submittedAt,
       receipt: makeReceiptEntries(questions, matched, submittedAt)
     };
+  }
+
+  public async updateFormattedDocument(
+    projectId: string,
+    buildFn: (project: WorkspaceProject) => Promise<FormattedDocument>
+  ): Promise<void> {
+    const project = this.store.projects[projectId];
+    if (!project) return;
+    const workspaceProject: WorkspaceProject = {
+      ...project,
+      chats: Object.values(this.store.chats).filter((c) => c.projectId === project.id),
+      provenanceLogs: this.store.provenance[project.id] ?? [],
+      activeClarityLink: null,
+      clarityReceipt: []
+    };
+    const formatted = await buildFn(workspaceProject);
+    project.briefData = {
+      ...project.briefData,
+      formattedDocument: formatted
+    };
+    this.persist();
   }
 }
 
@@ -1807,7 +1833,7 @@ export class PostgresProjectRepository implements ProjectRepository {
       }
       if (link.status === 'REVOKED') throw new AppError(410, 'CLARITY_LINK_REVOKED', 'Revoked.');
       if (link.status === 'SUBMITTED') {
-        throw new AppError(409, 'CLARITY_LINK_ALREADY_SUBMITTED', 'Already submitted.');
+        throw new AppError(409, 'LINK_ALREADY_SUBMITTED', 'Already submitted.');
       }
 
       const { questions } = link.scoped_questions;
@@ -1904,6 +1930,42 @@ export class PostgresProjectRepository implements ProjectRepository {
         receipt: makeReceiptEntries(questions, matched, submittedAt)
       };
     });
+  }
+
+  public async updateFormattedDocument(
+    projectId: string,
+    buildFn: (project: WorkspaceProject) => Promise<FormattedDocument>
+  ): Promise<void> {
+    const pool = getPool();
+    const pRes = await pool.query<PgProjectRow>('SELECT * FROM projects WHERE id = $1', [projectId]);
+    const row = pRes.rows[0];
+    if (!row) return;
+    const briefData = auditPayloadSchema.parse(row.brief_data);
+    const workspaceProject: WorkspaceProject = {
+      id: row.id,
+      title: row.title,
+      status: row.status,
+      version: row.version,
+      outputLanguage: row.output_language,
+      rawMessage: row.raw_message,
+      briefData,
+      lockedSnapshot: row.locked_snapshot ? auditPayloadSchema.parse(row.locked_snapshot) : null,
+      chats: [],
+      provenanceLogs: [],
+      activeClarityLink: null,
+      clarityReceipt: [],
+      createdAt: toIsoString(row.created_at),
+      updatedAt: toIsoString(row.updated_at)
+    };
+    const formatted = await buildFn(workspaceProject);
+    const nextBriefData = {
+      ...briefData,
+      formattedDocument: formatted
+    };
+    await pool.query('UPDATE projects SET brief_data = $2::jsonb WHERE id = $1', [
+      projectId,
+      JSON.stringify(nextBriefData)
+    ]);
   }
 }
 

@@ -18,6 +18,7 @@ import type {
   ClarityLanguage,
   ClientQuestion,
   ExplicitExclusion,
+  MessageAttachmentMeta,
   MessageSourceType,
   ProjectSummary,
   ProjectType,
@@ -178,6 +179,7 @@ export default function ProjectWorkspacePage() {
     content: string;
     sourceType: MessageSourceType;
     applyChangeOrder?: boolean;
+    attachments?: MessageAttachmentMeta[];
   }): Promise<boolean> => {
     if (!project || !activeChatId) return false;
     const optimisticId = `optimistic_${Date.now()}`;
@@ -187,7 +189,7 @@ export default function ProjectWorkspacePage() {
       role: 'user',
       content: payload.content,
       sourceType: payload.sourceType,
-      artifactMeta: null,
+      artifactMeta: payload.attachments?.length ? { attachments: payload.attachments } : null,
       createdAt: new Date().toISOString(),
     };
     setMessages((prev) => [...prev, optimisticUserMsg]);
@@ -197,6 +199,7 @@ export default function ProjectWorkspacePage() {
         content: payload.content,
         sourceType: payload.sourceType,
         applyChangeOrder: payload.applyChangeOrder,
+        attachments: payload.attachments,
       });
       setMessages((prev) => [
         ...prev.filter((m) => m.id !== optimisticId),

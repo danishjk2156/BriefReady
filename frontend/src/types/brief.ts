@@ -2,6 +2,7 @@ export type ItemCategory =
   | 'DELIVERABLE'
   | 'FEATURE'
   | 'DESIGN'
+  | 'TECHNICAL'
   | 'CONSTRAINT'
   | 'DATE'
   | 'RESPONSIBILITY'
@@ -31,7 +32,8 @@ export type ProvenanceSource =
   | 'Change Order'
   | 'Manual Waiver'
   | 'Superseded via Clarity Link'
-  | 'Chat Reply Sync';
+  | 'Chat Reply Sync'
+  | 'References Mentioned';
 
 export type QuoteMatchStatus = 'exact' | 'normalized' | 'paraphrased';
 export type RubricDimensionStatus = 'confirmed' | 'unclear' | 'missing' | 'conflict';
@@ -316,6 +318,8 @@ export interface ClarityLinkLoadResponse {
   status: 'ACTIVE' | 'SUBMITTED';
   expiresAt: string;
   submittedAt?: string | null;
+  signerName?: string | null;
+  signerRole?: string | null;
   questions: ClientQuestion[];
   translations?: ClarityTranslationsMap | null;
   receipt?: ClarityReceiptEntry[] | null;
@@ -401,6 +405,41 @@ export interface ScopeCheckResponse {
 
 export type MessageSourceType = 'paste' | 'dictate' | 'ocr' | 'instruction' | 'clarity_sync';
 
+export interface MessageAttachmentMeta {
+  name: string;
+  mimeType: string;
+  previewDataUrl?: string;
+  isImage?: boolean;
+}
+
+export interface FormattedBriefItem {
+  label: string;
+  detail: string;
+  isClientDelegated?: boolean;
+  quote?: string | null;
+}
+
+export interface FormattedScopeGroup {
+  groupTitle: string;
+  items: FormattedBriefItem[];
+}
+
+export interface FormattedDocument {
+  executiveSummary: string;
+  confirmedScopeGroups: FormattedScopeGroup[];
+  technicalRequirements: FormattedBriefItem[];
+  deliverablesAndTimeline: FormattedBriefItem[];
+  explicitExclusions: string[];
+  remainingOpenDecisions: FormattedBriefItem[];
+  clientSignOff?: {
+    signerName?: string | null;
+    signerRole?: string | null;
+    submittedAt?: string | null;
+    summaryNote?: string | null;
+  } | null;
+  synthesizedAt: string;
+}
+
 export interface MessageArtifactMeta {
   version?: number;
   changedIds?: string[];
@@ -419,6 +458,7 @@ export interface MessageArtifactMeta {
   appliedChangeOrder?: boolean;
   signerName?: string | null;
   signerRole?: string | null;
+  attachments?: MessageAttachmentMeta[];
 }
 
 export interface WorkspaceChat {
@@ -452,6 +492,7 @@ export interface ProjectBriefData {
   acceptanceCriteria?: AcceptanceCriterion[];
   readinessBreakdown?: ReadinessBreakdown;
   clarityDraft?: ClarityDraftState | null;
+  formattedDocument?: FormattedDocument | null;
   isLocked?: boolean;
   lockedAt?: string | null;
   scopeChecks?: ScopeCheckResponse[];

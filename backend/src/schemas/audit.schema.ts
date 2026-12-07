@@ -8,6 +8,7 @@ export const auditCategorySchema = z.enum([
   'DELIVERABLE',
   'FEATURE',
   'DESIGN',
+  'TECHNICAL',
   'CONSTRAINT',
   'DATE',
   'RESPONSIBILITY',
@@ -42,7 +43,8 @@ export const sourceTagSchema = z.enum([
   'Change Order',
   'Manual Waiver',
   'Superseded via Clarity Link',
-  'Chat Reply Sync'
+  'Chat Reply Sync',
+  'References Mentioned'
 ]);
 
 export const quoteMatchStatusSchema = z.enum(['exact', 'normalized', 'paraphrased']);
@@ -269,6 +271,38 @@ export const clarityDraftStateSchema = z.object({
   updatedAt: z.string().optional()
 });
 
+export const formattedBriefItemSchema = z.object({
+  label: z.string().min(1),
+  detail: z.string().min(1),
+  isClientDelegated: z.boolean().optional().default(false),
+  quote: z.string().nullable().optional().default(null)
+});
+
+export const formattedScopeGroupSchema = z.object({
+  groupTitle: z.string().min(1),
+  items: z.array(formattedBriefItemSchema)
+});
+
+export const formattedDocumentSchema = z.object({
+  executiveSummary: z.string().min(1),
+  confirmedScopeGroups: z.array(formattedScopeGroupSchema).default([]),
+  technicalRequirements: z.array(formattedBriefItemSchema).default([]),
+  deliverablesAndTimeline: z.array(formattedBriefItemSchema).default([]),
+  explicitExclusions: z.array(z.string().min(1)).default([]),
+  remainingOpenDecisions: z.array(formattedBriefItemSchema).default([]),
+  clientSignOff: z
+    .object({
+      signerName: z.string().nullable().optional().default(null),
+      signerRole: z.string().nullable().optional().default(null),
+      submittedAt: z.string().nullable().optional().default(null),
+      summaryNote: z.string().nullable().optional().default(null)
+    })
+    .nullable()
+    .optional()
+    .default(null),
+  synthesizedAt: z.string()
+});
+
 export const auditPayloadSchema = z.object({
   projectType: projectTypeSchema.optional().default('GENERAL'),
   items: z.array(verifiedAuditItemSchema),
@@ -282,6 +316,7 @@ export const auditPayloadSchema = z.object({
   acceptanceCriteria: z.array(acceptanceCriterionSchema).optional().default([]),
   readinessBreakdown: readinessBreakdownSchema.optional(),
   clarityDraft: clarityDraftStateSchema.nullable().optional(),
+  formattedDocument: formattedDocumentSchema.nullable().optional().default(null),
   isLocked: z.boolean().optional(),
   lockedAt: z.string().nullable().optional(),
   scopeChecks: z.array(scopeCheckResultSchema).optional()
@@ -350,6 +385,9 @@ export type ExplicitExclusion = z.infer<typeof explicitExclusionSchema>;
 export type AcceptanceCriterion = z.infer<typeof acceptanceCriterionSchema>;
 export type ReadinessBreakdown = z.infer<typeof readinessBreakdownSchema>;
 export type ClarityDraftState = z.infer<typeof clarityDraftStateSchema>;
+export type FormattedBriefItem = z.infer<typeof formattedBriefItemSchema>;
+export type FormattedScopeGroup = z.infer<typeof formattedScopeGroupSchema>;
+export type FormattedDocument = z.infer<typeof formattedDocumentSchema>;
 
 export interface ActiveClarityLinkSummary {
   token: string;
@@ -395,6 +433,7 @@ export interface BriefDetail {
   acceptanceCriteria?: AcceptanceCriterion[];
   readinessBreakdown?: ReadinessBreakdown;
   clarityDraft?: ClarityDraftState | null;
+  formattedDocument?: FormattedDocument | null;
   activeClarityLink: ActiveClarityLinkSummary | null;
   clarityReceipt?: ClarityReceiptEntryBrief[];
   provenanceLogs?: ProvenanceEntry[];

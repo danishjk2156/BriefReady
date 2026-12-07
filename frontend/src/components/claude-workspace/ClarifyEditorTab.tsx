@@ -47,7 +47,7 @@ function ownershipMeta(item?: AuditItem): { label: string; shortLabel: string; t
     return { label: 'Client Confirmed', shortLabel: 'Confirmed', tone: 'tier-confirmed' };
   }
   if (item.confirmationState === 'CLIENT_DELEGATED') {
-    return { label: 'Deferred Decision', shortLabel: 'Deferred', tone: 'tier-proposed' };
+    return { label: 'Client Delegated', shortLabel: 'Delegated', tone: 'tier-confirmed' };
   }
   if (item.confirmationState === 'FREELANCER_ASSUMPTION') {
     return {

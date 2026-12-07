@@ -38,6 +38,15 @@ export const messageSourceTypeSchema = z.enum([
 ]);
 export type MessageSourceType = z.infer<typeof messageSourceTypeSchema>;
 
+export const messageAttachmentMetaSchema = z.object({
+  name: z.string().min(1),
+  mimeType: z.string().min(1),
+  previewDataUrl: z.string().max(400_000).optional(),
+  isImage: z.boolean().optional()
+});
+
+export type MessageAttachmentMeta = z.infer<typeof messageAttachmentMetaSchema>;
+
 export const messageArtifactMetaSchema = z
   .object({
     version: z.number().int().positive().optional(),
@@ -49,7 +58,8 @@ export const messageArtifactMetaSchema = z
     scopeCheck: scopeCheckResultSchema.optional(),
     appliedChangeOrder: z.boolean().optional(),
     signerName: z.string().nullable().optional(),
-    signerRole: z.string().nullable().optional()
+    signerRole: z.string().nullable().optional(),
+    attachments: z.array(messageAttachmentMetaSchema).max(3).optional()
   })
   .nullable()
   .optional();
@@ -140,7 +150,8 @@ export const sendProjectMessageBodySchema = z.object({
   sourceType: messageSourceTypeSchema.optional().default('paste'),
   outputLanguage: clarityLanguageSchema.optional(),
   tone: z.enum(['collaborative', 'concise', 'formal']).optional().default('collaborative'),
-  applyChangeOrder: z.boolean().optional().default(false)
+  applyChangeOrder: z.boolean().optional().default(false),
+  attachments: z.array(messageAttachmentMetaSchema).max(3).optional()
 });
 
 export type SendProjectMessageBody = z.infer<typeof sendProjectMessageBodySchema>;

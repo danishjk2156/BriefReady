@@ -70,6 +70,8 @@ export default function ClarityLinkPage() {
           setSubmittedReceipt({
             submittedAt: res.submittedAt ?? new Date().toISOString(),
             receipt: res.receipt,
+            signerName: res.signerName ?? null,
+            signerRole: res.signerRole ?? null,
           });
         }
       } catch (err) {
@@ -226,6 +228,21 @@ export default function ClarityLinkPage() {
     } catch (err) {
       if (err instanceof ApiError && err.status === 410) {
         setIsExpired(true);
+      } else if (err instanceof ApiError && err.status === 409) {
+        try {
+          const latest = await apiClient.getClarityLink(token);
+          setData(latest);
+          if (latest.status === 'SUBMITTED' && latest.receipt) {
+            setSubmittedReceipt({
+              submittedAt: latest.submittedAt ?? new Date().toISOString(),
+              receipt: latest.receipt,
+              signerName: latest.signerName ?? null,
+              signerRole: latest.signerRole ?? null,
+            });
+          }
+        } catch {
+          showToast('This Clarity Link has already been submitted and closed.', 'info');
+        }
       } else {
         showToast(err instanceof Error ? err.message : 'Failed to submit answers.', 'error');
       }
@@ -257,6 +274,7 @@ export default function ClarityLinkPage() {
           receipt={submittedReceipt.receipt}
           signerName={submittedReceipt.signerName}
           signerRole={submittedReceipt.signerRole}
+          language={activeLang}
         />
       ) : (
         <form onSubmit={handleSubmit} className="space-y-5" noValidate>

@@ -626,6 +626,12 @@ export const apiClient = {
       outputLanguage?: ClarityLanguage;
       tone?: ScopeReplyTone;
       applyChangeOrder?: boolean;
+      attachments?: Array<{
+        name: string;
+        mimeType: string;
+        previewDataUrl?: string;
+        isImage?: boolean;
+      }>;
     }
   ): Promise<SendWorkspaceMessageResponse> {
     return request<SendWorkspaceMessageResponse>(
