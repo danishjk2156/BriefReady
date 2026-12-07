@@ -28,6 +28,7 @@ import {
   type WorkspaceProject
 } from '../schemas/project.schema.js';
 import {
+  cascadeResolveOverlappingDimensionItems,
   ensureArchetypeMandatoryRequirements,
   evaluateRubricAndLint,
   selectOpenQuestionsForBrief
@@ -429,8 +430,32 @@ function applyClaritySubmissionToBriefData(
     };
   });
 
+  const delegatedItemIds = new Set(
+    matched.filter((m) => Boolean(m.delegatedToFreelancer)).map((m) => m.resolvedItemId)
+  );
+  const { items: cascadedItems, supersededIds } = cascadeResolveOverlappingDimensionItems(
+    updatedItems,
+    resolvedItemIds,
+    delegatedItemIds,
+    submittedAt,
+    (supersededItem, sourceItem) => {
+      addProv({
+        itemId: supersededItem.id,
+        sourceTag: 'Superseded via Clarity Link',
+        previousValue: supersededItem.value,
+        newValue: sourceItem.value,
+        englishGloss: `[Superseded by ${sourceItem.label}]`
+      });
+    }
+  );
+  for (const supId of supersededIds) {
+    resolvedItemIds.add(supId);
+  }
+
   const updatedByLabel = new Map(
-    updatedItems.filter((i) => updatesByItemId.has(i.id)).map((i) => [i.label.toLowerCase(), i])
+    cascadedItems
+      .filter((i) => updatesByItemId.has(i.id) || supersededIds.has(i.id))
+      .map((i) => [i.label.toLowerCase(), i])
   );
   const updatedChecklist = payload.checklist.map((chk) => {
     if (chk.isConfirmed) return chk;
@@ -454,13 +479,15 @@ function applyClaritySubmissionToBriefData(
     questions.filter((q) => matchedQuestionIds.has(q.id) && q.collisionId).map((q) => q.collisionId!)
   );
   const updatedCollisions = (payload.collisions ?? []).map((col) =>
-    resolvedCollisionIds.has(col.id) || resolvedItemIds.has(col.clauseAId)
+    resolvedCollisionIds.has(col.id) ||
+    resolvedItemIds.has(col.clauseAId) ||
+    (col.clauseBId !== null && col.clauseBId !== undefined && resolvedItemIds.has(col.clauseBId))
       ? { ...col, status: 'resolved' as const, resolution: 'Resolved via Clarity Link' }
       : col
   );
 
   const linted = evaluateRubricAndLint({
-    items: updatedItems,
+    items: cascadedItems,
     acceptanceCriteria: payload.acceptanceCriteria ?? [],
     existingCollisions: updatedCollisions,
     projectType: payload.projectType ?? 'GENERAL'
@@ -470,7 +497,7 @@ function applyClaritySubmissionToBriefData(
     updatedItemCount,
     nextPayload: auditPayloadSchema.parse({
       ...payload,
-      items: updatedItems,
+      items: cascadedItems,
       checklist: updatedChecklist,
       questions: updatedQuestions,
       unsettledDecisions: updatedDecisions,

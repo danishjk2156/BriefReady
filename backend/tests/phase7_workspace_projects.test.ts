@@ -233,4 +233,271 @@ describe('Phase 7 & 8 — Multi-Chat Projects, Continuous Brief Patching & .docx
       'Automated tax calculation'
     );
   });
+
+  it('deduplicates synthesized rubric items, includes all genuine open decisions in Clarity Link, and cascade-resolves overlapping items on submit', async () => {
+    const rawPrompt =
+      'hey, need a website for my business. something modern and clean, not too costly. should have all the usual stuff. need it fast. customers are asking. will share details later';
+
+    const llmOutput: LlmAuditOutput = {
+      title: 'Business Website',
+      detectedLanguage: 'en',
+      projectType: 'PORTFOLIO_BROCHURE',
+      items: [
+        {
+          id: 'itm_deliv',
+          category: 'DELIVERABLE',
+          label: 'Business website',
+          value: 'To be confirmed',
+          tier: 'UNCLEAR',
+          verbatimQuote: 'need a website for my business',
+          translatedGloss: null,
+          vagueTerm: 'website'
+        },
+        {
+          id: 'itm_design',
+          category: 'DESIGN',
+          label: 'Modern and clean design',
+          value: 'To be confirmed',
+          tier: 'UNCLEAR',
+          verbatimQuote: 'something modern and clean',
+          translatedGloss: null,
+          vagueTerm: 'modern and clean'
+        },
+        {
+          id: 'itm_budget_unclear',
+          category: 'CONSTRAINT',
+          label: 'Budget constraint',
+          value: 'To be confirmed',
+          tier: 'UNCLEAR',
+          verbatimQuote: 'not too costly',
+          translatedGloss: null,
+          vagueTerm: 'not too costly'
+        },
+        {
+          id: 'itm_budget_missing',
+          category: 'CONSTRAINT',
+          label: 'Budget amount',
+          value: 'To be confirmed',
+          tier: 'MISSING',
+          verbatimQuote: null,
+          translatedGloss: null,
+          vagueTerm: null
+        },
+        {
+          id: 'itm_features_unclear',
+          category: 'FEATURE',
+          label: 'Usual features',
+          value: 'To be confirmed',
+          tier: 'UNCLEAR',
+          verbatimQuote: 'should have all the usual stuff',
+          translatedGloss: null,
+          vagueTerm: 'usual stuff'
+        },
+        {
+          id: 'itm_features_missing',
+          category: 'FEATURE',
+          label: 'Pages/features list',
+          value: 'To be confirmed',
+          tier: 'MISSING',
+          verbatimQuote: null,
+          translatedGloss: null,
+          vagueTerm: null
+        },
+        {
+          id: 'itm_timeline_unclear',
+          category: 'DATE',
+          label: 'Timeline',
+          value: 'To be confirmed',
+          tier: 'UNCLEAR',
+          verbatimQuote: 'need it fast',
+          translatedGloss: null,
+          vagueTerm: 'fast'
+        },
+        {
+          id: 'itm_timeline_missing',
+          category: 'DATE',
+          label: 'Deadline',
+          value: 'To be confirmed',
+          tier: 'MISSING',
+          verbatimQuote: null,
+          translatedGloss: null,
+          vagueTerm: null
+        },
+        {
+          id: 'itm_content',
+          category: 'RESPONSIBILITY',
+          label: 'Content and details ownership',
+          value: 'To be confirmed',
+          tier: 'UNCLEAR',
+          verbatimQuote: 'will share details later',
+          translatedGloss: null,
+          vagueTerm: 'later'
+        }
+      ],
+      vagueTerms: [],
+      unsettledDecisions: [],
+      checklist: [
+        { id: 'chk_1', text: 'Business website', isConfirmed: true, completed: false },
+        { id: 'chk_2', text: 'Budget constraint: To be confirmed', isConfirmed: false, completed: false },
+        { id: 'chk_3', text: 'Timeline: To be confirmed', isConfirmed: false, completed: false }
+      ],
+      questions: [
+        {
+          id: 'q_budget',
+          itemId: 'itm_budget_missing',
+          priority: 'HIGH',
+          question: 'What is your project budget?',
+          quotedContext: null,
+          inputType: 'text'
+        },
+        {
+          id: 'q_features',
+          itemId: 'itm_features_missing',
+          priority: 'HIGH',
+          question: 'Which pages and features do you need?',
+          quotedContext: null,
+          inputType: 'text'
+        },
+        {
+          id: 'q_timeline',
+          itemId: 'itm_timeline_missing',
+          priority: 'HIGH',
+          question: 'What is your target launch date?',
+          quotedContext: null,
+          inputType: 'date_picker'
+        },
+        {
+          id: 'q_content',
+          itemId: 'itm_content',
+          priority: 'MEDIUM',
+          question: 'When and how will you share copy and images?',
+          quotedContext: 'will share details later',
+          inputType: 'option_pills',
+          options: ['Client provides all', 'Freelancer drafts placeholders']
+        }
+      ],
+      collisions: [],
+      suggestedExclusions: []
+    };
+
+    const runner: StreamingTextRunner = {
+      streamText: vi.fn(async () => JSON.stringify(llmOutput)),
+      generateText: vi.fn(async (req: { input: string }) => {
+        if (typeof req.input === 'string' && req.input.includes('"questions"')) {
+          const parsed = JSON.parse(req.input) as {
+            questions: Array<{ id: string; itemId: string; question: string; options: string[] | null }>;
+          };
+          return JSON.stringify({
+            en: parsed.questions,
+            ta: parsed.questions,
+            hi: parsed.questions
+          });
+        }
+        return JSON.stringify({});
+      })
+    };
+
+    const projectRepo = new InMemoryProjectRepository();
+    const app = createApp({ projectRepo, streamingRunner: runner });
+    const agent = request.agent(app);
+
+    const createRes = await agent.post('/api/projects').send({ title: 'Business Website' });
+    expect(createRes.status).toBe(201);
+    const projectId = createRes.body.id as string;
+    const chatId = createRes.body.chats[0].id as string;
+
+    // 1. Initial audit: core deliverable is CONFIRMED, duplicate MISSING items are deduplicated
+    const turn1 = await agent.post(`/api/projects/${projectId}/chats/${chatId}/message`).send({
+      content: rawPrompt,
+      sourceType: 'paste'
+    });
+    expect(turn1.status).toBe(200);
+    const itemsAfterAudit = turn1.body.briefData.items as Array<{
+      id: string;
+      label: string;
+      tier: string;
+    }>;
+    expect(itemsAfterAudit.find((i) => i.id === 'itm_deliv')?.tier).toBe('CONFIRMED');
+    expect(itemsAfterAudit.some((i) => i.id === 'itm_budget_missing')).toBe(false);
+    expect(itemsAfterAudit.some((i) => i.id === 'itm_features_missing')).toBe(false);
+    expect(itemsAfterAudit.some((i) => i.id === 'itm_timeline_missing')).toBe(false);
+
+    // Also add an overlapping UNCLEAR timeline item to verify cascade-resolution on Clarity submit
+    const patchRes = await agent.patch(`/api/projects/${projectId}`).send({
+      items: [
+        ...turn1.body.briefData.items,
+        {
+          id: 'itm_timeline_extra_unclear',
+          category: 'DATE',
+          label: 'Rush timeline',
+          value: 'To be confirmed',
+          tier: 'UNCLEAR',
+          verbatimQuote: 'need it fast',
+          translatedGloss: null,
+          vagueTerm: 'fast',
+          verifiedOffset: null,
+          provenance: { source: 'Original Request', timestamp: new Date().toISOString() }
+        }
+      ]
+    });
+    expect(patchRes.status).toBe(200);
+
+    // 2. Publish Clarity Link -> includes Modern and clean design + all open decisions
+    const pubRes = await agent.post(`/api/projects/${projectId}/clarity/publish`).send({});
+    expect(pubRes.status).toBe(201);
+    const token = pubRes.body.token as string;
+
+    const getClarity = await request(app).get(`/api/clarity/${token}`);
+    expect(getClarity.status).toBe(200);
+    const clarityQuestions = getClarity.body.questions as Array<{ id: string; itemId: string }>;
+    expect(clarityQuestions.some((q) => q.itemId === 'itm_design')).toBe(true);
+
+    // 3. Submit Clarity Link answers (omitting itm_timeline_extra_unclear so cascade-resolution handles it)
+    const answers = clarityQuestions
+      .filter((q) => q.itemId !== 'itm_timeline_extra_unclear')
+      .map((q) => {
+        if (q.itemId === 'itm_design') {
+          return { questionId: q.id, answer: '', delegatedToFreelancer: true, isCustom: false, language: 'en' };
+        }
+        if (q.itemId === 'itm_timeline_unclear') {
+          return { questionId: q.id, answer: '2026-12-30', isCustom: false, language: 'en' };
+        }
+        if (q.itemId === 'itm_budget_unclear') {
+          return { questionId: q.id, answer: '$2,000 fixed', isCustom: true, language: 'en' };
+        }
+        if (q.itemId === 'itm_features_unclear') {
+          return { questionId: q.id, answer: 'Home, About, Services, Contact form', isCustom: true, language: 'en' };
+        }
+        return { questionId: q.id, answer: 'Client provides all', isCustom: false, language: 'en' };
+      });
+
+    const submitRes = await request(app).post(`/api/clarity/${token}/submit`).send({
+      signerName: 'Alex Rivera',
+      signerRole: 'Owner',
+      acknowledged: true,
+      requireSignOff: true,
+      answers
+    });
+    expect(submitRes.status).toBe(200);
+    expect(submitRes.body.status).toBe('SUBMITTED');
+
+    // 4. Verify Open Decisions is cleared and Readiness jumped accurately
+    const projRes = await agent.get(`/api/projects/${projectId}`);
+    expect(projRes.status).toBe(200);
+    const finalBrief = projRes.body.briefData;
+    const openDecisions = (finalBrief.items as Array<{ label: string; tier: string; superseded?: boolean }>).filter(
+      (i) => i.tier !== 'CONFIRMED' && !i.superseded
+    );
+    expect(openDecisions).toHaveLength(0);
+    expect(openDecisions.some((i) => /Budget constraint|Timeline|Usual features/i.test(i.label))).toBe(false);
+
+    expect(finalBrief.readinessBreakdown.unclearCount).toBe(0);
+    expect(finalBrief.readinessBreakdown.missingCount).toBe(0);
+    expect(finalBrief.readinessBreakdown.finalScore).toBeGreaterThanOrEqual(85);
+    expect(
+      (projRes.body.provenanceLogs ?? []).some(
+        (p: { sourceTag: string }) => p.sourceTag === 'Superseded via Clarity Link'
+      )
+    ).toBe(true);
+  });
 });

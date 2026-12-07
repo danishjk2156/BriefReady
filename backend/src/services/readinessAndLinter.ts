@@ -8,6 +8,7 @@ import {
   type RubricCoverage,
   type RubricDimensionStatus,
   type ScopeCollision,
+  type UnsettledDecision,
   type VerifiedAuditItem
 } from '../schemas/audit.schema.js';
 
@@ -128,6 +129,101 @@ const ARCHETYPE_DIMENSION_META: Record<string, ArchetypeDimensionMeta> = {
   }
 };
 
+export const CORE_RUBRIC_DIMENSIONS = [
+  'deliverables',
+  'features_pages',
+  'design',
+  'content_ownership',
+  'timeline',
+  'budget_revisions',
+  'definition_of_done'
+] as const;
+
+const BUDGET_KEYWORDS_RE =
+  /\b(budget|price|pricing|cost|costly|cheap|affordable|rate|fee|revision|revisions|round|rounds|cap|quote)\b/i;
+const TIMELINE_KEYWORDS_RE =
+  /\b(timeline|deadline|launch|go live|delivery|release|schedule|when|fast|asap|urgent|soon|rush|week|weeks|month|months|date)\b/i;
+const OWNERSHIP_KEYWORDS_RE =
+  /\b(content|copy|photo|photos|image|images|asset|assets|logo|branding|ownership|owner|provide|details|detail)\b/i;
+const FEATURES_KEYWORDS_RE =
+  /\b(feature|features|page|pages|usual stuff|functionality|module|section|sections|scope)\b/i;
+const DESIGN_KEYWORDS_RE =
+  /\b(design|style|theme|layout|modern|clean|aesthetic|visual|look|feel|ui|ux|brand)\b/i;
+const DONE_KEYWORDS_RE =
+  /\b(definition of done|acceptance|done criteria|approver|sign-off|signoff)\b/i;
+
+/**
+ * Maps an audit item to its primary rubric dimension (core or archetype),
+ * keeping DESIGN distinct from FEATURE so un-deduplicated design items are not
+ * conflated with pages/features.
+ */
+export function getPrimaryRubricDimensionForItem(
+  item: Pick<VerifiedAuditItem, 'id' | 'category' | 'label' | 'value' | 'verbatimQuote'>
+): string {
+  const text = `${item.label} ${item.value} ${item.verbatimQuote ?? ''}`;
+
+  for (const [dimKey, meta] of Object.entries(ARCHETYPE_DIMENSION_META)) {
+    if (item.id === `itm_arch_${dimKey}` || meta.keywords.test(text)) {
+      return dimKey;
+    }
+  }
+
+  if (item.category === 'DATE' || TIMELINE_KEYWORDS_RE.test(text)) {
+    return 'timeline';
+  }
+  if (item.category === 'CONSTRAINT' || BUDGET_KEYWORDS_RE.test(text)) {
+    return 'budget_revisions';
+  }
+  if (item.category === 'DESIGN' || (item.category !== 'FEATURE' && DESIGN_KEYWORDS_RE.test(text))) {
+    return 'design';
+  }
+  if (item.category === 'FEATURE' || FEATURES_KEYWORDS_RE.test(text)) {
+    return 'features_pages';
+  }
+  if (item.category === 'RESPONSIBILITY' || OWNERSHIP_KEYWORDS_RE.test(text)) {
+    return 'content_ownership';
+  }
+  if (DONE_KEYWORDS_RE.test(text)) {
+    return 'definition_of_done';
+  }
+  if (item.category === 'DELIVERABLE') {
+    return 'deliverables';
+  }
+  return item.category.toLowerCase();
+}
+
+export function getRubricDimensionForQuestion(
+  question: Pick<ClarifyingQuestion, 'question' | 'inputType' | 'quotedContext'>
+): string {
+  const text = `${question.question} ${question.quotedContext ?? ''}`;
+
+  for (const [dimKey, meta] of Object.entries(ARCHETYPE_DIMENSION_META)) {
+    if (meta.keywords.test(text)) {
+      return dimKey;
+    }
+  }
+
+  if (question.inputType === 'date_picker' || TIMELINE_KEYWORDS_RE.test(text)) {
+    return 'timeline';
+  }
+  if (BUDGET_KEYWORDS_RE.test(text)) {
+    return 'budget_revisions';
+  }
+  if (DESIGN_KEYWORDS_RE.test(text) && !FEATURES_KEYWORDS_RE.test(text)) {
+    return 'design';
+  }
+  if (OWNERSHIP_KEYWORDS_RE.test(text)) {
+    return 'content_ownership';
+  }
+  if (DONE_KEYWORDS_RE.test(text)) {
+    return 'definition_of_done';
+  }
+  if (FEATURES_KEYWORDS_RE.test(text)) {
+    return 'features_pages';
+  }
+  return 'features_pages';
+}
+
 export function ensureArchetypeMandatoryRequirements(
   projectType: ProjectType,
   items: VerifiedAuditItem[],
@@ -150,7 +246,8 @@ export function ensureArchetypeMandatoryRequirements(
     const existingItem = nextItems.find(
       (i) =>
         i.id === `itm_arch_${dimKey}` ||
-        meta.keywords.test(`${i.label} ${i.value} ${i.verbatimQuote ?? ''}`)
+        meta.keywords.test(`${i.label} ${i.value} ${i.verbatimQuote ?? ''}`) ||
+        (i.tier !== 'CONFIRMED' && getPrimaryRubricDimensionForItem(i) === dimKey)
     );
 
     if (!existingItem) {
@@ -187,7 +284,8 @@ export function ensureArchetypeMandatoryRequirements(
         });
       }
     } else if (existingItem.tier !== 'CONFIRMED') {
-      if (!nextQuestions.some((q) => q.itemId === existingItem.id)) {
+      const existingQIdx = nextQuestions.findIndex((q) => q.itemId === existingItem.id);
+      if (existingQIdx === -1) {
         nextQuestions.push({
           id: `q_arch_${dimKey}`,
           itemId: existingItem.id,
@@ -198,6 +296,16 @@ export function ensureArchetypeMandatoryRequirements(
           options: meta.options,
           whyItMatters: meta.whyItMatters
         });
+      } else {
+        const existingQ = nextQuestions[existingQIdx]!;
+        if (!existingQ.options || existingQ.options.length === 0) {
+          nextQuestions[existingQIdx] = {
+            ...existingQ,
+            inputType: 'option_pills',
+            options: meta.options,
+            whyItMatters: existingQ.whyItMatters ?? meta.whyItMatters
+          };
+        }
       }
     }
   }
@@ -206,21 +314,194 @@ export function ensureArchetypeMandatoryRequirements(
 }
 
 /**
+ * Deduplicates overlapping UNCLEAR + MISSING (or duplicate MISSING) items that map to the
+ * same rubric dimension, keeping the concrete-quoted UNCLEAR item when present and
+ * re-linking any clarifying questions / unsettled decisions to the kept itemId.
+ */
+export function deduplicateUnresolvedRubricItems(
+  items: VerifiedAuditItem[],
+  questions: ClarifyingQuestion[],
+  unsettledDecisions: UnsettledDecision[] = []
+): {
+  items: VerifiedAuditItem[];
+  questions: ClarifyingQuestion[];
+  unsettledDecisions: UnsettledDecision[];
+} {
+  const canonicalByDim = new Map<string, VerifiedAuditItem>();
+  const redirectMap = new Map<string, string>();
+  const droppedIds = new Set<string>();
+
+  // First pass: prefer UNCLEAR items with a verbatimQuote over MISSING items in the same dimension.
+  for (const item of items) {
+    if (item.tier === 'CONFIRMED' || item.superseded) continue;
+    const dim = getPrimaryRubricDimensionForItem(item);
+    const existing = canonicalByDim.get(dim);
+    if (!existing) {
+      canonicalByDim.set(dim, item);
+      continue;
+    }
+
+    const existingIsQuotedUnclear = existing.tier === 'UNCLEAR' && Boolean(existing.verbatimQuote);
+    const currentIsQuotedUnclear = item.tier === 'UNCLEAR' && Boolean(item.verbatimQuote);
+
+    // Keep distinct quoted UNCLEAR items separate (e.g., two distinct conditional features)
+    if (existingIsQuotedUnclear && currentIsQuotedUnclear) {
+      continue;
+    }
+
+    if (!existingIsQuotedUnclear && currentIsQuotedUnclear) {
+      redirectMap.set(existing.id, item.id);
+      droppedIds.add(existing.id);
+      canonicalByDim.set(dim, item);
+    } else if (item.tier === 'MISSING') {
+      redirectMap.set(item.id, existing.id);
+      droppedIds.add(item.id);
+    }
+  }
+
+  if (droppedIds.size === 0) {
+    return { items, questions, unsettledDecisions };
+  }
+
+  const dedupedItems = items.filter((i) => !droppedIds.has(i.id));
+
+  const seenQuestionItemIds = new Map<string, ClarifyingQuestion>();
+  for (const q of questions) {
+    const targetItemId = redirectMap.get(q.itemId) ?? q.itemId;
+    const relinked: ClarifyingQuestion = targetItemId === q.itemId ? q : { ...q, itemId: targetItemId };
+    const prev = seenQuestionItemIds.get(targetItemId);
+    if (!prev) {
+      seenQuestionItemIds.set(targetItemId, relinked);
+    } else {
+      const prevHasRichInput =
+        (prev.options && prev.options.length > 0) || prev.inputType === 'date_picker';
+      const nextHasRichInput =
+        (relinked.options && relinked.options.length > 0) || relinked.inputType === 'date_picker';
+      if (!prevHasRichInput && nextHasRichInput) {
+        seenQuestionItemIds.set(targetItemId, relinked);
+      }
+    }
+  }
+
+  const relinkedDecisions = unsettledDecisions.map((d) =>
+    d.relatedItemId && redirectMap.has(d.relatedItemId)
+      ? { ...d, relatedItemId: redirectMap.get(d.relatedItemId)! }
+      : d
+  );
+
+  return {
+    items: dedupedItems,
+    questions: Array.from(seenQuestionItemIds.values()),
+    unsettledDecisions: relinkedDecisions
+  };
+}
+
+function buildFallbackQuestionForOpenItem(item: VerifiedAuditItem): ClarifyingQuestion {
+  const dim = getPrimaryRubricDimensionForItem(item);
+  if (dim === 'timeline' || item.category === 'DATE') {
+    return {
+      id: `q_open_${item.id}`,
+      itemId: item.id,
+      priority: 'HIGH',
+      question: `What is your target launch or completion date for "${item.label}"?`,
+      quotedContext: item.verbatimQuote ?? null,
+      inputType: 'date_picker',
+      options: null,
+      whyItMatters: 'Establishes a concrete delivery milestone instead of an open-ended timeline.'
+    };
+  }
+  if (dim === 'budget_revisions' || item.category === 'CONSTRAINT') {
+    return {
+      id: `q_open_${item.id}`,
+      itemId: item.id,
+      priority: 'HIGH',
+      question: `What is your confirmed budget range or cap for "${item.label}"?`,
+      quotedContext: item.verbatimQuote ?? null,
+      inputType: 'text',
+      options: null,
+      whyItMatters: 'Aligns scope and deliverables with a concrete budget ceiling.'
+    };
+  }
+  if (dim === 'design' || item.category === 'DESIGN') {
+    return {
+      id: `q_open_${item.id}`,
+      itemId: item.id,
+      priority: 'MEDIUM',
+      question: `What specific visual direction or reference sites define "${item.label}"?`,
+      quotedContext: item.verbatimQuote ?? null,
+      inputType: 'option_pills',
+      options: ['Minimalist & clean', 'Bold & modern', 'Corporate & classic'],
+      whyItMatters: 'Turns subjective design adjectives into an agreed visual direction.'
+    };
+  }
+  if (dim === 'content_ownership' || item.category === 'RESPONSIBILITY') {
+    return {
+      id: `q_open_${item.id}`,
+      itemId: item.id,
+      priority: 'MEDIUM',
+      question: `Who will provide and finalize "${item.label}"?`,
+      quotedContext: item.verbatimQuote ?? null,
+      inputType: 'option_pills',
+      options: ['Client provides all', 'Freelancer drafts placeholders', 'Shared responsibility'],
+      whyItMatters: 'Prevents project delays caused by unowned copy, images, or assets.'
+    };
+  }
+  return {
+    id: `q_open_${item.id}`,
+    itemId: item.id,
+    priority: 'HIGH',
+    question: `Could you clarify the specific requirements for "${item.label}"?`,
+    quotedContext: item.verbatimQuote ?? null,
+    inputType: 'text',
+    options: null,
+    whyItMatters: 'Resolves an open scope decision before locking the project baseline.'
+  };
+}
+
+/**
  * Selects the clarifying questions that still belong in a Clarity Link.
- * Strictly excludes questions linked to CONFIRMED items whenever unresolved (UNCLEAR/MISSING) items exist;
- * falls back to all open clarifying questions if the extractor emitted only CONFIRMED items alongside open questions.
+ * Strictly excludes questions linked to CONFIRMED items whenever unresolved (UNCLEAR/MISSING) items exist,
+ * ensures every unresolved item has a question so genuine open decisions are never silently dropped,
+ * and falls back to all open clarifying questions if the extractor emitted only CONFIRMED items alongside open questions.
  */
 export function selectOpenQuestionsForBrief(
   items: VerifiedAuditItem[],
   questions: ClarifyingQuestion[]
 ): ClarifyingQuestion[] {
-  const unresolvedIds = new Set(
-    items.filter((i) => i.tier !== ('CONFIRMED' as AuditTier)).map((i) => i.id)
+  const unresolvedItems = items.filter(
+    (i) => i.tier !== ('CONFIRMED' as AuditTier) && !i.superseded
   );
-  if (unresolvedIds.size > 0) {
-    return questions.filter((q) => unresolvedIds.has(q.itemId));
+  if (unresolvedItems.length === 0) {
+    return questions;
   }
-  return questions;
+
+  const unresolvedIds = new Set(unresolvedItems.map((i) => i.id));
+  const selected = questions.filter((q) => unresolvedIds.has(q.itemId));
+  const coveredItemIds = new Set(selected.map((q) => q.itemId));
+
+  // Re-link any orphaned questions that match an uncovered unresolved item's dimension
+  const unlinkedQuestions = questions.filter((q) => !unresolvedIds.has(q.itemId));
+  for (const item of unresolvedItems) {
+    if (coveredItemIds.has(item.id)) continue;
+    const itemDim = getPrimaryRubricDimensionForItem(item);
+    const matchingOrphanIdx = unlinkedQuestions.findIndex(
+      (q) => getRubricDimensionForQuestion(q) === itemDim
+    );
+    if (matchingOrphanIdx !== -1) {
+      const [orphan] = unlinkedQuestions.splice(matchingOrphanIdx, 1);
+      selected.push({ ...orphan!, itemId: item.id });
+      coveredItemIds.add(item.id);
+    }
+  }
+
+  // Synthesize a clarifying question for any remaining genuine open item so none are silently dropped
+  for (const item of unresolvedItems) {
+    if (coveredItemIds.has(item.id)) continue;
+    selected.push(buildFallbackQuestionForOpenItem(item));
+    coveredItemIds.add(item.id);
+  }
+
+  return selected;
 }
 
 function parseDateValue(text: string): number | null {
@@ -253,6 +534,51 @@ function deriveDimensionStatus(
   if (items.every((i) => i.tier === 'CONFIRMED')) return 'confirmed';
   if (items.some((i) => i.tier === 'UNCLEAR' || i.tier === 'CONFIRMED')) return 'unclear';
   return 'missing';
+}
+
+export function cascadeResolveOverlappingDimensionItems(
+  items: VerifiedAuditItem[],
+  confirmedItemIds: Set<string>,
+  delegatedItemIds: Set<string>,
+  submittedAt: string,
+  onSuperseded?: (supersededItem: VerifiedAuditItem, sourceItem: VerifiedAuditItem) => void
+): { items: VerifiedAuditItem[]; supersededIds: Set<string> } {
+  const confirmedByDim = new Map<string, VerifiedAuditItem>();
+  for (const item of items) {
+    if (confirmedItemIds.has(item.id)) {
+      const dim = getPrimaryRubricDimensionForItem(item);
+      if (!confirmedByDim.has(dim)) {
+        confirmedByDim.set(dim, item);
+      }
+    }
+  }
+
+  const supersededIds = new Set<string>();
+  const nextItems = items.map((item) => {
+    if (item.tier === 'CONFIRMED' || confirmedItemIds.has(item.id)) {
+      return item;
+    }
+    const dim = getPrimaryRubricDimensionForItem(item);
+    const sourceItem = confirmedByDim.get(dim);
+    if (!sourceItem) {
+      return item;
+    }
+
+    supersededIds.add(item.id);
+    onSuperseded?.(item, sourceItem);
+    const isDelegated = delegatedItemIds.has(sourceItem.id);
+    return {
+      ...item,
+      tier: 'CONFIRMED' as const,
+      superseded: true,
+      confirmationState: isDelegated ? ('CLIENT_DELEGATED' as const) : ('CLIENT_CONFIRMED' as const),
+      value: sourceItem.value,
+      translatedGloss: sourceItem.translatedGloss ?? item.translatedGloss ?? null,
+      provenance: { source: 'Superseded via Clarity Link' as const, timestamp: submittedAt }
+    };
+  });
+
+  return { items: nextItems, supersededIds };
 }
 
 export function evaluateRubricAndLint(input: {

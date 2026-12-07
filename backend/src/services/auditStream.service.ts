@@ -15,7 +15,13 @@ import {
   defaultAdaptionClient,
   type StreamingTextRunner
 } from './adaptionClient.js';
-import { ensureArchetypeMandatoryRequirements, evaluateRubricAndLint } from './readinessAndLinter.js';
+import {
+  deduplicateUnresolvedRubricItems,
+  ensureArchetypeMandatoryRequirements,
+  evaluateRubricAndLint,
+  getPrimaryRubricDimensionForItem,
+  getRubricDimensionForQuestion
+} from './readinessAndLinter.js';
 import { verifyAuditOutput, type VerifiedAuditResult } from './substringVerifier.js';
 
 const LANGUAGE_NAMES: Record<ClarityLanguage, string> = {
@@ -46,9 +52,9 @@ STRICT ZERO-FABRICATION RULES:
    - GENERAL (if none of the above clearly applies)
    Extract any stated details for that projectType's mandatory dimensions as items.
 3. Label every item with tier:
-   - CONFIRMED: Explicitly and unambiguously committed in rawMessage with an exact contiguous verbatimQuote and a concrete non-"To be confirmed" value. A phrase appearing in rawMessage MUST NOT be marked CONFIRMED if it is conditional, optional, hedged, or approximate.
+   - CONFIRMED: Explicitly and unambiguously committed in rawMessage with an exact contiguous verbatimQuote and a concrete non-"To be confirmed" value. A phrase appearing in rawMessage MUST NOT be marked CONFIRMED if it is conditional, optional, hedged, or approximate. When a core deliverable type (e.g., "website", "online store", "mobile app") is explicitly stated (e.g., "need a website for my business"), keep that core DELIVERABLE item CONFIRMED and put only the unstated specifics (pages/features, design, budget, timeline) as UNCLEAR or MISSING.
    - UNCLEAR: Mentioned vaguely, subjectively, conditionally, or approximately (e.g., "modern", "simple", "ASAP", "would be great if possible", "if possible", "maybe", "around ₹50,000", "within the next month") with an exact contiguous verbatimQuote and value: "To be confirmed".
-   - MISSING: Critical omitted project detail (ALWAYS emit explicit MISSING items for omitted pages/features, deadline/timeline, budget, content/image ownership, payment provider, and revision rounds) with verbatimQuote: null and value: "To be confirmed".
+   - MISSING: Critical omitted project detail (emit explicit MISSING items for omitted pages/features, deadline/timeline, budget, content/image ownership, payment provider, and revision rounds ONLY when no UNCLEAR item already covers that same dimension) with verbatimQuote: null and value: "To be confirmed".
 3. Flag subjective/vague terms in "vagueTerms" with exact quote from rawMessage and risk explanation.
 4. List omitted project risks in "unsettledDecisions".
 5. Flag any contradictory requirements in "collisions" (ONLY when confidence >= 4 out of 5, with "clauseAId", "clauseBId", "optionA", and "optionB").
@@ -130,6 +136,12 @@ function summarizeQuestionAsLabel(questionText: string): string {
   return trimmed.length > 0 ? trimmed.charAt(0).toUpperCase() + trimmed.slice(1) : 'Unspecified requirement';
 }
 
+const EXPLICIT_CORE_DELIVERABLE_RE =
+  /\b(website|web\s*site|site|web\s*app|mobile\s*app|app|e-?commerce|online\s*store|store|shop|landing\s*page|portfolio|blog|portal|dashboard|cms|booking\s*system|platform)\b/i;
+
+const CORE_DELIVERABLE_HEDGE_RE =
+  /\b(would be great if possible|if possible|nice to have|maybe|might want|perhaps|optional|tbd|not sure)\b/i;
+
 function normalizeItemsAndOrphanQuestions(
   verified: VerifiedAuditResult,
   timestamp: string
@@ -141,21 +153,61 @@ function normalizeItemsAndOrphanQuestions(
         value: item.translatedGloss?.trim() || item.verbatimQuote?.trim() || item.label
       };
     }
+
+    // Protect clearly stated core deliverables (e.g. "need a website for my business") from being
+    // marked UNCLEAR when the deliverable type is explicitly stated and unhedged.
+    if (
+      item.category === 'DELIVERABLE' &&
+      item.tier === 'UNCLEAR' &&
+      item.verbatimQuote &&
+      item.verifiedOffset !== null &&
+      EXPLICIT_CORE_DELIVERABLE_RE.test(item.verbatimQuote) &&
+      !CORE_DELIVERABLE_HEDGE_RE.test(item.verbatimQuote)
+    ) {
+      return {
+        ...item,
+        tier: 'CONFIRMED' as const,
+        vagueTerm: null,
+        value: item.translatedGloss?.trim() || item.verbatimQuote.trim() || item.label
+      };
+    }
+
     return item;
   });
 
-  const hasAnyUnresolvedItem = items.some((i) => i.tier !== 'CONFIRMED');
-  if (hasAnyUnresolvedItem || verified.questions.length === 0) {
+  if (verified.questions.length === 0) {
     return { ...verified, items };
   }
 
-  // LLM emitted only CONFIRMED item(s) (e.g. a 1-sentence request) yet produced clarifying questions.
-  // Materialize each open question as an explicit MISSING item so Readiness, Checklist, and Clarity Link stay aligned.
+  const itemById = new Map(items.map((i) => [i.id, i]));
+  const unresolvedByDim = new Map<string, VerifiedAuditResult['items'][number]>();
+  for (const item of items) {
+    if (item.tier !== 'CONFIRMED') {
+      const dim = getPrimaryRubricDimensionForItem(item);
+      if (!unresolvedByDim.has(dim)) {
+        unresolvedByDim.set(dim, item);
+      }
+    }
+  }
+
+  // Materialize or re-link any orphan question (missing itemId or pointing to a CONFIRMED item),
+  // reusing an existing UNCLEAR/MISSING item in the same rubric dimension when one already exists.
   let nextIdx = 1;
   const synthesizedItems: VerifiedAuditResult['items'] = [];
   const updatedQuestions = verified.questions.map((q) => {
+    const targetItem = itemById.get(q.itemId);
+    if (targetItem && targetItem.tier !== 'CONFIRMED') {
+      return q;
+    }
+
+    const qDim = getRubricDimensionForQuestion(q);
+    const existingForDim = unresolvedByDim.get(qDim);
+    if (existingForDim) {
+      return { ...q, itemId: existingForDim.id };
+    }
+
     const newItemId = `itm_missing_${nextIdx++}`;
-    synthesizedItems.push({
+    const newItem: VerifiedAuditResult['items'][number] = {
       id: newItemId,
       category: inferMissingCategory(q.question),
       label: summarizeQuestionAsLabel(q.question),
@@ -167,7 +219,9 @@ function normalizeItemsAndOrphanQuestions(
       verifiedOffset: null,
       matchStatus: 'exact',
       provenance: { source: 'Original Request', timestamp }
-    });
+    };
+    synthesizedItems.push(newItem);
+    unresolvedByDim.set(qDim, newItem);
     return { ...q, itemId: newItemId };
   });
 
@@ -234,10 +288,15 @@ export async function runStreamingAuditPipeline(
     normalized.questions,
     auditTimestamp
   );
+  const deduped = deduplicateUnresolvedRubricItems(
+    ensured.items,
+    ensured.questions,
+    parsedAudit.unsettledDecisions
+  );
   const verified: VerifiedAuditResult = {
     ...normalized,
-    items: ensured.items,
-    questions: ensured.questions
+    items: deduped.items,
+    questions: deduped.questions
   };
 
   const downgradedLabels = new Set(
@@ -302,7 +361,7 @@ export async function runStreamingAuditPipeline(
     detectedLanguage: parsedAudit.detectedLanguage,
     projectType,
     verified,
-    unsettledDecisions: parsedAudit.unsettledDecisions,
+    unsettledDecisions: deduped.unsettledDecisions,
     checklist,
     rubricCoverage: linted.rubricCoverage,
     collisions: linted.collisions,

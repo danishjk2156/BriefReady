@@ -25,7 +25,11 @@ import {
 import {
   enrichAnswersWithEnglishGloss
 } from './clarityTranslation.service.js';
-import { selectOpenQuestionsForBrief } from './readinessAndLinter.js';
+import {
+  cascadeResolveOverlappingDimensionItems,
+  selectOpenQuestionsForBrief
+} from './readinessAndLinter.js';
+export { cascadeResolveOverlappingDimensionItems };
 import { verifyQuoteMatch } from './substringVerifier.js';
 
 const VAGUE_ANSWER_REGEX =

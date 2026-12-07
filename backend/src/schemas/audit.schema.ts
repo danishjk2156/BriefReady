@@ -147,6 +147,7 @@ export const llmAuditItemSchema = z.object({
   translatedGloss: z.string().nullable().optional().default(null),
   vagueTerm: z.string().nullable().optional().default(null),
   confirmationState: confirmationStateSchema.optional(),
+  superseded: z.boolean().optional(),
   dependsOn: z.array(z.string().min(1)).optional()
 });
 
