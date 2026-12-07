@@ -1221,8 +1221,11 @@ export class PostgresProjectRepository implements ProjectRepository {
     if (!this.schemaReadyPromise) {
       const pool = getPool();
       this.schemaReadyPromise = pool
-        .query(WORKSPACE_SCHEMA_BOOTSTRAP_SQL)
-        .then(() => undefined)
+        .query<{ tbl: string | null }>("SELECT to_regclass('public.projects') AS tbl")
+        .then(async (res) => {
+          if (res.rows[0]?.tbl) return;
+          await pool.query(WORKSPACE_SCHEMA_BOOTSTRAP_SQL);
+        })
         .catch((err) => {
           this.schemaReadyPromise = null;
           throw err;
