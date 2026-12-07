@@ -351,10 +351,16 @@ export default function ProjectWorkspacePage() {
   }
 
   if (error || !project) {
+    const isForbiddenSession =
+      error instanceof ApiError && (error.status === 403 || error.code === 'FORBIDDEN_SESSION');
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[var(--bg-canvas)] p-6 text-center">
-        <p className="text-sm font-semibold text-[var(--danger)]">
-          {error instanceof Error ? error.message : 'Project not found or session expired.'}
+        <p className="max-w-md text-sm font-semibold text-[var(--danger)]">
+          {isForbiddenSession
+            ? 'This private workspace belongs to another browser session. To share with a client or another device, use the Clarity Link.'
+            : error instanceof Error
+              ? error.message
+              : 'Project not found or session expired.'}
         </p>
         <button
           type="button"

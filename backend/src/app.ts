@@ -47,7 +47,9 @@ export function createApp(deps: AppDependencies = {}): Express {
         }
         return callback(null, false);
       },
-      credentials: true
+      credentials: true,
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-BriefReady-Session'],
+      exposedHeaders: ['X-BriefReady-Session', 'Content-Disposition']
     })
   );
   app.use(cookieParser());

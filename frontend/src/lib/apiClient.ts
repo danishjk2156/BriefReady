@@ -27,6 +27,41 @@ import type {
 const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || '/api').replace(/\/$/, '');
 const IS_EXTERNAL_BACKEND = /^https?:\/\//i.test(API_BASE);
 const BACKEND_ORIGIN = IS_EXTERNAL_BACKEND ? API_BASE.replace(/\/api$/i, '') : '';
+const SESSION_STORAGE_KEY = 'br_session_token';
+const SESSION_HEADER_NAME = 'X-BriefReady-Session';
+
+function readStoredSessionToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const token = window.localStorage.getItem(SESSION_STORAGE_KEY);
+    return token && token.trim().length > 0 ? token.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function persistSessionToken(response: Response): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const token = response.headers.get(SESSION_HEADER_NAME);
+    if (token && token.trim().length > 0) {
+      window.localStorage.setItem(SESSION_STORAGE_KEY, token.trim());
+    }
+  } catch {
+    // Ignore storage errors in private browsing or restricted WebViews.
+  }
+}
+
+function withSessionHeader(initHeaders?: HeadersInit): Headers {
+  const headers = new Headers(initHeaders);
+  if (!headers.has(SESSION_HEADER_NAME)) {
+    const token = readStoredSessionToken();
+    if (token) {
+      headers.set(SESSION_HEADER_NAME, token);
+    }
+  }
+  return headers;
+}
 
 export class ApiError extends Error {
   status: number;
@@ -131,7 +166,7 @@ export function normalizeBriefDetail(raw: Partial<BriefDetail> & { id: string })
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const url = `${API_BASE}${path.startsWith('/') ? path : `/${path}`}`;
-  const headers = new Headers(init?.headers);
+  const headers = withSessionHeader(init?.headers);
   if (!(init?.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
@@ -151,6 +186,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       504
     );
   }
+
+  persistSessionToken(response);
 
   if (!response.ok) {
     const retryHeader = response.headers.get('Retry-After');
@@ -258,7 +295,7 @@ export const apiClient = {
     try {
       response = await fetch(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: withSessionHeader({ 'Content-Type': 'application/json' }),
         credentials: 'include',
         body,
       });
@@ -268,6 +305,8 @@ export const apiClient = {
         504
       );
     }
+
+    persistSessionToken(response);
 
     if (!response.ok) {
       let message = `Audit stream failed (${response.status})`;
@@ -670,8 +709,10 @@ export const apiClient = {
     const url = `${API_BASE}/projects/${encodeURIComponent(projectId)}/export/docx`;
     const response = await fetch(url, {
       method: 'GET',
+      headers: withSessionHeader(),
       credentials: 'include',
     });
+    persistSessionToken(response);
     if (!response.ok) {
       throw new ApiError('Could not compile .docx export.', response.status, undefined, undefined, 'DOCX_EXPORT_FAILED');
     }

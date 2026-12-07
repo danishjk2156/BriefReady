@@ -4,6 +4,7 @@ import { env } from '../config/env.js';
 import { AppError } from './errorHandler.js';
 
 export const SESSION_COOKIE_NAME = 'br_session';
+export const SESSION_HEADER_NAME = 'X-BriefReady-Session';
 const UUID_V4_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -36,26 +37,38 @@ export function verifySignedSessionCookie(
   return crypto.timingSafeEqual(providedBuf, expectedBuf) ? sessionId : null;
 }
 
+function setSessionTransport(res: Response, signedToken: string): void {
+  const isProd = env.NODE_ENV === 'production';
+  res.cookie(SESSION_COOKIE_NAME, signedToken, {
+    httpOnly: true,
+    sameSite: isProd ? 'none' : 'lax',
+    secure: isProd,
+    maxAge: 30 * 24 * 60 * 60 * 1000,
+    path: '/'
+  });
+  res.setHeader(SESSION_HEADER_NAME, signedToken);
+}
+
 export function getSessionIdFromRequest(req: Request): string | null {
   const cookies = req.cookies as Record<string, unknown> | undefined;
-  return verifySignedSessionCookie(cookies?.[SESSION_COOKIE_NAME]);
+  const fromCookie = verifySignedSessionCookie(cookies?.[SESSION_COOKIE_NAME]);
+  if (fromCookie) {
+    return fromCookie;
+  }
+
+  return verifySignedSessionCookie(req.header('x-briefready-session'));
 }
 
 export function getOrCreateSessionId(req: Request, res: Response): string {
   const existing = getSessionIdFromRequest(req);
   if (existing) {
+    setSessionTransport(res, signSessionId(existing, env.SESSION_SECRET));
     return existing;
   }
 
   const sessionId = crypto.randomUUID();
-  const signedCookie = signSessionId(sessionId, env.SESSION_SECRET);
-  res.cookie(SESSION_COOKIE_NAME, signedCookie, {
-    httpOnly: true,
-    sameSite: env.NODE_ENV === 'production' ? 'none' : 'lax',
-    secure: env.NODE_ENV === 'production',
-    maxAge: 30 * 24 * 60 * 60 * 1000,
-    path: '/'
-  });
+  const signedToken = signSessionId(sessionId, env.SESSION_SECRET);
+  setSessionTransport(res, signedToken);
   return sessionId;
 }
 
