@@ -4,8 +4,13 @@ import { env } from '../config/env.js';
 import {
   auditCategorySchema,
   auditPayloadSchema,
+  questionInputTypeSchema,
+  questionPrioritySchema,
+  referenceIntentSchema,
+  sourceTagSchema,
   type AuditPayload,
   type BriefDetail,
+  type ClarifyingQuestion,
   type ClarityLanguage,
   type ExplicitExclusion,
   type ProvenanceEntry,
@@ -26,8 +31,16 @@ import {
   type StreamingTextRunner
 } from './adaptionClient.js';
 import { runStreamingAuditPipeline } from './auditStream.service.js';
+import {
+  hasReferenceIntent,
+  parseVisionReferenceBlocks
+} from './attachment.service.js';
 import { evaluateScopeDiff } from './scopeGuard.service.js';
-import { evaluateRubricAndLint } from './readinessAndLinter.js';
+import {
+  cascadeResolveOverlappingDimensionItems,
+  evaluateRubricAndLint,
+  getPrimaryRubricDimensionForItem
+} from './readinessAndLinter.js';
 import { verifyQuoteMatch } from './substringVerifier.js';
 
 export const draftPatchOutputSchema = z.object({
@@ -37,13 +50,16 @@ export const draftPatchOutputSchema = z.object({
     'exclusion_note',
     'reminder'
   ]),
+  reference_intent: referenceIntentSchema.optional().default('none'),
   add_items: z
     .array(
       z.object({
         category: auditCategorySchema,
         label: z.string().min(1),
         value: z.string().min(1),
-        verbatim_quote: z.string().nullable().optional().default(null)
+        tier: z.enum(['CONFIRMED', 'UNCLEAR']).optional().default('CONFIRMED'),
+        verbatim_quote: z.string().nullable().optional().default(null),
+        provenance_source: sourceTagSchema.optional()
       })
     )
     .optional()
@@ -53,7 +69,22 @@ export const draftPatchOutputSchema = z.object({
       z.object({
         item_id: z.string().min(1),
         new_value: z.string().min(1),
-        verbatim_quote: z.string().nullable().optional().default(null)
+        tier: z.enum(['CONFIRMED', 'UNCLEAR']).optional().default('CONFIRMED'),
+        verbatim_quote: z.string().nullable().optional().default(null),
+        provenance_source: sourceTagSchema.optional()
+      })
+    )
+    .optional()
+    .default([]),
+  add_questions: z
+    .array(
+      z.object({
+        item_id: z.string().min(1),
+        priority: questionPrioritySchema.optional().default('MEDIUM'),
+        question: z.string().min(1),
+        quoted_context: z.string().nullable().optional().default(null),
+        input_type: questionInputTypeSchema.optional().default('option_pills'),
+        options: z.array(z.string().min(1)).nullable().optional().default(null)
       })
     )
     .optional()
@@ -106,6 +137,7 @@ function buildFallbackPatchFromMessage(
       updateItems.push({
         item_id: deadlineItem.id,
         new_value: dateMatch[0],
+        tier: 'CONFIRMED',
         verbatim_quote: dateMatch[0]
       });
     }
@@ -127,6 +159,7 @@ function buildFallbackPatchFromMessage(
         updateItems.push({
           item_id: item.id,
           new_value: clause,
+          tier: 'CONFIRMED',
           verbatim_quote: clause
         });
         break;
@@ -170,8 +203,10 @@ function buildFallbackPatchFromMessage(
 
   return {
     classification: exclusions.length > 0 ? 'exclusion_note' : updateItems.length > 0 ? 'client_followup' : 'reminder',
+    reference_intent: 'none',
     add_items: [],
     update_items: updateItems,
+    add_questions: [],
     remove_item_ids: removeItemIds,
     resolve_item_ids: [],
     add_exclusions: exclusions,
@@ -181,6 +216,220 @@ function buildFallbackPatchFromMessage(
       changesCount > 0
         ? `Applied your update to the Live Brief: ${summaryParts.join(', ')}.`
         : 'Recorded note in chat history. No existing scope fields were overwritten.'
+  };
+}
+
+const DESIGN_BOUNDARY_NOTE =
+  '(Visual direction only; interactive features visible in the reference are excluded unless listed in Deliverables.)';
+
+const VAGUE_REFERENCE_QUESTION = 'What specifically should we take from this reference?';
+const VAGUE_REFERENCE_OPTIONS = [
+  'Visual style & colors',
+  'Page layout & sections',
+  'Specific features / actions',
+  'Brand tone & copy',
+  'General vibe only'
+];
+
+function extractClientInstructionText(nfcContent: string): string {
+  const markerIdx = nfcContent.indexOf('[Attached Screenshot / Document Content]');
+  const base = markerIdx >= 0 ? nfcContent.slice(0, markerIdx) : nfcContent;
+  return base
+    .replace(
+      /(?:^|\n)\s*(?:\d+\.\s*)?\[(?:Extracted Text|Visual Style Summary|Observed UI & Actions|Visual Observations)\]\s*:?[\s\S]*?(?=\n\s*(?:\d+\.\s*)?\[|$)/gi,
+      ''
+    )
+    .trim();
+}
+
+function tokenizeSignificant(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 2 && !['the', 'and', 'for', 'with', 'from', 'this', 'that', 'like', 'use', 'add'].includes(w));
+}
+
+function findMatchingOpenItem(
+  openItems: VerifiedAuditItem[],
+  candidate: { category: string; label: string; value: string }
+): VerifiedAuditItem | undefined {
+  if (candidate.category === 'DESIGN') {
+    const openDesign = openItems.find(
+      (i) => i.category === 'DESIGN' || getPrimaryRubricDimensionForItem(i) === 'design'
+    );
+    if (openDesign) return openDesign;
+  }
+
+  const candText = `${candidate.label} ${candidate.value}`.toLowerCase();
+  const isPagesSections = /\b(page|pages|section|sections|layout|structure|navigation|navbar)\b/i.test(candText);
+  if (isPagesSections) {
+    const openPages = openItems.find(
+      (i) =>
+        getPrimaryRubricDimensionForItem(i) === 'features_pages' &&
+        /\b(page|pages|section|sections|layout|structure|navigation|navbar)\b/i.test(`${i.label} ${i.value}`)
+    );
+    if (openPages) return openPages;
+  }
+
+  const candTokens = tokenizeSignificant(candidate.label);
+  if (candTokens.length === 0) return undefined;
+
+  return openItems.find((item) => {
+    if (item.category !== candidate.category) return false;
+    const itemLabelLower = item.label.toLowerCase();
+    if (itemLabelLower === candidate.label.toLowerCase()) return true;
+    const itemTokens = new Set(tokenizeSignificant(item.label));
+    const overlap = candTokens.filter((t) => itemTokens.has(t)).length;
+    return overlap >= Math.max(1, Math.min(candTokens.length, itemTokens.size));
+  });
+}
+
+function enforceReferenceBoundariesAndDeduplicate(
+  project: WorkspaceProject,
+  nfcContent: string,
+  rawPatch: DraftPatchOutput
+): DraftPatchOutput {
+  const blocks = parseVisionReferenceBlocks(nfcContent);
+  const clientInstruction = extractClientInstructionText(nfcContent);
+  const clientTokens = new Set(tokenizeSignificant(clientInstruction));
+  const observedTokens = new Set(tokenizeSignificant(blocks.observedUiAndActions));
+  const openItems = project.briefData.items.filter((i) => i.tier !== 'CONFIRMED' && !i.superseded);
+
+  let addItems = [...rawPatch.add_items];
+  let updateItems = [...rawPatch.update_items];
+  let addQuestions = [...rawPatch.add_questions];
+
+  // 1. Deduplicate add_items against existing open items (update by ID instead of duplicating)
+  const dedupedAddItems: DraftPatchOutput['add_items'] = [];
+  for (const add of addItems) {
+    const matchedOpen = findMatchingOpenItem(openItems, add);
+    if (matchedOpen && !updateItems.some((u) => u.item_id === matchedOpen.id)) {
+      updateItems.push({
+        item_id: matchedOpen.id,
+        new_value: add.value,
+        tier: add.tier,
+        verbatim_quote: add.verbatim_quote,
+        provenance_source: add.provenance_source
+      });
+    } else {
+      dedupedAddItems.push(add);
+    }
+  }
+  addItems = dedupedAddItems;
+
+  const isUnrequestedObservedFeature = (item: { category: string; label: string; value: string }): boolean => {
+    if (!blocks.observedUiAndActions || item.category !== 'FEATURE') return false;
+    const itemTokens = tokenizeSignificant(item.label);
+    if (itemTokens.length === 0) return false;
+    const appearsInObserved = itemTokens.some((t) => observedTokens.has(t));
+    const appearsInClient = itemTokens.some((t) => clientTokens.has(t));
+    return appearsInObserved && !appearsInClient;
+  };
+
+  // 2. Intent-specific Zero-Fabrication guards
+  if (rawPatch.reference_intent === 'design_visual') {
+    addItems = addItems.filter((a) => !(a.tier === 'CONFIRMED' && isUnrequestedObservedFeature(a)));
+    updateItems = updateItems.map((u) => {
+      const target = project.briefData.items.find((i) => i.id === u.item_id);
+      if (target?.category === 'DESIGN' && u.tier === 'CONFIRMED' && !u.new_value.includes('Visual direction only')) {
+        return { ...u, new_value: `${u.new_value.trim()} ${DESIGN_BOUNDARY_NOTE}` };
+      }
+      return u;
+    });
+    addItems = addItems.map((a) => {
+      if (a.category === 'DESIGN' && a.tier === 'CONFIRMED' && !a.value.includes('Visual direction only')) {
+        return { ...a, value: `${a.value.trim()} ${DESIGN_BOUNDARY_NOTE}` };
+      }
+      return a;
+    });
+  } else if (rawPatch.reference_intent === 'specific_feature_or_action') {
+    addItems = addItems.filter((a) => !(a.tier === 'CONFIRMED' && isUnrequestedObservedFeature(a)));
+  } else if (rawPatch.reference_intent === 'vague_reference') {
+    const observedSummary =
+      [
+        blocks.visualStyleSummary && !/not applicable/i.test(blocks.visualStyleSummary)
+          ? blocks.visualStyleSummary
+          : '',
+        blocks.observedUiAndActions && !/none visible/i.test(blocks.observedUiAndActions)
+          ? `Observed: ${blocks.observedUiAndActions}`
+          : ''
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .trim() || 'Not visible in pasted text';
+
+    // Never confirm scope from a vague reference
+    addItems = addItems.map((a) => ({
+      ...a,
+      tier: 'UNCLEAR' as const,
+      provenance_source: a.provenance_source ?? 'References Mentioned'
+    }));
+    updateItems = updateItems.map((u) => ({
+      ...u,
+      tier: 'UNCLEAR' as const,
+      provenance_source: u.provenance_source ?? 'References Mentioned'
+    }));
+
+    const hasRefItem =
+      addItems.some((a) => a.tier === 'UNCLEAR') || updateItems.some((u) => u.tier === 'UNCLEAR');
+    if (!hasRefItem) {
+      addItems.push({
+        category: 'DESIGN',
+        label: 'References Mentioned',
+        value: observedSummary,
+        tier: 'UNCLEAR',
+        verbatim_quote: clientInstruction || null,
+        provenance_source: 'References Mentioned'
+      });
+    }
+
+    if (addQuestions.length === 0) {
+      addQuestions.push({
+        item_id: '__pending_unclear_ref__',
+        priority: 'HIGH',
+        question: VAGUE_REFERENCE_QUESTION,
+        quoted_context: clientInstruction || null,
+        input_type: 'option_pills',
+        options: VAGUE_REFERENCE_OPTIONS
+      });
+    }
+  } else if (rawPatch.reference_intent === 'open_ended_etc') {
+    addItems = addItems.filter((a) => !(a.tier === 'CONFIRMED' && isUnrequestedObservedFeature(a)));
+    const hasUnclearEtc =
+      addItems.some((a) => a.tier === 'UNCLEAR') || updateItems.some((u) => u.tier === 'UNCLEAR');
+    if (!hasUnclearEtc) {
+      addItems.push({
+        category: 'FEATURE',
+        label: 'Additional reference features (etc.)',
+        value: 'To be confirmed',
+        tier: 'UNCLEAR',
+        verbatim_quote: clientInstruction || null
+      });
+    }
+    if (addQuestions.length === 0) {
+      const observedItems = blocks.observedUiAndActions
+        ? blocks.observedUiAndActions
+            .split(/[,;\n]+/)
+            .map((s) => s.trim())
+            .filter((s) => s.length > 0 && !/none visible/i.test(s))
+            .filter((s) => !tokenizeSignificant(s).some((t) => clientTokens.has(t)))
+        : [];
+      addQuestions.push({
+        item_id: '__pending_unclear_etc__',
+        priority: 'MEDIUM',
+        question: 'Which additional items from this reference should be included beyond what you already named?',
+        quoted_context: clientInstruction || null,
+        input_type: 'option_pills',
+        options: [...observedItems.slice(0, 5), 'Only the items I already named']
+      });
+    }
+  }
+
+  return {
+    ...rawPatch,
+    add_items: addItems,
+    update_items: updateItems,
+    add_questions: addQuestions
   };
 }
 
@@ -703,14 +952,29 @@ export async function processWorkspaceChatMessage(input: {
         systemInstruction: `You are BriefReady's Zero-Fabrication Continuous Patch Engine.
 Classify the new user message into "client_followup", "freelancer_edit", "exclusion_note", or "reminder", and output a JSON patch updating ONLY explicit facts stated in the message.
 RULES:
-1. Never delete existing confirmed history silently. When the user explicitly asks to remove or delete an item, put its ID in remove_item_ids; otherwise update existing item IDs or add new items.
+1. Never delete existing confirmed history silently. When the user explicitly asks to remove or delete an item, put its ID in remove_item_ids; otherwise update existing open item IDs (never duplicate an already-open Design style, Pages/sections, or Feature item) or add new items.
 2. For client_followup facts, copy an exact contiguous substring from newMessage into verbatim_quote.
 3. For exclusion requests (e.g., "Exclude X"), add short crisp items to add_exclusions.
 4. For approver assignments (e.g., "Maya is the approver"), set set_approver.
 5. Use category "TECHNICAL" ONLY when the message explicitly specifies tech stack, frameworks, CMS, hosting, APIs, databases, integrations, or performance/security constraints. Never invent or mark technical requirements as missing.
-6. If newMessage contains "[Visual Observations]" from an attached screenshot, only promote explicitly stated requirements to CONFIRMED; keep unverified visual/design observations as reference details.
-7. Do NOT fabricate facts missing from the message.
-8. Output valid JSON strictly conforming to this schema: ${JSON.stringify(jsonSchema)}`,
+6. REFERENCE INTENT CLASSIFICATION ("reference_intent"):
+   Whenever newMessage includes an attached screenshot (with [Extracted Text], [Visual Style Summary], [Observed UI & Actions]), URL, or brand comparison (e.g. "like Airbnb", "like Zomato"), classify HOW the client refers to it into "reference_intent":
+   - "design_visual" (e.g., "take design inspiration from this", "match this color palette/vibe"):
+     Update/confirm the DESIGN item with the observed [Visual Style Summary] + explicit boundary note: "(Visual direction only; interactive features visible in the reference are excluded unless listed in Deliverables.)". Never auto-promote features from [Observed UI & Actions].
+   - "specific_feature_or_action" (e.g., "add the booking action/flow shown here", "use this filter/search interaction"):
+     Confirm ONLY the explicitly named feature/action backed by verbatim_quote and the relevant detail from [Observed UI & Actions]. Ignore all other unrelated widgets/features. Add a Clarify question in add_questions ONLY if a critical technical/behavioral detail is missing.
+   - "layout_or_structure" (e.g., "use this exact 3-column pricing section", "follow this page structure/navigation"):
+     Confirm ONLY that layout/section structure (updating matching open Pages/sections items by item_id), explicitly excluding sample copy or unrelated widgets.
+   - "content_or_tone" (e.g., "use this brochure/Instagram for our brand tone and copy", "take the menu items from this photo"):
+     Record the stated text/tone reference as CONFIRMED (using verbatim extracted text if asked to copy directly). If unclear whether copy is final or placeholder, add one targeted Clarify question in add_questions.
+   - "open_ended_etc" (e.g., "add features like booking, reviews, etc. from this site"):
+     Split: add/update ONLY the explicitly named items ("booking", "reviews") with tier: "CONFIRMED"; add an item with tier: "UNCLEAR" for the "etc." / "..." part and emit a Clarify question in add_questions listing the other visible items from [Observed UI & Actions] as options plus "Only the items I already named".
+   - "vague_reference" (e.g., "make my site like this", "like Airbnb" with no qualifier):
+     Do NOT confirm any scope. Emit an item with tier: "UNCLEAR", label: "References Mentioned", provenance_source: "References Mentioned" (noting what was observed or "Not visible in pasted text"), and emit a single Clarify question in add_questions: "What specifically should we take from this reference?" with options: ["Visual style & colors", "Page layout & sections", "Specific features / actions", "Brand tone & copy", "General vibe only"].
+   - "none" if no reference is shared.
+7. Never let [Observed UI & Actions] or scraped URL text auto-promote unrequested features into CONFIRMED.
+8. Do NOT fabricate facts missing from the message.
+9. Output valid JSON strictly conforming to this schema: ${JSON.stringify(jsonSchema)}`,
         input: JSON.stringify({
           currentBrief: compactBrief,
           recentChatTurns: recentHistory,
@@ -749,6 +1013,8 @@ RULES:
     }
   }
 
+  patch = enforceReferenceBoundariesAndDeduplicate(project, nfcContent, patch);
+
   const combinedRawMessage = project.rawMessage
     ? `${project.rawMessage}\n\n---\n${nfcContent}`
     : nfcContent;
@@ -757,6 +1023,9 @@ RULES:
 
   const newProv: Array<Omit<ProvenanceEntry, 'id' | 'createdAt'>> = [];
   const changedIds = new Set<string>();
+  const confirmedThisTurnIds = new Set<string>();
+  const newlyAddedUnclearIds = new Set<string>();
+  const newlyAddedItemsMeta: Array<{ id: string; label: string; value: string; tier: 'CONFIRMED' | 'UNCLEAR' }> = [];
 
   const updateMap = new Map(patch.update_items.map((u) => [u.item_id, u]));
   const resolveSet = new Set(patch.resolve_item_ids);
@@ -778,21 +1047,32 @@ RULES:
     if (removeSet.has(item.id)) return null;
     const upd = updateMap.get(item.id);
     if (upd) {
+      const targetTier = upd.tier ?? 'CONFIRMED';
+      const itemSourceTag = upd.provenance_source ?? provSourceTag;
       const candidateQuote = upd.verbatim_quote ?? upd.new_value;
       const match = verifyQuoteMatch(nfcContent, candidateQuote);
       changedIds.add(item.id);
+      if (targetTier === 'CONFIRMED') {
+        confirmedThisTurnIds.add(item.id);
+      } else {
+        newlyAddedUnclearIds.add(item.id);
+      }
       newProv.push({
         itemId: item.id,
-        sourceTag: provSourceTag,
+        sourceTag: itemSourceTag,
         previousValue: item.value,
         newValue: upd.new_value.trim(),
         englishGloss: null
       });
       return {
         ...item,
-        tier: 'CONFIRMED',
+        tier: targetTier,
         confirmationState:
-          patch!.classification === 'freelancer_edit' ? 'FREELANCER_ASSUMPTION' : 'CLIENT_CONFIRMED',
+          targetTier === 'UNCLEAR'
+            ? 'UNDECIDED'
+            : patch!.classification === 'freelancer_edit'
+              ? 'FREELANCER_ASSUMPTION'
+              : 'CLIENT_CONFIRMED',
         value: upd.new_value.trim(),
         verbatimQuote:
           match.offset && match.matchStatus
@@ -801,11 +1081,12 @@ RULES:
               : nfcContent.slice(match.offset.start, match.offset.end)
             : item.verbatimQuote,
         matchStatus: match.matchStatus ?? item.matchStatus ?? 'exact',
-        provenance: { source: provSourceTag, timestamp: now }
+        provenance: { source: itemSourceTag, timestamp: now }
       };
     }
     if (resolveSet.has(item.id) && item.tier !== 'CONFIRMED') {
       changedIds.add(item.id);
+      confirmedThisTurnIds.add(item.id);
       newProv.push({
         itemId: item.id,
         sourceTag: provSourceTag,
@@ -824,14 +1105,29 @@ RULES:
     return item;
   }).filter((item): item is VerifiedAuditItem => Boolean(item));
 
+  let firstNewUnclearId: string | null = null;
   for (const add of patch.add_items) {
     const id = `itm_${crypto.randomBytes(3).toString('hex')}`;
+    const targetTier = add.tier ?? 'CONFIRMED';
+    const itemSourceTag = add.provenance_source ?? provSourceTag;
     const candidateQuote = add.verbatim_quote ?? add.value;
     const match = verifyQuoteMatch(nfcContent, candidateQuote);
     changedIds.add(id);
+    if (targetTier === 'CONFIRMED') {
+      confirmedThisTurnIds.add(id);
+    } else {
+      newlyAddedUnclearIds.add(id);
+      if (!firstNewUnclearId) firstNewUnclearId = id;
+    }
+    newlyAddedItemsMeta.push({
+      id,
+      label: add.label.trim(),
+      value: add.value.trim(),
+      tier: targetTier
+    });
     newProv.push({
       itemId: id,
-      sourceTag: provSourceTag,
+      sourceTag: itemSourceTag,
       previousValue: null,
       newValue: add.value.trim(),
       englishGloss: null
@@ -841,15 +1137,19 @@ RULES:
       category: add.category,
       label: add.label.trim(),
       value: add.value.trim(),
-      tier: 'CONFIRMED',
+      tier: targetTier,
       confirmationState:
-        patch.classification === 'freelancer_edit' ? 'FREELANCER_ASSUMPTION' : 'CLIENT_CONFIRMED',
+        targetTier === 'UNCLEAR'
+          ? 'UNDECIDED'
+          : patch.classification === 'freelancer_edit'
+            ? 'FREELANCER_ASSUMPTION'
+            : 'CLIENT_CONFIRMED',
       verbatimQuote: match.offset ? nfcContent.slice(match.offset.start, match.offset.end) : add.verbatim_quote,
       translatedGloss: null,
       vagueTerm: null,
       verifiedOffset: null,
       matchStatus: match.matchStatus ?? 'exact',
-      provenance: { source: provSourceTag, timestamp: now }
+      provenance: { source: itemSourceTag, timestamp: now }
     });
   }
 
@@ -910,7 +1210,29 @@ RULES:
     }
   }
 
-  const resolvedItemIds = new Set([...changedIds, ...patch.remove_item_ids]);
+  const cascade = cascadeResolveOverlappingDimensionItems(
+    nextItems,
+    confirmedThisTurnIds,
+    new Set<string>(),
+    now,
+    (supersededItem, sourceItem) => {
+      newProv.push({
+        itemId: supersededItem.id,
+        sourceTag: 'Superseded via Clarity Link',
+        previousValue: supersededItem.value,
+        newValue: sourceItem.value,
+        englishGloss: null
+      });
+    },
+    newlyAddedUnclearIds
+  );
+  nextItems = cascade.items;
+
+  const resolvedItemIds = new Set([
+    ...confirmedThisTurnIds,
+    ...patch.remove_item_ids,
+    ...cascade.supersededIds
+  ]);
   const resolvedCollisionIds = new Set(patch.resolve_collision_ids);
   const updatedCollisions = (project.briefData.collisions ?? []).map((col) =>
     resolvedCollisionIds.has(col.id) || resolvedItemIds.has(col.clauseAId)
@@ -925,9 +1247,49 @@ RULES:
     projectType: project.briefData.projectType ?? 'GENERAL'
   });
 
-  const updatedQuestions = project.briefData.questions.filter(
-    (q) => !resolvedItemIds.has(q.itemId)
+  const nextItemById = new Map(nextItems.map((i) => [i.id, i]));
+  const existingUnclearId = nextItems.find((i) => i.tier !== 'CONFIRMED' && !i.superseded)?.id ?? null;
+  const fallbackUnclearId = firstNewUnclearId ?? [...newlyAddedUnclearIds][0] ?? existingUnclearId;
+
+  const addedQuestions: ClarifyingQuestion[] = [];
+  for (const aq of patch.add_questions) {
+    const resolvedTargetId =
+      aq.item_id === '__pending_unclear_ref__' || aq.item_id === '__pending_unclear_etc__' || !nextItemById.has(aq.item_id)
+        ? fallbackUnclearId
+        : aq.item_id;
+    if (!resolvedTargetId) continue;
+    const targetItem = nextItemById.get(resolvedTargetId);
+    if (!targetItem || targetItem.tier === 'CONFIRMED') continue;
+    addedQuestions.push({
+      id: `q_${crypto.randomBytes(3).toString('hex')}`,
+      itemId: resolvedTargetId,
+      priority: aq.priority ?? 'MEDIUM',
+      question: aq.question.trim(),
+      quotedContext: aq.quoted_context ?? targetItem.verbatimQuote ?? null,
+      inputType: aq.input_type ?? 'option_pills',
+      options: aq.options ?? null
+    });
+  }
+
+  const existingQuestionsKept = project.briefData.questions.filter(
+    (q) => !resolvedItemIds.has(q.itemId) && !addedQuestions.some((aq) => aq.itemId === q.itemId)
   );
+  const updatedQuestions = [...existingQuestionsKept, ...addedQuestions];
+
+  const confirmedDimensions = new Set(
+    [...confirmedThisTurnIds, ...cascade.supersededIds]
+      .map((id) => nextItemById.get(id))
+      .filter((i): i is VerifiedAuditItem => Boolean(i))
+      .map((i) => getPrimaryRubricDimensionForItem(i))
+  );
+  const updatedDecisions = (project.briefData.unsettledDecisions ?? []).filter((d) => {
+    if (d.relatedItemId && resolvedItemIds.has(d.relatedItemId)) return false;
+    if (confirmedDimensions.has('design') && /\b(design|style|visual|aesthetic|theme|color)\b/i.test(d.topic)) {
+      return false;
+    }
+    return true;
+  });
+
   const updatedChecklist = [
     ...project.briefData.checklist.filter((chk) => {
       const removed = [...removeSet].some((id) => {
@@ -944,10 +1306,10 @@ RULES:
       }
       return chk;
     }),
-    ...patch.add_items.map((a) => ({
+    ...newlyAddedItemsMeta.map((a) => ({
       id: `chk_${crypto.randomBytes(3).toString('hex')}`,
-      text: `${a.label}: ${a.value}`,
-      isConfirmed: true,
+      text: a.tier === 'CONFIRMED' ? `${a.label}: ${a.value}` : `${a.label}: To be confirmed`,
+      isConfirmed: a.tier === 'CONFIRMED',
       completed: false
     }))
   ];
@@ -960,6 +1322,7 @@ RULES:
     items: nextItems,
     checklist: updatedChecklist,
     questions: updatedQuestions,
+    unsettledDecisions: updatedDecisions,
     explicitExclusions: [...(project.briefData.explicitExclusions ?? []), ...addedExclusions],
     acceptanceCriteria: nextAcceptance,
     collisions: linted.collisions,

@@ -544,7 +544,8 @@ export function cascadeResolveOverlappingDimensionItems(
   confirmedItemIds: Set<string>,
   delegatedItemIds: Set<string>,
   submittedAt: string,
-  onSuperseded?: (supersededItem: VerifiedAuditItem, sourceItem: VerifiedAuditItem) => void
+  onSuperseded?: (supersededItem: VerifiedAuditItem, sourceItem: VerifiedAuditItem) => void,
+  protectedItemIds?: Set<string>
 ): { items: VerifiedAuditItem[]; supersededIds: Set<string> } {
   const confirmedByDim = new Map<string, VerifiedAuditItem>();
   for (const item of items) {
@@ -558,7 +559,11 @@ export function cascadeResolveOverlappingDimensionItems(
 
   const supersededIds = new Set<string>();
   const nextItems = items.map((item) => {
-    if (item.tier === 'CONFIRMED' || confirmedItemIds.has(item.id)) {
+    if (
+      item.tier === 'CONFIRMED' ||
+      confirmedItemIds.has(item.id) ||
+      protectedItemIds?.has(item.id)
+    ) {
       return item;
     }
     const dim = getPrimaryRubricDimensionForItem(item);

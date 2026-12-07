@@ -28,6 +28,18 @@ export const PROJECT_TYPES = [
 
 export const projectTypeSchema = z.enum(PROJECT_TYPES);
 
+export const referenceIntentSchema = z.enum([
+  'design_visual',
+  'specific_feature_or_action',
+  'layout_or_structure',
+  'content_or_tone',
+  'open_ended_etc',
+  'vague_reference',
+  'none'
+]);
+
+export type ReferenceIntent = z.infer<typeof referenceIntentSchema>;
+
 export const confirmationStateSchema = z.enum([
   'CLIENT_CONFIRMED',
   'FREELANCER_ASSUMPTION',
@@ -206,6 +218,7 @@ export const llmAuditOutputSchema = z.object({
   title: z.string().min(1),
   detectedLanguage: z.string().min(2).max(16),
   projectType: projectTypeSchema.optional().default('GENERAL'),
+  referenceIntent: referenceIntentSchema.optional().default('none'),
   items: z.array(llmAuditItemSchema).min(1),
   vagueTerms: z.array(llmVagueTermSchema).default([]),
   unsettledDecisions: z.array(unsettledDecisionSchema).default([]),

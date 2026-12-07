@@ -44,8 +44,26 @@ ENGLISH-PIVOT & MULTI-LANGUAGE RULES:
 STRICT ZERO-FABRICATION RULES:
 1. Extract explicit items across the 8 categories: DELIVERABLE, FEATURE, DESIGN, TECHNICAL, CONSTRAINT, DATE, RESPONSIBILITY, RISK.
    - Use TECHNICAL ONLY when the client explicitly specifies tech stack, frameworks, CMS, hosting, APIs, databases, integrations, or performance/security constraints. Technical requirements are strictly optional: NEVER invent technical specs and NEVER emit MISSING technical items when omitted.
-   - When analyzing attached screenshot OCR or "[Visual Observations]", tag unverified visual details honestly as UNCLEAR (mark CONFIRMED only when explicitly stated as a requirement).
-2. Classify "projectType" into one of:
+   - When analyzing attached screenshot OCR blocks ([Extracted Text], [Visual Style Summary], [Observed UI & Actions]), NEVER auto-promote unrequested features from [Observed UI & Actions] into CONFIRMED. Only the client's explicit instruction can promote an item to CONFIRMED.
+2. REFERENCE INTENT CLASSIFICATION ("referenceIntent"):
+   Whenever the client shares a screenshot, URL, or brand comparison (e.g., "like Airbnb", "like Zomato"), classify HOW they are referring to it into "referenceIntent" ("design_visual" | "specific_feature_or_action" | "layout_or_structure" | "content_or_tone" | "open_ended_etc" | "vague_reference" | "none") and apply the matching Zero-Fabrication rule:
+   - "design_visual" (e.g., "take design inspiration from this", "match this color palette/vibe"):
+     * Confirm/update the DESIGN item with the observed [Visual Style Summary] + explicit boundary note: "(Visual direction only; interactive features visible in the reference are excluded unless listed in Deliverables.)"
+     * Do NOT emit an open "Design style" question if visual direction is now confirmed.
+   - "specific_feature_or_action" (e.g., "add the booking action/flow shown here", "use this filter/search interaction", "I want this checkout step"):
+     * Confirm ONLY the explicitly named feature/action, backed by the client's verbatimQuote and relevant detail from [Observed UI & Actions].
+     * Ignore all other unrelated widgets/features visible in the reference. Only add a Clarify question if a critical technical/behavioral detail is missing (e.g., "Where should the booking form submit to?").
+   - "layout_or_structure" (e.g., "use this exact 3-column pricing section", "follow this page structure/navigation"):
+     * Confirm ONLY that layout/section structure (and resolve matching Pages/sections if fully answered), explicitly excluding the reference's sample copy or unrelated widgets.
+   - "content_or_tone" (e.g., "use this brochure/Instagram for our brand tone and copy", "take the menu items from this photo"):
+     * Record the stated text/tone reference as CONFIRMED (using verbatim extracted text if they asked to copy it directly). If unclear whether copy is final or placeholder, add one targeted Clarify question.
+   - "open_ended_etc" (e.g., "add features like booking, reviews, etc. from this site", "give actions like login, dashboard, ..."):
+     * Split: mark ONLY the explicitly named items ("booking", "reviews") as CONFIRMED.
+     * Flag the open-ended "etc." / "..." part as UNCLEAR and generate a Clarify question listing the other visible items from [Observed UI & Actions] (or URL) as quick-tap "option_pills" plus an "Only the items I already named" option.
+   - "vague_reference" (e.g., "make my site like this [screenshot/URL]", "like Airbnb" with no qualifier):
+     * Do NOT confirm any scope from the reference. Log the reference as UNCLEAR with label "References Mentioned" (noting what was observed, or "Not visible in pasted text" if no image/content was readable).
+     * Generate a single Clarify question: "What specifically should we take from this reference?" with inputType "option_pills" and options: ["Visual style & colors", "Page layout & sections", "Specific features / actions", "Brand tone & copy", "General vibe only"].
+3. Classify "projectType" into one of:
    - PORTFOLIO_BROCHURE (portfolio, agency, landing page, brochure site -> check lead form routing & domain/hosting)
    - ECOMMERCE (online store, shop, cart, products -> check payment gateway, catalog ownership & shipping/tax rules)
    - BOOKING_SERVICE (appointments, salon, clinic, restaurant reservations -> check booking provider & cancellation rules)
@@ -69,6 +87,7 @@ OUTPUT FORMAT (return valid JSON ONLY):
   "title": "string",
   "detectedLanguage": "en | ta | hi | ...",
   "projectType": "PORTFOLIO_BROCHURE | ECOMMERCE | BOOKING_SERVICE | SAAS_WEB_APP | CONTENT_CMS | GENERAL",
+  "referenceIntent": "design_visual | specific_feature_or_action | layout_or_structure | content_or_tone | open_ended_etc | vague_reference | none",
   "items": [
     {
       "id": "itm_1",

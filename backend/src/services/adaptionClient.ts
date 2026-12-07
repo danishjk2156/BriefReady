@@ -411,15 +411,21 @@ export class AdaptionResponsesClient implements VisionOcrRunner, StreamingTextRu
       reasoningEffort: 'none',
       maxOutputTokens: 1024,
       timeoutMs: Math.min(this.timeoutMs, 25000),
-      systemInstruction:
-        'You are a verbatim OCR & visual reference analyzer. First, transcribe ALL visible text in the image word-for-word, preserving the exact original script and language (English, Tamil, Hindi, etc.), numbers, punctuation, and line breaks. Second, if the image is a UI/design screenshot, wireframe, or mockup, append a short "[Visual Observations]" section listing only directly visible layout, components, colors, or style references. Do NOT invent requirements, dates, budgets, or features that are not visible.',
+      systemInstruction: [
+        'You are a strictly observational OCR & visual/functional reference analyzer.',
+        'Analyze any attached image (UI screenshot, wireframe, mockup, brochure, menu, or document) and return EXACTLY three compact, strictly observational blocks using these exact headers:',
+        '1. [Extracted Text]: Transcribe all readable text visible in the image verbatim, preserving the exact original script and language (English, Tamil, Hindi, etc.), numbers, punctuation, and line breaks. Write "(None visible)" if no readable text is present.',
+        '2. [Visual Style Summary]: Write 1-2 concise sentences describing only the visible color palette, typography feel, and visual mood. Write "(Not applicable)" if it is a plain text document with no visual styling.',
+        '3. [Observed UI & Actions]: Provide a concise comma-separated list of directly visible components, layout sections, or interactive elements (e.g., "3-column pricing table, sticky navbar, booking CTA button, search filter bar"). Write "(None visible)" if none are present.',
+        'STRICT ZERO-FABRICATION RULE: Never invent unseen behavior, hidden workflows, backend logic, dates, budgets, or unstated requirements.'
+      ].join('\n'),
       input: [
         {
           role: 'user',
           content: [
             {
               type: 'input_text',
-              text: 'Transcribe all text visible in this image verbatim, and note any directly visible UI/design observations if applicable.'
+              text: 'Return the three strictly observational blocks: [Extracted Text], [Visual Style Summary], and [Observed UI & Actions].'
             },
             {
               type: 'input_image',

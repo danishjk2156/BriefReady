@@ -24,6 +24,64 @@ export interface ExtractedAttachmentResult {
 const VISION_UNVERIFIED_WARNING =
   'Image could not be visually analyzed automatically — logged as an unverified visual reference.';
 
+export const REFERENCE_INTENT_KEYWORDS = [
+  'reference',
+  'inspiration',
+  'like this',
+  'action',
+  'flow',
+  'feature',
+  'button',
+  'layout',
+  'section',
+  'animation',
+  'copy',
+  'tone',
+  'style',
+  'design'
+] as const;
+
+const REFERENCE_INTENT_RE = new RegExp(
+  `\\b(${REFERENCE_INTENT_KEYWORDS.map((k) => k.replace(/\s+/g, '\\s+')).join('|')})\\b|\\blike\\s+[a-z0-9][a-z0-9\\s-]{1,30}|https?:\\/\\/\\S+`,
+  'i'
+);
+
+export function hasReferenceIntent(text: string): boolean {
+  return REFERENCE_INTENT_RE.test(text);
+}
+
+export interface ParsedVisionReferenceBlocks {
+  extractedText: string;
+  visualStyleSummary: string;
+  observedUiAndActions: string;
+  hasStructuredBlocks: boolean;
+}
+
+export function parseVisionReferenceBlocks(raw: string): ParsedVisionReferenceBlocks {
+  const normalized = raw.trim();
+  const extractSection = (header: string): string => {
+    const escaped = header.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(
+      `(?:^|\\n)\\s*(?:\\d+\\.\\s*)?\\[${escaped}\\]\\s*:?\\s*([\\s\\S]*?)(?=\\n\\s*(?:\\d+\\.\\s*)?\\[(?:Extracted Text|Visual Style Summary|Observed UI & Actions|Visual Observations)\\]|$)`,
+      'i'
+    );
+    const match = regex.exec(normalized);
+    return match?.[1]?.trim() ?? '';
+  };
+
+  const extractedText = extractSection('Extracted Text');
+  const visualStyleSummary = extractSection('Visual Style Summary') || extractSection('Visual Observations');
+  const observedUiAndActions = extractSection('Observed UI & Actions');
+  const hasStructuredBlocks = Boolean(extractedText || visualStyleSummary || observedUiAndActions);
+
+  return {
+    extractedText: extractedText || (!hasStructuredBlocks ? normalized : ''),
+    visualStyleSummary,
+    observedUiAndActions,
+    hasStructuredBlocks
+  };
+}
+
 export interface AttachmentParsers {
   parsePdf?: (buffer: Buffer) => Promise<string>;
   parseDocx?: (buffer: Buffer) => Promise<string>;
