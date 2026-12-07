@@ -178,8 +178,19 @@ export default function ProjectWorkspacePage() {
     content: string;
     sourceType: MessageSourceType;
     applyChangeOrder?: boolean;
-  }) => {
-    if (!project || !activeChatId) return;
+  }): Promise<boolean> => {
+    if (!project || !activeChatId) return false;
+    const optimisticId = `optimistic_${Date.now()}`;
+    const optimisticUserMsg: WorkspaceMessage = {
+      id: optimisticId,
+      chatId: activeChatId,
+      role: 'user',
+      content: payload.content,
+      sourceType: payload.sourceType,
+      artifactMeta: null,
+      createdAt: new Date().toISOString(),
+    };
+    setMessages((prev) => [...prev, optimisticUserMsg]);
     setIsSending(true);
     try {
       const res = await apiClient.sendProjectChatMessage(project.id, activeChatId, {
@@ -187,7 +198,11 @@ export default function ProjectWorkspacePage() {
         sourceType: payload.sourceType,
         applyChangeOrder: payload.applyChangeOrder,
       });
-      setMessages((prev) => [...prev, res.userMessage, res.assistantMessage]);
+      setMessages((prev) => [
+        ...prev.filter((m) => m.id !== optimisticId),
+        res.userMessage,
+        res.assistantMessage,
+      ]);
       await mutate(res.project, { revalidate: false });
       lastKnownVersionRef.current = res.project.version;
 
@@ -196,8 +211,11 @@ export default function ProjectWorkspacePage() {
         setIsBriefOpen(true);
         flashChanged(res.changedIds);
       }
+      return true;
     } catch (err) {
+      setMessages((prev) => prev.filter((m) => m.id !== optimisticId));
       showToast(err instanceof Error ? err.message : 'Failed to process message.', 'error');
+      return false;
     } finally {
       setIsSending(false);
     }
@@ -421,6 +439,7 @@ export default function ProjectWorkspacePage() {
         <BriefSlideOverPanel
           project={project}
           isOpen={isBriefOpen}
+          isUpdating={isSending}
           activeTab={panelTab}
           onTabChange={setPanelTab}
           onOpen={() => setIsBriefOpen(true)}

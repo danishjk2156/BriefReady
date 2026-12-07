@@ -43,6 +43,7 @@ function clampPanelWidthForViewport(desired: number, viewportWidth: number): num
 export interface BriefSlideOverPanelProps {
   project: WorkspaceProject;
   isOpen: boolean;
+  isUpdating?: boolean;
   activeTab: SlideOverTab;
   onTabChange: (tab: SlideOverTab) => void;
   onOpen: () => void;
@@ -70,6 +71,7 @@ export interface BriefSlideOverPanelProps {
 export function BriefSlideOverPanel({
   project,
   isOpen,
+  isUpdating = false,
   activeTab,
   onTabChange,
   onOpen,
@@ -381,7 +383,14 @@ export function BriefSlideOverPanel({
         </div>
 
         {/* Single Unified Scroll Surface (no nested scroll traps, generous bottom padding above fixed footer) */}
-        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-4 pb-8 sm:p-5 sm:pb-10">
+        <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-4 pb-8 sm:p-5 sm:pb-10">
+          {isUpdating ? (
+            <div
+              aria-label="Updating Live Brief"
+              className="skeleton-shimmer mb-3 h-1 w-full rounded-full"
+            />
+          ) : null}
+          <div className={isUpdating ? 'opacity-70 transition-opacity duration-200' : 'transition-opacity duration-200'}>
           {activeTab === 'brief' ? (
             <BriefDocxView
               project={project}
@@ -421,6 +430,7 @@ export function BriefSlideOverPanel({
               badge={`Live Scope Atlas · v${project.version}`}
             />
           )}
+          </div>
         </div>
 
         {/* Fixed 3-Button Footer */}

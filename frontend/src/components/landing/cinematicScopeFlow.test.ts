@@ -5,7 +5,7 @@ import {
   chapterIndexForProgress,
   chapterMidpointProgress,
   progressToVideoTime,
-} from './cinematicScopeFlow';
+} from './cinematicScopeFlowData';
 
 describe('cinematicScopeFlow', () => {
   it('defines the exact five BriefReady chapters and editorial copy in order', () => {

@@ -16,28 +16,8 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import { Button } from '@/components/ui/Button';
 import { partitionSidebarProjects } from '@/lib/workspaceMetrics';
-import type { ProjectSummary, ProjectType, WorkspaceProject } from '@/types/brief';
-
-const PROJECT_TYPE_HEADINGS: Record<ProjectType, string> = {
-  GENERAL: 'Website Scope',
-  PORTFOLIO_BROCHURE: 'Portfolio / Brochure',
-  ECOMMERCE: 'E-Commerce Store',
-  BOOKING_SERVICE: 'Booking / Service',
-  SAAS_WEB_APP: 'SaaS / Web App',
-  CONTENT_CMS: 'Content / CMS',
-};
-
-function inferHeading(title: string): string {
-  const lower = title.toLowerCase();
-  if (/shop|store|ecom|cart|bakery|boutique/.test(lower)) return 'E-Commerce Store';
-  if (/book|appoint|salon|clinic|reserv|gym/.test(lower)) return 'Booking / Service';
-  if (/saas|app|dashboard|portal/.test(lower)) return 'SaaS / Web App';
-  if (/blog|cms|magazine|docs/.test(lower)) return 'Content / CMS';
-  if (/portfolio|agency|brochure|landing/.test(lower)) return 'Portfolio / Brochure';
-  return 'Website Scope';
-}
+import type { ProjectSummary, WorkspaceProject } from '@/types/brief';
 
 export interface ProjectSidebarProps {
   isOpen: boolean;
@@ -111,20 +91,12 @@ export function ProjectSidebar({
     activeProject.id
   );
 
-  const activeIsUntitledEmpty =
-    activeProject.briefData.items.length === 0 &&
-    activeProject.title.trim().toLowerCase() === 'untitled scope brief';
-
   const primaryProjects = [
     {
       id: activeProject.id,
       title: activeProject.title,
       status: activeProject.status,
       readinessScore: activeProject.briefData.readinessBreakdown?.finalScore ?? 0,
-      heading: activeIsUntitledEmpty
-        ? 'New Draft'
-        : PROJECT_TYPE_HEADINGS[activeProject.briefData.projectType ?? 'GENERAL'] ??
-          inferHeading(activeProject.title),
       isActive: true,
     },
     ...otherActiveProjects.map((p) => ({
@@ -132,7 +104,6 @@ export function ProjectSidebar({
       title: p.title,
       status: p.status,
       readinessScore: p.readinessScore,
-      heading: inferHeading(p.title),
       isActive: false,
     })),
   ];
@@ -141,62 +112,52 @@ export function ProjectSidebar({
     id: p.id,
     title: p.title,
     displayLabel: `Untitled draft #${idx + 1}`,
-    status: p.status,
-    readinessScore: p.readinessScore,
     updatedAt: p.updatedAt,
   }));
 
   return (
     <aside
       aria-label="Workspace navigation"
-      className={`fixed inset-y-[56px] left-0 z-30 flex shrink-0 flex-col border-r border-[var(--border)] bg-[var(--bg-canvas)] transition-all duration-300 ease-in-out sm:inset-y-[64px] lg:static lg:inset-auto lg:bg-[var(--bg-subtle)]/40 ${
+      className={`fixed inset-y-[56px] left-0 z-30 flex shrink-0 flex-col border-r border-[var(--border)] bg-[var(--bg-canvas)] transition-all duration-200 ease-out sm:inset-y-[64px] lg:static lg:inset-auto lg:bg-[var(--bg-canvas)] ${
         isOpen
-          ? 'w-[252px] translate-x-0 opacity-100'
+          ? 'w-[228px] translate-x-0 opacity-100'
           : 'pointer-events-none w-0 -translate-x-full overflow-hidden border-r-0 opacity-0'
       }`}
     >
-      {/* Primary Sidebar Action */}
-      <div className="p-4 pb-3">
-        <Button
-          variant="appPrimary"
-          size="md"
-          className="w-full"
-          leftIcon={<Plus className="h-4 w-4" />}
+      {/* Top Action: Clean Flat + New Project */}
+      <div className="px-3 pt-3 pb-2">
+        <button
+          type="button"
           onClick={() => void onCreateProject()}
+          className="flex h-8 w-full items-center gap-2 rounded-[8px] border border-[var(--border)] bg-transparent px-2.5 font-sans text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--brand)] hover:bg-[var(--bg-surface)]"
         >
-          New Project
-        </Button>
+          <Plus className="h-3.5 w-3.5 text-[var(--brand)]" aria-hidden="true" />
+          <span>New Project</span>
+        </button>
       </div>
 
-      {/* Structured Scrollable Navigation */}
-      <div ref={menuContainerRef} className="flex-1 space-y-5 overflow-y-auto px-3 pb-4">
-        {/* Active Projects Section */}
-        <section aria-label="Active Projects" className="space-y-1.5">
-          <div className="flex items-center justify-between px-2 pb-1">
-            <span className="font-mono text-[10.5px] font-medium uppercase tracking-[0.12em] text-[var(--text-muted)]">
-              Active Projects
-            </span>
-            <span className="font-mono text-[10.5px] font-medium tabular-nums text-[var(--text-muted)]">
-              {primaryProjects.length}
-            </span>
-          </div>
+      {/* Flat Vertical List */}
+      <div ref={menuContainerRef} className="flex-1 space-y-4 overflow-y-auto px-2.5 py-2">
+        <section aria-label="Projects" className="space-y-0.5">
+          <p className="px-2 pb-1 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--text-muted)]">
+            Projects
+          </p>
 
           {primaryProjects.map((proj) => {
             const isRenaming = renamingId === proj.id;
             const isMenuOpen = openMenuId === proj.id;
 
             return (
-              <div
-                key={proj.id}
-                className={`rounded-[10px] transition-colors ${
-                  proj.isActive
-                    ? 'border border-[var(--border)] border-l-[3px] border-l-[var(--brand)] bg-[var(--bg-surface)] p-2.5 shadow-[0_2px_10px_rgba(36,26,23,0.05)]'
-                    : 'border border-transparent px-2.5 py-2 hover:bg-[var(--bg-surface)]/80'
-                }`}
-              >
-                <div className="group relative flex items-center justify-between gap-2">
+              <div key={proj.id} className="space-y-0.5">
+                <div
+                  className={`group relative flex items-center justify-between gap-1.5 rounded-[8px] px-2 py-1.5 transition-colors ${
+                    proj.isActive
+                      ? 'bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/60 hover:text-[var(--text-primary)]'
+                  }`}
+                >
                   {isRenaming ? (
-                    <div className="flex flex-1 items-center gap-1.5">
+                    <div className="flex flex-1 items-center gap-1">
                       <input
                         type="text"
                         value={renameDraft}
@@ -209,16 +170,16 @@ export function ProjectSidebar({
                             setRenamingId(null);
                           }
                         }}
-                        className="h-8 flex-1 rounded-[7px] border border-[var(--brand)] bg-[var(--bg-canvas)] px-2 font-sans text-[12.5px] text-[var(--text-primary)] focus:outline-none"
+                        className="h-7 flex-1 rounded-[6px] border border-[var(--brand)] bg-[var(--bg-surface)] px-2 font-sans text-xs text-[var(--text-primary)] focus:outline-none"
                         autoFocus
                       />
                       <button
                         type="button"
                         aria-label="Save project name"
                         onClick={() => void commitRename(proj.id, proj.title)}
-                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] bg-[var(--brand)] text-[var(--on-brand)]"
+                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] bg-[var(--brand)] text-[var(--on-brand)]"
                       >
-                        <Check className="h-3.5 w-3.5" />
+                        <Check className="h-3 w-3" />
                       </button>
                     </div>
                   ) : (
@@ -231,14 +192,9 @@ export function ProjectSidebar({
                         }}
                         className="min-w-0 flex-1 text-left"
                       >
-                        <p className="truncate font-sans text-[11px] font-medium text-[var(--text-muted)]">
-                          {proj.heading}
-                        </p>
                         <p
-                          className={`mt-0.5 truncate font-sans text-[13px] leading-[1.35] tracking-[-0.01em] ${
-                            proj.isActive
-                              ? 'font-semibold text-[var(--text-primary)]'
-                              : 'font-medium text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]'
+                          className={`truncate font-sans text-[12.5px] leading-snug ${
+                            proj.isActive ? 'font-semibold text-[var(--text-primary)]' : 'font-medium'
                           }`}
                         >
                           {proj.title}
@@ -246,7 +202,7 @@ export function ProjectSidebar({
                       </button>
 
                       <div className="flex shrink-0 items-center gap-1">
-                        <span className="rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 font-mono text-[10.5px] font-medium tabular-nums text-[var(--text-secondary)]">
+                        <span className="font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
                           {proj.status === 'locked' ? (
                             <Lock className="h-3 w-3 text-[var(--brand)]" aria-label="Locked" />
                           ) : (
@@ -261,11 +217,11 @@ export function ProjectSidebar({
                             e.stopPropagation();
                             setOpenMenuId(isMenuOpen ? null : proj.id);
                           }}
-                          className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-muted)] transition-opacity hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] ${
+                          className={`inline-flex h-5 w-5 items-center justify-center rounded text-[var(--text-muted)] transition-opacity hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)] ${
                             isMenuOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
                           }`}
                         >
-                          <MoreVertical className="h-3.5 w-3.5" aria-hidden="true" />
+                          <MoreVertical className="h-3 w-3" aria-hidden="true" />
                         </button>
                       </div>
                     </>
@@ -274,7 +230,7 @@ export function ProjectSidebar({
                   {isMenuOpen ? (
                     <div
                       role="menu"
-                      className="absolute right-0 top-8 z-40 w-36 rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)] p-1 shadow-[var(--shadow-float)]"
+                      className="absolute right-1 top-8 z-40 w-32 rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] p-1 shadow-[var(--shadow-float)]"
                     >
                       <button
                         type="button"
@@ -284,9 +240,9 @@ export function ProjectSidebar({
                           setRenameDraft(proj.title);
                           setRenamingId(proj.id);
                         }}
-                        className="flex w-full items-center gap-2 rounded-[7px] px-2.5 py-2 text-left font-sans text-[12.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                        className="flex w-full items-center gap-2 rounded-[6px] px-2 py-1.5 text-left font-sans text-xs text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
                       >
-                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        <Pencil className="h-3 w-3" aria-hidden="true" />
                         Rename
                       </button>
                       <button
@@ -296,47 +252,47 @@ export function ProjectSidebar({
                           setOpenMenuId(null);
                           void onDeleteProject(proj.id);
                         }}
-                        className="flex w-full items-center gap-2 rounded-[7px] px-2.5 py-2 text-left font-sans text-[12.5px] font-medium text-[var(--danger)] hover:bg-[var(--danger-soft)]"
+                        className="flex w-full items-center gap-2 rounded-[6px] px-2 py-1.5 text-left font-sans text-xs text-[var(--danger)] hover:bg-[var(--danger-soft)]"
                       >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <Trash2 className="h-3 w-3" aria-hidden="true" />
                         Delete
                       </button>
                     </div>
                   ) : null}
                 </div>
 
-                {/* Selected Project: Live Scope Brief + Recent Chats */}
+                {/* Active Project Only: Pinned Live Brief + Flat Chats */}
                 {proj.isActive ? (
-                  <div className="mt-3 space-y-2.5 border-t border-[var(--border)]/70 pt-2.5">
+                  <div className="ml-2.5 space-y-1 border-l border-[var(--border)] pl-2.5 py-1">
                     <button
                       type="button"
                       onClick={onOpenLiveBrief}
-                      className="flex h-9 w-full items-center justify-between gap-2 rounded-[8px] border border-[var(--border)] bg-[var(--brand-soft)]/55 px-2.5 text-left font-sans text-[12.5px] font-medium text-[var(--brand)] transition-colors hover:bg-[var(--brand-soft)]"
+                      className="flex w-full items-center justify-between gap-2 rounded-[6px] px-2 py-1 text-left font-sans text-xs font-medium text-[var(--brand)] transition-colors hover:bg-[var(--brand-soft)]"
                     >
-                      <span className="inline-flex min-w-0 items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 truncate">
                         <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span className="truncate">Live Scope Brief</span>
+                        <span className="truncate">Live Brief (.docx)</span>
                       </span>
-                      <span className="shrink-0 font-mono text-[10.5px]">v{activeProject.version}</span>
+                      <span className="font-mono text-[10px]">v{activeProject.version}</span>
                     </button>
 
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between px-1 pb-0.5">
-                        <span className="font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-[var(--text-muted)]">
-                          Recent Chats ({activeProject.chats.length})
+                    <div className="space-y-0.5 pt-0.5">
+                      <div className="flex items-center justify-between px-2 py-0.5">
+                        <span className="font-mono text-[9.5px] uppercase tracking-wider text-[var(--text-muted)]">
+                          Chats
                         </span>
                         <button
                           type="button"
                           onClick={() => setNewChatMode((v) => !v)}
-                          className="inline-flex items-center gap-0.5 font-sans text-[11.5px] font-medium text-[var(--brand)] hover:underline"
+                          className="inline-flex items-center gap-0.5 font-sans text-[11px] font-medium text-[var(--brand)] hover:underline"
                         >
                           <Plus className="h-3 w-3" aria-hidden="true" />
-                          New
+                          New Chat
                         </button>
                       </div>
 
                       {newChatMode ? (
-                        <div className="flex gap-1.5 pb-1">
+                        <div className="flex gap-1 px-1 pb-1">
                           <input
                             type="text"
                             value={chatTitleDraft}
@@ -349,18 +305,18 @@ export function ProjectSidebar({
                                 setNewChatMode(false);
                               }
                             }}
-                            placeholder="e.g., WhatsApp Reply"
-                            className="h-8 flex-1 rounded-[7px] border border-[var(--brand)] bg-[var(--bg-canvas)] px-2 font-sans text-[12px]"
+                            placeholder="Chat title…"
+                            className="h-7 flex-1 rounded-[6px] border border-[var(--brand)] bg-[var(--bg-surface)] px-2 text-xs text-[var(--text-primary)] focus:outline-none"
                             autoFocus
                           />
-                          <Button
-                            size="sm"
-                            isLoading={isCreatingChat}
+                          <button
+                            type="button"
+                            disabled={isCreatingChat}
                             onClick={() => void handleAddChat()}
-                            className="h-8 px-2.5 text-xs"
+                            className="h-7 rounded-[6px] bg-[var(--brand)] px-2 text-[11px] font-medium text-[var(--on-brand)]"
                           >
                             Add
-                          </Button>
+                          </button>
                         </div>
                       ) : null}
 
@@ -371,13 +327,13 @@ export function ProjectSidebar({
                             key={chat.id}
                             type="button"
                             onClick={() => onSelectChat(chat.id)}
-                            className={`flex h-8 w-full items-center gap-2 rounded-[7px] px-2.5 text-left font-sans text-[12.5px] transition-colors ${
+                            className={`flex w-full items-center gap-2 rounded-[6px] px-2 py-1 text-left font-sans text-xs transition-colors ${
                               selected
                                 ? 'bg-[var(--bg-subtle)] font-semibold text-[var(--text-primary)]'
-                                : 'font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/60 hover:text-[var(--text-primary)]'
+                                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/50 hover:text-[var(--text-primary)]'
                             }`}
                           >
-                            <MessageSquare className="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
+                            <MessageSquare className="h-3 w-3 shrink-0 opacity-65" aria-hidden="true" />
                             <span className="truncate">{chat.title}</span>
                           </button>
                         );
@@ -390,54 +346,47 @@ export function ProjectSidebar({
           })}
         </section>
 
-        {/* Collapsible Drafts Section (Groups Empty Drafts Cleanly Without Deleting Data) */}
+        {/* Collapsible Empty Drafts */}
         {draftProjects.length > 0 ? (
-          <section aria-label="Drafts" className="border-t border-[var(--border)] pt-3">
+          <section aria-label="Drafts" className="pt-1">
             <button
               type="button"
               aria-expanded={draftsOpen}
               onClick={() => setDraftsOpen((v) => !v)}
-              className="flex h-9 w-full items-center justify-between gap-2 rounded-[8px] px-2 text-left font-mono text-[10.5px] font-medium uppercase tracking-[0.12em] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+              className="flex h-7 w-full items-center justify-between gap-2 rounded-[6px] px-2 text-left font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
             >
-              <span className="inline-flex items-center gap-2">
-                <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1.5">
+                <FolderOpen className="h-3 w-3" aria-hidden="true" />
                 Drafts ({draftProjects.length})
               </span>
               <ChevronDown
-                className={`h-3.5 w-3.5 transition-transform ${draftsOpen ? 'rotate-180' : ''}`}
+                className={`h-3 w-3 transition-transform ${draftsOpen ? 'rotate-180' : ''}`}
                 aria-hidden="true"
               />
             </button>
 
             {draftsOpen ? (
-              <div className="mt-1 space-y-1">
+              <div className="mt-1 space-y-0.5">
                 {draftProjects.map((draft) => (
                   <div
                     key={draft.id}
-                    className="group flex h-10 items-center justify-between gap-2 rounded-[8px] px-2.5 hover:bg-[var(--bg-surface)]/80"
+                    className="group flex items-center justify-between gap-1 rounded-[6px] px-2 py-1 hover:bg-[var(--bg-subtle)]/60"
                   >
                     <button
                       type="button"
                       title={draft.title}
                       onClick={() => onSelectProject(draft.id)}
-                      className="min-w-0 flex-1 text-left"
+                      className="min-w-0 flex-1 text-left font-sans text-xs text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]"
                     >
-                      <p className="truncate font-sans text-[12.5px] font-medium text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]">
-                        {draft.displayLabel}
-                      </p>
-                      <p className="truncate font-mono text-[10px] text-[var(--text-muted)]">
-                        {draft.updatedAt
-                          ? `Updated ${new Date(draft.updatedAt).toLocaleDateString()}`
-                          : 'Not yet audited'}
-                      </p>
+                      <span className="block truncate">{draft.displayLabel}</span>
                     </button>
                     <button
                       type="button"
                       aria-label={`Delete ${draft.displayLabel}`}
                       onClick={() => void onDeleteProject(draft.id)}
-                      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] opacity-0 transition-opacity hover:bg-[var(--danger-soft)] hover:text-[var(--danger)] group-hover:opacity-100 focus:opacity-100"
+                      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--text-muted)] opacity-0 transition-opacity hover:text-[var(--danger)] group-hover:opacity-100 focus:opacity-100"
                     >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <Trash2 className="h-3 w-3" aria-hidden="true" />
                     </button>
                   </div>
                 ))}
@@ -447,21 +396,21 @@ export function ProjectSidebar({
         ) : null}
       </div>
 
-      {/* Bottom Utility Navigation: Overview + Scope Atlas */}
+      {/* Minimal Footer */}
       <nav
         aria-label="Workspace destinations"
-        className="grid grid-cols-2 gap-1.5 border-t border-[var(--border)] bg-[var(--bg-surface)]/60 p-3"
+        className="flex items-center justify-between border-t border-[var(--border)] px-3 py-2 text-xs"
       >
         <Link
           href="/workspace"
-          className="inline-flex h-9 items-center justify-center gap-1.5 rounded-[8px] font-sans text-[12.5px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+          className="inline-flex items-center gap-1.5 font-sans text-xs text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
         >
           <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
           Overview
         </Link>
         <Link
           href={`/workflow-3d?projectId=${activeProject.id}`}
-          className="inline-flex h-9 items-center justify-center gap-1.5 rounded-[8px] font-sans text-[12.5px] font-medium text-[var(--brand)] transition-colors hover:bg-[var(--brand-soft)]"
+          className="inline-flex items-center gap-1 font-sans text-xs font-medium text-[var(--brand)] hover:underline"
         >
           <Box className="h-3.5 w-3.5" aria-hidden="true" />
           Scope Atlas

@@ -110,54 +110,46 @@ export function BriefDocxView({
   };
 
   return (
-    <div className="mx-auto max-w-3xl space-y-3">
-      {/* Editorial Paper Sheet */}
-      <article className="rounded-[14px] border border-[var(--border)] bg-[var(--bg-surface)] p-5 shadow-[0_6px_24px_rgba(36,26,23,0.04)] sm:p-6">
+    <div className="mx-auto max-w-[680px] space-y-3">
+      {/* Continuous Word / Google Docs File Preview Sheet */}
+      <article className="rounded-[12px] border border-[var(--border)] bg-[var(--bg-surface)] px-6 py-7 sm:px-9 sm:py-9">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border)] pb-5">
           <div className="min-w-0 space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="font-mono text-[10.5px] font-medium uppercase tracking-[0.14em] text-[var(--brand)]">
-                Scope Brief · v{project.version}
-              </p>
-              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
-                <Check className="h-2.5 w-2.5 text-[var(--brand)]" aria-hidden="true" />
-                Auto-saved
-              </span>
-            </div>
-            <h2 className="font-editorial text-[26px] font-medium leading-[1.08] tracking-[-0.02em] text-[var(--text-primary)] sm:text-[30px]">
+            <h2 className="font-editorial text-[26px] font-medium leading-[1.1] tracking-[-0.02em] text-[var(--text-primary)] sm:text-[30px]">
               {project.title}
             </h2>
-            <div className="flex flex-wrap items-center gap-3 pt-0.5">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-[var(--text-muted)]">
+              <span>Version: v{project.version}</span>
+              <span>·</span>
+              <span>Status: {isLocked ? 'Locked Baseline' : 'Draft'}</span>
               {onChangeProjectType ? (
-                <div className="flex items-center gap-1.5">
-                  <label
-                    htmlFor="brief-project-type"
-                    className="font-sans text-[11.5px] font-medium text-[var(--text-muted)]"
-                  >
-                    Archetype:
+                <>
+                  <span>·</span>
+                  <label htmlFor="brief-project-type" className="inline-flex items-center gap-1.5">
+                    <span>Archetype:</span>
+                    <select
+                      id="brief-project-type"
+                      disabled={isLocked}
+                      value={briefData.projectType ?? 'GENERAL'}
+                      onChange={(e) => void onChangeProjectType(e.target.value as ProjectType)}
+                      className="rounded border border-[var(--border)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-sans text-[11px] font-medium text-[var(--text-secondary)] focus:border-[var(--brand)] focus:outline-none disabled:opacity-60"
+                    >
+                      {PROJECT_TYPE_LABELS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
                   </label>
-                  <select
-                    id="brief-project-type"
-                    disabled={isLocked}
-                    value={briefData.projectType ?? 'GENERAL'}
-                    onChange={(e) => void onChangeProjectType(e.target.value as ProjectType)}
-                    className="rounded-full border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-0.5 font-sans text-[11.5px] font-medium text-[var(--text-secondary)] focus:border-[var(--brand)] focus:outline-none disabled:opacity-60"
-                  >
-                    {PROJECT_TYPE_LABELS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                </>
               ) : null}
               <button
                 type="button"
                 aria-expanded={showFileDetails}
                 onClick={() => setShowFileDetails((v) => !v)}
-                className="inline-flex items-center gap-1 font-mono text-[10.5px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                className="inline-flex items-center gap-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               >
-                <span>File details</span>
+                <span>· File</span>
                 <ChevronDown
                   className={`h-3 w-3 transition-transform ${showFileDetails ? 'rotate-180' : ''}`}
                   aria-hidden="true"
@@ -165,17 +157,17 @@ export function BriefDocxView({
               </button>
             </div>
             {showFileDetails ? (
-              <p className="rounded-[8px] border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-1.5 font-mono text-[11px] text-[var(--text-secondary)]">
+              <p className="rounded-[6px] border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 py-1 font-mono text-[11px] text-[var(--text-secondary)]">
                 Export filename: {exportFilename}
               </p>
             ) : null}
           </div>
           <span
-            className={`shrink-0 rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] font-semibold ${
+            className={`shrink-0 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-semibold ${
               isLocked ? 'tier-confirmed' : 'tier-unclear'
             }`}
           >
-            {isLocked ? 'LOCKED BASELINE' : 'DRAFT BRIEF'}
+            {isLocked ? 'LOCKED' : 'DRAFT'}
           </span>
         </div>
 

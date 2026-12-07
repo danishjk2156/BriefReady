@@ -12,7 +12,7 @@ import {
   chapterIndexForProgress,
   chapterMidpointProgress,
   progressToVideoTime,
-} from './cinematicScopeFlow';
+} from './cinematicScopeFlowData';
 
 gsap.registerPlugin(ScrollTrigger);
 

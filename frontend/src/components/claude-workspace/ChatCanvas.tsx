@@ -3,20 +3,19 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowUp,
+  ArrowUpRight,
   CheckCircle2,
   FileText,
+  Loader2,
   Lock,
   Paperclip,
   ShieldAlert,
-  Sparkles,
 } from 'lucide-react';
 import { ChangeOrderReplyCard } from '@/components/guard/ChangeOrderReplyCard';
 import { ScopeDiffCard } from '@/components/guard/ScopeDiffCard';
 import { AttachmentUploader } from '@/components/intake/AttachmentUploader';
-import { SamplePromptChips } from '@/components/intake/SamplePromptChips';
 import { VoiceInputButton } from '@/components/intake/VoiceInputButton';
 import { Button } from '@/components/ui/Button';
-import { computeLifecycleStages } from '@/lib/workspaceMetrics';
 import type {
   ClarityLanguage,
   MessageSourceType,
@@ -26,6 +25,28 @@ import type {
 
 const MAX_CHARS = 8000;
 
+const QUICK_STARTER_ROWS = [
+  {
+    label: 'Portfolio Website',
+    text: 'Need a modern portfolio website ASAP with five pages and a contact form.',
+  },
+  {
+    label: 'Bakery Storefront (Paradox)',
+    text: 'Build a modern online bakery store with product catalog, Stripe checkout, launch 2026-12-15, photos ready 2026-12-20.',
+  },
+  {
+    label: 'Tamil Client Request',
+    text: 'எனக்கு ஒரு portfolio website வேணும், 5 pages மற்றும் contact form இருக்கணும்.',
+  },
+] as const;
+
+const PROGRESS_STAGES = [
+  { pct: 15, label: 'Reading client message…' },
+  { pct: 45, label: 'Extracting & verifying verbatim quotes…' },
+  { pct: 75, label: 'Checking scope collisions & rubric…' },
+  { pct: 92, label: 'Updating Live Brief document…' },
+] as const;
+
 export interface ChatCanvasProps {
   project: WorkspaceProject;
   messages: WorkspaceMessage[];
@@ -34,94 +55,9 @@ export interface ChatCanvasProps {
     content: string;
     sourceType: MessageSourceType;
     applyChangeOrder?: boolean;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   onOpenArtifactChip: (changedIds?: string[]) => void;
   onOpenTab?: (tab: 'brief' | 'clarify' | 'atlas') => void;
-}
-
-/** Small, restrained architectural preview shown alongside the empty intake studio on wide screens. */
-function EmptyAtlasPreviewCard() {
-  return (
-    <aside
-      aria-label="Scope Atlas architectural preview"
-      className="hidden rounded-[16px] border border-[#3B2C26] bg-[#171311] p-5 text-[#F3EAE1] shadow-[0_18px_44px_rgba(23,19,17,0.14)] xl:block"
-    >
-      <div className="flex items-center justify-between gap-2">
-        <span className="font-mono text-[10.5px] font-medium uppercase tracking-[0.14em] text-[#D99A7D]">
-          Scope Atlas Preview
-        </span>
-        <span className="rounded-full border border-[#3B2C26] bg-[#271C18] px-2 py-0.5 font-mono text-[9.5px] text-[#D5B46A]">
-          6 Clusters
-        </span>
-      </div>
-
-      <div className="mt-4">
-        <svg
-          viewBox="0 0 320 156"
-          fill="none"
-          className="h-auto w-full"
-          role="img"
-          aria-label="Architectural blueprint preview showing a central project hub linked to six scope clusters"
-        >
-          <rect x="0.5" y="0.5" width="319" height="155" rx="10" fill="#201A18" stroke="#3B2C26" />
-          <path d="M22 130H298M42 108H278M62 86H258" stroke="#2D221E" strokeWidth="1" />
-          <path d="M160 78L64 42" stroke="#D8DC79" strokeOpacity="0.72" strokeWidth="1.2" />
-          <path d="M160 78L160 28" stroke="#D8DC79" strokeOpacity="0.72" strokeWidth="1.2" />
-          <path d="M160 78L256 42" stroke="#D5B46A" strokeWidth="1.2" />
-          <path d="M160 78L256 114" stroke="#D5B46A" strokeWidth="1.2" />
-          <path d="M160 78L160 128" stroke="#827871" strokeDasharray="3 3" strokeWidth="1.1" />
-          <path d="M160 78L64 114" stroke="#D99A7D" strokeWidth="1.2" />
-
-          <rect x="118" y="62" width="84" height="32" rx="7" fill="#29211E" stroke="#D5B46A" strokeWidth="1.3" />
-          <text x="160" y="75" textAnchor="middle" fill="#D5B46A" fontSize="7.5" fontFamily="monospace">
-            PROJECT HUB
-          </text>
-          <text x="160" y="87" textAnchor="middle" fill="#F3EAE1" fontSize="9.5" fontWeight="600">
-            Scope Atlas
-          </text>
-
-          {[
-            { x: 16, y: 28, w: 74, label: 'Deliverables', dot: '#3B7A57' },
-            { x: 124, y: 12, w: 72, label: 'Features', dot: '#3B7A57' },
-            { x: 230, y: 28, w: 74, label: 'Design', dot: '#D5B46A' },
-            { x: 230, y: 100, w: 74, label: 'Timeline', dot: '#D5B46A' },
-            { x: 112, y: 120, w: 96, label: 'Responsibilities', dot: '#827871' },
-            { x: 16, y: 100, w: 74, label: 'Constraints', dot: '#B8422B' },
-          ].map((node) => (
-            <g key={node.label}>
-              <rect
-                x={node.x}
-                y={node.y}
-                width={node.w}
-                height="24"
-                rx="6"
-                fill="#FFFCF7"
-                stroke={node.dot}
-                strokeWidth="1.1"
-              />
-              <circle cx={node.x + 10} cy={node.y + 12} r="2.8" fill={node.dot} />
-              <text x={node.x + 17} y={node.y + 15} fill="#241A17" fontSize="8.5" fontWeight="600">
-                {node.label}
-              </text>
-            </g>
-          ))}
-        </svg>
-      </div>
-
-      <ol className="mt-4 space-y-2.5 border-t border-[#3B2C26] pt-4">
-        {[
-          { num: '01', text: 'Extract confirmed scope with exact source offsets.' },
-          { num: '02', text: 'Surface ambiguous wording & missing decisions.' },
-          { num: '03', text: 'Generate live Brief, Clarity Link, and 3D Atlas.' },
-        ].map((step) => (
-          <li key={step.num} className="flex items-start gap-2.5">
-            <span className="font-mono text-[10.5px] font-medium text-[#F05A36]">{step.num}</span>
-            <span className="font-sans text-[12.5px] leading-[1.45] text-[#C8B8AD]">{step.text}</span>
-          </li>
-        ))}
-      </ol>
-    </aside>
-  );
 }
 
 export function ChatCanvas({
@@ -135,13 +71,40 @@ export function ChatCanvas({
   const [sourceType, setSourceType] = useState<MessageSourceType>('paste');
   const [showUploader, setShowUploader] = useState(false);
   const [voiceLang, setVoiceLang] = useState<ClarityLanguage>(project.outputLanguage);
+  const [stageIdx, setStageIdx] = useState(0);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const isLocked = project.status === 'locked' || Boolean(project.briefData.isLocked);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, isSending]);
+
+  // Auto-resize composer textarea cleanly between 1 line and ~160px
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(160, Math.max(28, el.scrollHeight))}px`;
+  }, [draft]);
+
+  // Smooth staged progress animation while awaiting API response
+  useEffect(() => {
+    if (!isSending) {
+      setStageIdx(0);
+      return;
+    }
+    setStageIdx(0);
+    const t1 = window.setTimeout(() => setStageIdx(1), 650);
+    const t2 = window.setTimeout(() => setStageIdx(2), 1800);
+    const t3 = window.setTimeout(() => setStageIdx(3), 3400);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      window.clearTimeout(t3);
+    };
+  }, [isSending]);
 
   useEffect(() => {
     if (messages.length > 0 || typeof window === 'undefined') return;
@@ -168,15 +131,20 @@ export function ChatCanvas({
     setDraft('');
     setSourceType('paste');
     setShowUploader(false);
-    await onSendMessage({ content: textToSend, sourceType: kind });
+    const ok = await onSendMessage({ content: textToSend, sourceType: kind });
+    if (!ok) {
+      setDraft(textToSend);
+      setSourceType(kind);
+    }
   };
 
   const isEmpty = messages.length === 0 && !isSending;
+  const activeStage = PROGRESS_STAGES[stageIdx] ?? PROGRESS_STAGES[0];
 
-  const composerBox = (
-    <div className="space-y-3">
+  const composerCapsule = (
+    <div className="space-y-2.5">
       {showUploader ? (
-        <div className="rounded-[14px] border border-[var(--border)] bg-[var(--bg-surface)] p-4">
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] p-3.5">
           <AttachmentUploader
             onExtracted={(res) => {
               const text = res.extractedText;
@@ -188,17 +156,13 @@ export function ChatCanvas({
         </div>
       ) : null}
 
-      <div
-        className={`rounded-[16px] border border-[var(--border-strong)] bg-[var(--bg-surface)] transition-colors focus-within:border-[var(--brand)] ${
-          isEmpty
-            ? 'p-4 shadow-[0_12px_34px_rgba(36,26,23,0.07)] sm:p-5'
-            : 'p-3 shadow-[0_6px_20px_rgba(36,26,23,0.05)]'
-        }`}
-      >
+      <div className="rounded-3xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 py-3 shadow-[0_6px_24px_rgba(36,26,23,0.06)] transition-colors focus-within:border-[var(--brand)]">
         <textarea
-          rows={isEmpty ? 5 : 2}
+          ref={textareaRef}
+          rows={1}
           dir="auto"
           value={draft}
+          disabled={isSending}
           onChange={(e) => setDraft(e.target.value.slice(0, MAX_CHARS))}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
@@ -208,19 +172,41 @@ export function ChatCanvas({
           }}
           placeholder={
             isLocked
-              ? 'Baseline Locked — paste any new client message to run ScopeGuard…'
+              ? 'Baseline locked — paste any new client message to run ScopeGuard…'
               : project.briefData.items.length === 0
-                ? 'Paste a client email, WhatsApp thread, meeting notes, or project request here…'
-                : 'Paste a follow-up reply, or instruct: "Exclude tax setup and shift deadline to Dec 20"…'
+                ? 'Paste a client request, email, or WhatsApp message…'
+                : 'Send a follow-up, or instruct: "Exclude tax setup and shift deadline to Dec 20"…'
           }
-          className={`w-full resize-none bg-transparent px-1 py-1 font-sans font-normal leading-[1.65] tracking-[-0.005em] text-[var(--text-primary)] placeholder:font-sans placeholder:font-normal placeholder:text-[var(--text-muted)] focus:outline-none ${
-            isEmpty ? 'text-[15.5px] placeholder:text-[15.5px]' : 'text-[14.5px] placeholder:text-[14.5px]'
-          }`}
+          className="w-full resize-none bg-transparent px-1 py-1 font-sans text-[14px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none disabled:opacity-60"
         />
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 border-t border-[var(--border)] pt-3">
-          <div className="flex items-center gap-2">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={isSending}
+              onClick={() => setShowUploader((v) => !v)}
+              title="Attach PDF, DOCX, or image"
+              aria-label="Attach document or image"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] disabled:opacity-45"
+            >
+              <Paperclip className="h-4 w-4" aria-hidden="true" />
+            </button>
+
+            <select
+              aria-label="Output language"
+              disabled={isSending}
+              value={voiceLang}
+              onChange={(e) => setVoiceLang(e.target.value as ClarityLanguage)}
+              className="h-8 rounded-full border border-transparent bg-transparent px-2 font-sans text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] focus:border-[var(--brand)] focus:outline-none"
+            >
+              <option value="en">EN</option>
+              <option value="ta">தமிழ்</option>
+              <option value="hi">हिन्दी</option>
+            </select>
+
             <VoiceInputButton
+              disabled={isSending}
               languageCode={voiceLang === 'ta' ? 'ta-IN' : voiceLang === 'hi' ? 'hi-IN' : 'en-IN'}
               maxDurationSec={60}
               onTranscript={(txt, isFinal) => {
@@ -229,48 +215,32 @@ export function ChatCanvas({
                 setSourceType('dictate');
               }}
             />
-            <button
-              type="button"
-              onClick={() => setShowUploader((v) => !v)}
-              title="Attach PDF or image"
-              className="inline-flex h-9 items-center gap-1.5 rounded-[9px] border border-[var(--border)] bg-[var(--bg-canvas)] px-3 font-sans text-[13px] font-medium tracking-[-0.01em] text-[var(--text-secondary)] transition-colors hover:border-[var(--brand)] hover:text-[var(--text-primary)]"
-            >
-              <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Attach</span>
-            </button>
-            <select
-              aria-label="Output language"
-              value={voiceLang}
-              onChange={(e) => setVoiceLang(e.target.value as ClarityLanguage)}
-              className="h-9 rounded-[9px] border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 font-sans text-[13px] font-medium tracking-[-0.01em] text-[var(--text-secondary)] focus:border-[var(--brand)] focus:outline-none"
-            >
-              <option value="en">EN</option>
-              <option value="ta">தமிழ்</option>
-              <option value="hi">हिन्दी</option>
-            </select>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
             {isLocked ? (
-              <span className="hidden items-center gap-1 font-sans text-[11.5px] font-semibold tracking-[-0.01em] text-[var(--brand)] sm:inline-flex">
+              <span className="hidden items-center gap-1 font-sans text-[11px] font-medium text-[var(--brand)] sm:inline-flex">
                 <Lock className="h-3 w-3" aria-hidden="true" />
                 ScopeGuard
               </span>
             ) : null}
-            <span className="font-mono text-[11.5px] font-normal tabular-nums tracking-[0.02em] text-[var(--text-muted)]">
-              {draft.length.toLocaleString()} / 8,000
-            </span>
+            {draft.length > 0 ? (
+              <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                {draft.length.toLocaleString()}
+              </span>
+            ) : null}
             <button
               type="button"
               disabled={!draft.trim() || isSending}
               onClick={() => void submitDraft()}
               aria-label="Send message"
-              className={`inline-flex items-center justify-center gap-2 rounded-[10px] bg-[var(--brand)] font-sans font-semibold tracking-[-0.01em] text-[var(--on-brand)] shadow-[0_2px_10px_rgba(184,66,43,0.18)] transition-colors hover:bg-[var(--brand-hover)] disabled:opacity-45 ${
-                isEmpty ? 'h-11 px-5 text-[14px]' : 'h-9 px-3.5 text-[13px]'
-              }`}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[var(--brand)] text-[var(--on-brand)] transition-colors hover:bg-[var(--brand-hover)] disabled:opacity-40"
             >
-              <span>{isEmpty ? 'Generate Scope Audit' : isLocked ? 'Run ScopeGuard' : 'Send'}</span>
-              <ArrowUp className="h-4 w-4" aria-hidden="true" />
+              {isSending ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <ArrowUp className="h-4 w-4" aria-hidden="true" />
+              )}
             </button>
           </div>
         </div>
@@ -280,99 +250,64 @@ export function ChatCanvas({
 
   if (isEmpty) {
     return (
-      <div className="flex min-w-0 flex-1 flex-col items-center justify-center overflow-y-auto bg-[var(--bg-canvas)] px-5 py-8 sm:px-8 lg:px-10">
-        <div className="grid w-full max-w-[1020px] grid-cols-1 items-center gap-8 xl:grid-cols-12">
-          <div className="space-y-6 xl:col-span-8">
-            <div className="space-y-3">
-              <p className="inline-flex items-center gap-1.5 font-mono text-[11.5px] font-medium uppercase tracking-[0.16em] text-[var(--brand)]">
-                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                Step 01 · Evidence-Backed Scope Audit
-              </p>
-              <h2 className="font-editorial text-[36px] font-medium leading-[1.03] tracking-[-0.025em] text-[var(--text-primary)] sm:text-[44px]">
-                Start with the client&apos;s own{' '}
-                <em className="font-normal italic">words.</em>
-              </h2>
-              <p className="max-w-2xl font-sans text-[15.5px] font-normal leading-[1.65] tracking-[-0.01em] text-[var(--text-secondary)]">
-                Paste a request, dictate a conversation or attach a project document. BriefReady
-                will structure the requirements and identify what needs clarification.
-              </p>
-            </div>
-
-            {composerBox}
-
-            <SamplePromptChips
-              onSelect={(sample) => {
-                setDraft(sample.text);
-                setSourceType('paste');
-              }}
-            />
+      <div className="flex min-w-0 flex-1 flex-col items-center justify-center overflow-y-auto bg-[var(--bg-canvas)] px-4 py-10 sm:px-8">
+        <div className="w-full max-w-2xl space-y-6">
+          <div className="space-y-1.5 text-center">
+            <h2 className="font-editorial text-[30px] font-medium tracking-[-0.02em] text-[var(--text-primary)] sm:text-[36px]">
+              Ready when you are.
+            </h2>
+            <p className="font-sans text-[13.5px] text-[var(--text-secondary)]">
+              Paste a client request, dictate, or attach a file to build a verified scope brief.
+            </p>
           </div>
 
-          <div className="xl:col-span-4">
-            <EmptyAtlasPreviewCard />
+          {composerCapsule}
+
+          <div className="mx-auto max-w-xl divide-y divide-[var(--border)]/60 pt-1">
+            {QUICK_STARTER_ROWS.map((sample) => (
+              <button
+                key={sample.label}
+                type="button"
+                onClick={() => {
+                  setDraft(sample.text);
+                  setSourceType('paste');
+                }}
+                className="group flex w-full items-center justify-between gap-3 px-2 py-2.5 text-left transition-colors hover:bg-[var(--bg-subtle)]/45"
+              >
+                <div className="min-w-0 flex-1">
+                  <span className="font-sans text-xs font-medium text-[var(--text-primary)]">
+                    {sample.label}
+                  </span>
+                  <p className="truncate font-sans text-xs text-[var(--text-muted)]">
+                    {sample.text}
+                  </p>
+                </div>
+                <ArrowUpRight
+                  className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[var(--brand)]"
+                  aria-hidden="true"
+                />
+              </button>
+            ))}
           </div>
         </div>
       </div>
     );
   }
 
-  const lifecycleStages = computeLifecycleStages(project, messages);
-
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-canvas)]">
-      {/* Top Project Lifecycle Strip: Capture → Audit → Clarify → Approve → Protect */}
-      <nav
-        aria-label="Project lifecycle"
-        className="flex shrink-0 items-center justify-between gap-2 overflow-x-auto border-b border-[var(--border)] bg-[var(--bg-surface)] px-4 py-2.5 text-[12px] sm:px-6"
-      >
-        <ol className="flex min-w-0 items-center gap-2">
-          {lifecycleStages.map((stage, idx) => (
-            <li key={stage.id} className="flex shrink-0 items-center gap-2">
-              <span
-                title={stage.detail}
-                aria-current={stage.state === 'current' ? 'step' : undefined}
-                className={`inline-flex items-center gap-1.5 rounded-[7px] border px-2.5 py-1 font-sans text-[12px] font-medium transition-colors ${
-                  stage.state === 'current'
-                    ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)]'
-                    : stage.state === 'done'
-                      ? 'border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--text-primary)]'
-                      : 'border-transparent bg-transparent text-[var(--text-muted)]'
-                }`}
-              >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    stage.state === 'current'
-                      ? 'bg-[var(--brand)]'
-                      : stage.state === 'done'
-                        ? 'bg-[var(--tier-confirmed-border)]'
-                        : 'bg-[var(--border-strong)]'
-                  }`}
-                  aria-hidden="true"
-                />
-                <span>{stage.label}</span>
-              </span>
-              {idx < lifecycleStages.length - 1 ? (
-                <span className="text-[var(--text-muted)]" aria-hidden="true">
-                  →
-                </span>
-              ) : null}
-            </li>
-          ))}
-        </ol>
-      </nav>
-
-      {/* Active Message Stream — Scrolls Independently Above Anchored Composer With Zero Horizontal Overflow */}
-      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-6 sm:px-6">
-        <div className="mx-auto w-full min-w-0 max-w-2xl space-y-5">
+      {/* Spacious Borderless Conversation Stream */}
+      <div className="flex-1 overflow-y-auto px-4 py-8 sm:px-8">
+        <div className="mx-auto max-w-2xl space-y-6">
           {messages.map((msg) => {
             if (msg.role === 'system') {
               return (
                 <div
                   key={msg.id}
-                  className="flex min-w-0 items-center justify-center gap-2 rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)] px-4 py-2.5 text-center font-sans text-[12.5px] text-[var(--text-secondary)] shadow-subtle"
+                  className="flex items-center justify-center gap-2 py-1 text-center font-sans text-xs text-[var(--text-secondary)]"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[var(--brand)]" />
-                  <span className="min-w-0 break-words [overflow-wrap:anywhere]">{msg.content}</span>
+                  <span>{msg.content}</span>
                 </div>
               );
             }
@@ -380,14 +315,10 @@ export function ChatCanvas({
             if (msg.role === 'user') {
               return (
                 <div key={msg.id} className="flex min-w-0 justify-end">
-                  <div className="min-w-0 max-w-full rounded-[16px] border border-[var(--border)] bg-[var(--bg-surface)] px-5 py-4 shadow-subtle sm:max-w-[92%]">
-                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[10.5px] uppercase tracking-[0.08em] text-[var(--text-muted)]">
-                      <span>{msg.sourceType}</span>
-                      <span>{new Date(msg.createdAt).toLocaleTimeString()}</span>
-                    </div>
+                  <div className="min-w-0 max-w-[85%] rounded-2xl bg-[var(--bg-subtle)]/80 px-4 py-2.5">
                     <p
                       dir="auto"
-                      className="whitespace-pre-wrap break-words font-sans text-[15px] leading-[1.65] text-[var(--text-primary)] [overflow-wrap:anywhere]"
+                      className="whitespace-pre-wrap break-words font-sans text-[13.5px] leading-relaxed text-[var(--text-primary)] [overflow-wrap:anywhere]"
                     >
                       {msg.content}
                     </p>
@@ -400,25 +331,22 @@ export function ChatCanvas({
             const scopeCheck = meta?.scopeCheck;
             return (
               <div key={msg.id} className="min-w-0 space-y-3">
-                <div className="min-w-0 rounded-[16px] border border-[var(--border)] bg-[var(--bg-subtle)]/55 px-5 py-4">
-                  <p className="whitespace-pre-wrap break-words font-sans text-[14.5px] leading-[1.65] text-[var(--text-primary)] [overflow-wrap:anywhere]">
+                <div className="min-w-0 px-1 py-0.5">
+                  <p className="whitespace-pre-wrap break-words font-sans text-[13.5px] leading-relaxed text-[var(--text-primary)] [overflow-wrap:anywhere]">
                     {msg.content}
                   </p>
 
                   {meta?.version ? (
-                    <div className="mt-3.5 flex flex-wrap items-center gap-2">
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => onOpenArtifactChip(meta.changedIds)}
-                        className="inline-flex max-w-full items-center gap-2 rounded-[9px] border border-[var(--border)] bg-[var(--bg-surface)] px-3.5 py-2 font-sans text-[12.5px] font-semibold text-[var(--brand)] transition-colors hover:border-[var(--brand)] hover:bg-[var(--brand-soft)]"
+                        className="inline-flex max-w-full items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-1 font-sans text-xs font-medium text-[var(--brand)] transition-colors hover:border-[var(--brand)] hover:bg-[var(--brand-soft)]"
                       >
                         <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span className="min-w-0 truncate">{project.title}</span>
-                        <span className="shrink-0 font-mono text-[10.5px] font-medium text-[var(--text-secondary)]">
-                          v{meta.version}
-                        </span>
+                        <span className="min-w-0 truncate">Brief.docx · v{meta.version}</span>
                         {meta.changedIds && meta.changedIds.length > 0 ? (
-                          <span className="shrink-0 rounded-full bg-[var(--brand-soft)] px-2 py-0.5 font-mono text-[10px]">
+                          <span className="shrink-0 font-mono text-[10px] text-[var(--text-muted)]">
                             {meta.changedIds.length} updated
                           </span>
                         ) : null}
@@ -429,11 +357,11 @@ export function ChatCanvas({
 
                 {/* Inline Scope Creep Guard Cards inside locked chat */}
                 {scopeCheck && scopeCheck.diffs.length > 0 ? (
-                  <div className="space-y-3 rounded-[14px] border border-[var(--border)] bg-[var(--bg-surface)] p-4">
+                  <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 font-sans text-[13px] font-semibold text-[var(--text-primary)]">
+                      <span className="inline-flex items-center gap-1.5 font-sans text-xs font-semibold text-[var(--text-primary)]">
                         <ShieldAlert className="h-4 w-4 text-[var(--amber)]" />
-                        Scope Creep Guard Verdict ({scopeCheck.summary.outOfScopeCount} Out-of-Scope ·{' '}
+                        Scope Creep Guard ({scopeCheck.summary.outOfScopeCount} Out-of-Scope ·{' '}
                         {scopeCheck.summary.greyAreaCount} Grey Area)
                       </span>
                       {!meta?.appliedChangeOrder &&
@@ -474,9 +402,26 @@ export function ChatCanvas({
           })}
 
           {isSending ? (
-            <div className="flex items-center gap-2.5 rounded-[12px] border border-[var(--border)] bg-[var(--bg-surface)] px-4 py-3 font-sans text-[13px] font-medium text-[var(--text-secondary)]">
-              <FileText className="h-4 w-4 animate-pulse text-[var(--brand)]" aria-hidden="true" />
-              <span>Structuring requirements and verifying quotes…</span>
+            <div
+              role="status"
+              aria-live="polite"
+              className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] px-4 py-3"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <span className="inline-flex items-center gap-2 font-sans text-xs font-medium text-[var(--text-primary)]">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--brand)]" aria-hidden="true" />
+                  <span>{activeStage.label}</span>
+                </span>
+                <span className="font-mono text-xs font-semibold tabular-nums text-[var(--brand)]">
+                  {activeStage.pct}%
+                </span>
+              </div>
+              <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                <div
+                  className="h-full rounded-full bg-[var(--brand)] transition-all duration-500 ease-out"
+                  style={{ width: `${activeStage.pct}%` }}
+                />
+              </div>
             </div>
           ) : null}
 
@@ -484,9 +429,9 @@ export function ChatCanvas({
         </div>
       </div>
 
-      {/* Bottom Sticky Composer for Active Thread */}
-      <div className="shrink-0 border-t border-[var(--border)] bg-[var(--bg-canvas)] px-4 pb-4 pt-3 sm:px-6">
-        <div className="mx-auto max-w-2xl">{composerBox}</div>
+      {/* Bottom Floating Capsule Composer */}
+      <div className="shrink-0 bg-[var(--bg-canvas)] px-4 pb-5 pt-2 sm:px-8">
+        <div className="mx-auto max-w-2xl">{composerCapsule}</div>
       </div>
     </div>
   );
