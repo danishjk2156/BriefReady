@@ -11,6 +11,7 @@ import {
   MessageCircle,
   Plus,
   Quote,
+  ShieldAlert,
   ShieldCheck,
   Trash2,
   UserCheck,
@@ -185,8 +186,29 @@ export function ClarifyEditorTab({
     }
   };
 
+  const openCollisions = (project.briefData.collisions ?? []).filter((c) => c.status === 'open');
+
   return (
     <div className="space-y-4">
+      {openCollisions.length > 0 ? (
+        <div className="space-y-2 rounded-[12px] border border-[var(--border)] bg-[var(--bg-surface)] p-3.5">
+          <p className="flex items-center gap-1.5 font-sans text-xs font-semibold text-[var(--danger)]">
+            <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            Open Scope Collisions ({openCollisions.length})
+          </p>
+          <ul className="space-y-1.5 text-xs text-[var(--text-secondary)]">
+            {openCollisions.map((col) => (
+              <li key={col.id}>
+                <span className="font-semibold text-[var(--text-primary)]">
+                  [{col.severity}] {col.title}:
+                </span>{' '}
+                {col.description}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
       {/* Published Clarity Link Banner */}
       {activeLink ? (
         <div className="space-y-3 rounded-[12px] border border-[var(--border)] bg-[var(--bg-surface)] p-4">

@@ -42,8 +42,10 @@ export const messageArtifactMetaSchema = z
   .object({
     version: z.number().int().positive().optional(),
     changedIds: z.array(z.string()).optional(),
-    mode: z.enum(['initial_audit', 'draft_patch', 'locked_scope_guard', 'clarity_sync', 'system']).optional(),
-    classification: z.enum(['initial_request', 'client_followup', 'freelancer_edit', 'exclusion_note', 'reminder', 'scope_creep']).optional(),
+    mode: z.enum(['initial_audit', 'draft_patch', 'locked_scope_guard', 'clarity_sync', 'system', 'chat_qa']).optional(),
+    intent: z.enum(['chat_qa', 'brief_update', 'scope_guard']).optional(),
+    didUpdateBrief: z.boolean().optional(),
+    classification: z.enum(['initial_request', 'client_followup', 'freelancer_edit', 'exclusion_note', 'reminder', 'scope_creep', 'chat_qa']).optional(),
     scopeCheck: scopeCheckResultSchema.optional(),
     appliedChangeOrder: z.boolean().optional(),
     signerName: z.string().nullable().optional(),
@@ -133,7 +135,7 @@ export const sendProjectMessageBodySchema = z.object({
   content: z
     .string()
     .trim()
-    .min(2, 'Message cannot be empty.')
+    .min(1, 'Message cannot be empty.')
     .max(8000, 'Message cannot exceed 8,000 characters.'),
   sourceType: messageSourceTypeSchema.optional().default('paste'),
   outputLanguage: clarityLanguageSchema.optional(),

@@ -142,6 +142,8 @@ export function createProjectsController(deps: ProjectsControllerDeps) {
             version: result.incrementVersion ? record.project.version + 1 : record.project.version,
             changedIds: result.changedIds,
             mode: result.mode,
+            intent: result.intent,
+            didUpdateBrief: result.didUpdateBrief,
             classification: result.classification,
             scopeCheck: result.scopeCheck,
             appliedChangeOrder: result.appliedChangeOrder
@@ -161,7 +163,9 @@ export function createProjectsController(deps: ProjectsControllerDeps) {
         project: saved.project,
         briefData: saved.project.briefData,
         version: saved.project.version,
-        changedIds: result.changedIds
+        changedIds: result.changedIds,
+        intent: result.intent,
+        didUpdateBrief: result.didUpdateBrief
       });
     },
 

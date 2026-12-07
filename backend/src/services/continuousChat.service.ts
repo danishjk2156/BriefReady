@@ -184,8 +184,217 @@ function buildFallbackPatchFromMessage(
   };
 }
 
+export type ChatIntent = 'chat_qa' | 'brief_update' | 'scope_guard';
+
+const GREETING_ACK_REGEX =
+  /^(?:hi+|hello+|hey+|helo+|yo|sup|hiya|good\s+(?:morning|afternoon|evening)|thanks?(?:\s+you)?|thx|ok(?:ay)?|got\s+it|cool|great|awesome|sounds\s+good|sure|nice|bye|goodbye)[!.?,\s]*$/i;
+
+const WHATSAPP_EMAIL_PASTE_REGEX =
+  /\[\d{1,2}:\d{2}(?:\s*(?:AM|PM))?\]|\d{1,2}\/\d{1,2}\/\d{2,4},?\s+\d{1,2}:\d{2}|^(?:from|to|subject|sent|dear|hi\s+[a-z]+,)/im;
+
+const QA_QUESTION_START_REGEX =
+  /^(?:what(?:'s|\s+is|\s+are|\s+did|\s+was|\s+should)?|why(?:'s|\s+is|\s+are)?|how(?:\s+should|\s+do|\s+can|\s+much|\s+many)?|who|when|which|where|is\s+there|are\s+there|do\s+we|did\s+we|can\s+you|could\s+you|would\s+you|please\s+(?:summarize|explain|list|tell|show|help)|summarize|explain|list\s+the|tell\s+me|show\s+me|help\s+me)\b/i;
+
+const BRIEF_EDIT_COMMAND_REGEX =
+  /^(?:please\s+)?(?:exclude|remove|delete|drop|add|set|shift|move|change|update|rename)\b/i;
+
+const INTENT_CLASSIFIER_SCHEMA = z.object({
+  intent: z.enum(['chat_qa', 'brief_update', 'scope_guard'])
+});
+
+export async function classifyMessageIntent(input: {
+  content: string;
+  project: WorkspaceProject;
+  sourceType: MessageSourceType;
+  applyChangeOrder?: boolean;
+  runner: StreamingTextRunner;
+}): Promise<ChatIntent> {
+  const { content, project, sourceType, applyChangeOrder, runner } = input;
+  const isLocked = project.status === 'locked' || Boolean(project.briefData.isLocked);
+
+  if (applyChangeOrder) {
+    return isLocked ? 'scope_guard' : 'brief_update';
+  }
+  if (sourceType === 'ocr' || sourceType === 'dictate') {
+    return isLocked ? 'scope_guard' : 'brief_update';
+  }
+
+  const trimmed = content.trim();
+  if (GREETING_ACK_REGEX.test(trimmed)) {
+    return 'chat_qa';
+  }
+
+  if (WHATSAPP_EMAIL_PASTE_REGEX.test(trimmed)) {
+    return isLocked ? 'scope_guard' : 'brief_update';
+  }
+
+  if (BRIEF_EDIT_COMMAND_REGEX.test(trimmed) && !trimmed.endsWith('?')) {
+    return isLocked ? 'scope_guard' : 'brief_update';
+  }
+
+  const looksLikeQuestion =
+    QA_QUESTION_START_REGEX.test(trimmed) ||
+    (trimmed.endsWith('?') && trimmed.length < 180 && !/\b(?:can you also|please add|we also need)\b/i.test(trimmed));
+
+  if (looksLikeQuestion) {
+    return 'chat_qa';
+  }
+
+  if (env.ADAPTION_API_KEY && trimmed.length < 240) {
+    try {
+      const raw = await runner.generateText({
+        model: env.ADAPTION_MODEL,
+        temperature: 0,
+        reasoningEffort: 'none',
+        systemInstruction: `Classify the user's message in a scoping workspace (project status: ${
+          isLocked ? 'locked' : 'draft'
+        }).
+Return JSON ONLY: {"intent":"chat_qa"|"brief_update"|"scope_guard"}.
+- "chat_qa": greetings, small talk, or questions/advice about the brief (e.g. "what's missing?", "summarize risks", "what did we exclude?", "how should I reply?").
+- "brief_update": pasted client requirements/emails/WhatsApp messages or instructions to edit the draft brief.
+- "scope_guard": ONLY when project status is locked AND the message is a pasted client request/change ask.`,
+        input: trimmed,
+        textFormat: { type: 'json_object' }
+      });
+      const cleaned = raw
+        .trim()
+        .replace(/^```(?:json)?\s*\r?\n([\s\S]*?)\r?\n```$/i, '$1')
+        .trim();
+      const parsed = INTENT_CLASSIFIER_SCHEMA.safeParse(JSON.parse(cleaned));
+      if (parsed.success) {
+        if (parsed.data.intent === 'scope_guard' && !isLocked) return 'brief_update';
+        if (parsed.data.intent === 'brief_update' && isLocked) return 'scope_guard';
+        return parsed.data.intent;
+      }
+    } catch {
+      // Fall through to deterministic heuristic
+    }
+  }
+
+  if (trimmed.length < 18 && !/\d/.test(trimmed)) {
+    return 'chat_qa';
+  }
+  return isLocked ? 'scope_guard' : 'brief_update';
+}
+
+function buildDeterministicQaReply(content: string, project: WorkspaceProject): string {
+  const trimmed = content.trim();
+  const { briefData } = project;
+  const confirmed = briefData.items.filter((i) => i.tier === 'CONFIRMED');
+  const openItems = briefData.items.filter((i) => i.tier !== 'CONFIRMED');
+  const openCollisions = (briefData.collisions ?? []).filter((c) => c.status === 'open');
+  const exclusions = briefData.explicitExclusions ?? [];
+  const score = briefData.readinessBreakdown?.finalScore ?? 0;
+
+  if (GREETING_ACK_REGEX.test(trimmed)) {
+    if (briefData.items.length === 0) {
+      return `Hi! I'm ready to help with "${project.title}" (v${project.version}). Paste a client email or WhatsApp thread, dictate a note, or upload a file to build your verified scope brief.`;
+    }
+    return `Hi! "${project.title}" is currently at v${project.version} (${project.status === 'locked' ? 'Locked' : 'Draft'}, ${score}% readiness with ${confirmed.length} confirmed and ${openItems.length} open items). Ask me anything about the brief or paste a new client message.`;
+  }
+
+  if (/\b(exclud|out of scope)\b/i.test(trimmed)) {
+    if (exclusions.length === 0) {
+      return `No explicit exclusions are recorded on "${project.title}" yet. You can add them anytime (for example: "Exclude automated shipping tax").`;
+    }
+    return `Explicit exclusions on "${project.title}":\n${exclusions.map((e) => `- ${e.text} [${e.origin}]`).join('\n')}`;
+  }
+
+  if (/\b(miss|unclear|open|left|remain|need|gap|question)\b/i.test(trimmed)) {
+    if (briefData.items.length === 0) {
+      return `"${project.title}" doesn't have any extracted requirements yet. Paste a client request first and I'll identify what's confirmed vs missing.`;
+    }
+    if (openItems.length === 0 && openCollisions.length === 0) {
+      return `All ${confirmed.length} extracted scope items on "${project.title}" are confirmed, with zero open collisions.`;
+    }
+    const parts: string[] = [];
+    if (openItems.length > 0) {
+      parts.push(
+        `Still To Be Confirmed (${openItems.length}):\n${openItems
+          .map((i) => `- ${i.label} (${i.tier})`)
+          .join('\n')}`
+      );
+    }
+    if (openCollisions.length > 0) {
+      parts.push(
+        `Open Collisions (${openCollisions.length}):\n${openCollisions
+          .map((c) => `- [${c.severity}] ${c.title}`)
+          .join('\n')}`
+      );
+    }
+    return parts.join('\n\n');
+  }
+
+  if (/\b(readiness|score|percent|%)\b/i.test(trimmed)) {
+    const bd = briefData.readinessBreakdown;
+    if (!bd) return `Readiness on "${project.title}" is ${score}%.`;
+    return `Readiness is ${bd.finalScore}%: ${bd.confirmedCount} confirmed, ${bd.unclearCount} unclear, ${bd.missingCount} missing (base ${bd.basePercent}%${bd.openCriticalCount > 0 ? `, -${15 * bd.openCriticalCount}% critical collision penalty` : ''}${bd.openWarningCount > 0 ? `, -${5 * bd.openWarningCount}% warning penalty` : ''}).`;
+  }
+
+  if (briefData.items.length === 0) {
+    return `"${project.title}" is currently empty. Paste a client message, dictate, or attach a document whenever you're ready to extract scope.`;
+  }
+
+  return `"${project.title}" (v${project.version}, ${score}% ready) has ${confirmed.length} confirmed item${confirmed.length === 1 ? '' : 's'} (${confirmed.slice(0, 4).map((i) => i.label).join(', ') || 'none'}) and ${openItems.length} open item${openItems.length === 1 ? '' : 's'} still To be confirmed.`;
+}
+
+async function answerBriefQa(input: {
+  content: string;
+  project: WorkspaceProject;
+  recentMessages: WorkspaceMessage[];
+  runner: StreamingTextRunner;
+}): Promise<string> {
+  const { content, project, recentMessages, runner } = input;
+  const trimmed = content.trim();
+  if (GREETING_ACK_REGEX.test(trimmed)) {
+    return buildDeterministicQaReply(trimmed, project);
+  }
+
+  if (!env.ADAPTION_API_KEY) {
+    return buildDeterministicQaReply(trimmed, project);
+  }
+
+  try {
+    const bd = project.briefData;
+    const context = {
+      title: project.title,
+      status: project.status,
+      version: project.version,
+      projectType: bd.projectType ?? 'GENERAL',
+      readiness: bd.readinessBreakdown ?? null,
+      confirmedItems: bd.items
+        .filter((i) => i.tier === 'CONFIRMED')
+        .map((i) => ({ label: i.label, value: i.value, quote: i.verbatimQuote })),
+      openItems: bd.items
+        .filter((i) => i.tier !== 'CONFIRMED')
+        .map((i) => ({ label: i.label, tier: i.tier, value: i.value })),
+      openCollisions: (bd.collisions ?? [])
+        .filter((c) => c.status === 'open')
+        .map((c) => ({ severity: c.severity, title: c.title, description: c.description })),
+      explicitExclusions: (bd.explicitExclusions ?? []).map((e) => e.text),
+      recentTurns: recentMessages.slice(-6).map((m) => ({ role: m.role, content: m.content.slice(0, 400) }))
+    };
+
+    const reply = await runner.generateText({
+      model: env.ADAPTION_MODEL,
+      temperature: 0.2,
+      reasoningEffort: 'none',
+      systemInstruction: `You are BriefReady's concise scoping assistant.
+Answer the user's question conversationally using ONLY the provided project brief data.
+STRICT ZERO-FABRICATION RULE: Never invent deliverables, budgets, dates, or assumptions not present in the brief context. Clearly state what is still "To be confirmed" when relevant. Keep your reply concise and practical.`,
+      input: JSON.stringify({ question: trimmed, projectContext: context })
+    });
+    const cleaned = reply.trim();
+    return cleaned || buildDeterministicQaReply(trimmed, project);
+  } catch {
+    return buildDeterministicQaReply(trimmed, project);
+  }
+}
+
 export interface ContinuousChatResult {
-  mode: 'initial_audit' | 'draft_patch' | 'locked_scope_guard';
+  mode: 'initial_audit' | 'draft_patch' | 'locked_scope_guard' | 'chat_qa';
+  intent: ChatIntent;
+  didUpdateBrief: boolean;
   assistantContent: string;
   classification:
     | 'initial_request'
@@ -193,7 +402,8 @@ export interface ContinuousChatResult {
     | 'freelancer_edit'
     | 'exclusion_note'
     | 'reminder'
-    | 'scope_creep';
+    | 'scope_creep'
+    | 'chat_qa';
   changedIds: string[];
   nextTitle?: string;
   nextRawMessage?: string;
@@ -222,8 +432,37 @@ export async function processWorkspaceChatMessage(input: {
   const nfcContent = content.normalize('NFC').trim();
   const now = new Date().toISOString();
 
+  // Intent Router: chat_qa vs brief_update vs scope_guard
+  const intent = await classifyMessageIntent({
+    content: nfcContent,
+    project,
+    sourceType,
+    applyChangeOrder: input.applyChangeOrder,
+    runner
+  });
+
+  if (intent === 'chat_qa') {
+    const assistantContent = await answerBriefQa({
+      content: nfcContent,
+      project,
+      recentMessages,
+      runner
+    });
+    return {
+      mode: 'chat_qa',
+      intent: 'chat_qa',
+      didUpdateBrief: false,
+      assistantContent,
+      classification: 'chat_qa',
+      changedIds: [],
+      nextBriefData: project.briefData,
+      incrementVersion: false,
+      newProvenance: []
+    };
+  }
+
   // MODE C: Baseline is Locked -> Scope Creep Guard inline in chat
-  if (project.status === 'locked' || project.briefData.isLocked) {
+  if (intent === 'scope_guard' || project.status === 'locked' || project.briefData.isLocked) {
     const baselinePayload = project.lockedSnapshot ?? project.briefData;
     const baselineBrief: BriefDetail = {
       id: project.id,
@@ -308,6 +547,8 @@ export async function processWorkspaceChatMessage(input: {
 
       return {
         mode: 'locked_scope_guard',
+        intent: 'scope_guard',
+        didUpdateBrief: addedItems.length > 0,
         assistantContent: `Applied Change Order (${addedItems.length} item${addedItems.length === 1 ? '' : 's'} added to "${project.title}" v${project.version + 1}).`,
         classification: 'scope_creep',
         changedIds,
@@ -333,6 +574,8 @@ export async function processWorkspaceChatMessage(input: {
 
     return {
       mode: 'locked_scope_guard',
+      intent: 'scope_guard',
+      didUpdateBrief: false,
       assistantContent,
       classification: 'scope_creep',
       changedIds: [],
@@ -349,6 +592,8 @@ export async function processWorkspaceChatMessage(input: {
     if (nfcContent.length < 10) {
       return {
         mode: 'initial_audit',
+        intent: 'chat_qa',
+        didUpdateBrief: false,
         assistantContent:
           'Paste at least a sentence or upload a client brief/screenshot so I can extract verified requirements into your Live Brief.',
         classification: 'reminder',
@@ -406,6 +651,8 @@ export async function processWorkspaceChatMessage(input: {
 
     return {
       mode: 'initial_audit',
+      intent: 'brief_update',
+      didUpdateBrief: true,
       assistantContent: `Audited "${nextTitle}" (v1): ${confirmedN} Confirmed, ${openN} Unclear/Missing${
         critN > 0 ? `, and ${critN} Critical Collision${critN > 1 ? 's' : ''} flagged` : ''
       }. Readiness is ${audit.readinessBreakdown.finalScore}%. Open the Live Brief panel to inspect verbatim quotes or publish a Clarity Link.`,
@@ -715,6 +962,8 @@ RULES:
 
   return {
     mode: 'draft_patch',
+    intent: 'brief_update',
+    didUpdateBrief: hasMutations,
     assistantContent: patch.chat_reply_summary,
     classification: patch.classification,
     changedIds: changedArr,

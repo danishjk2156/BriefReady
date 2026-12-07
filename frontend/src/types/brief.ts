@@ -404,14 +404,17 @@ export type MessageSourceType = 'paste' | 'dictate' | 'ocr' | 'instruction' | 'c
 export interface MessageArtifactMeta {
   version?: number;
   changedIds?: string[];
-  mode?: 'initial_audit' | 'draft_patch' | 'locked_scope_guard' | 'clarity_sync' | 'system';
+  mode?: 'initial_audit' | 'draft_patch' | 'locked_scope_guard' | 'clarity_sync' | 'system' | 'chat_qa';
+  intent?: 'chat_qa' | 'brief_update' | 'scope_guard';
+  didUpdateBrief?: boolean;
   classification?:
     | 'initial_request'
     | 'client_followup'
     | 'freelancer_edit'
     | 'exclusion_note'
     | 'reminder'
-    | 'scope_creep';
+    | 'scope_creep'
+    | 'chat_qa';
   scopeCheck?: ScopeCheckResponse;
   appliedChangeOrder?: boolean;
   signerName?: string | null;
@@ -493,4 +496,6 @@ export interface SendWorkspaceMessageResponse {
   briefData: ProjectBriefData;
   version: number;
   changedIds: string[];
+  intent?: 'chat_qa' | 'brief_update' | 'scope_guard';
+  didUpdateBrief?: boolean;
 }

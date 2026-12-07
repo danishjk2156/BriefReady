@@ -41,10 +41,10 @@ const QUICK_STARTER_ROWS = [
 ] as const;
 
 const PROGRESS_STAGES = [
-  { pct: 15, label: 'Reading client message…' },
-  { pct: 45, label: 'Extracting & verifying verbatim quotes…' },
-  { pct: 75, label: 'Checking scope collisions & rubric…' },
-  { pct: 92, label: 'Updating Live Brief document…' },
+  { pct: 15, label: 'Thinking…' },
+  { pct: 45, label: 'Checking your brief…' },
+  { pct: 75, label: 'Verifying scope details…' },
+  { pct: 92, label: 'Finalizing response…' },
 ] as const;
 
 export interface ChatCanvasProps {
@@ -159,6 +159,7 @@ export function ChatCanvas({
       <div className="rounded-3xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 py-3 shadow-[0_6px_24px_rgba(36,26,23,0.06)] transition-colors focus-within:border-[var(--brand)]">
         <textarea
           ref={textareaRef}
+          data-chat-composer="true"
           rows={1}
           dir="auto"
           value={draft}
@@ -336,7 +337,8 @@ export function ChatCanvas({
                     {msg.content}
                   </p>
 
-                  {meta?.version ? (
+                  {(meta?.didUpdateBrief === true || (meta?.changedIds?.length ?? 0) > 0) &&
+                  meta?.version ? (
                     <div className="mt-2.5 flex flex-wrap items-center gap-2">
                       <button
                         type="button"

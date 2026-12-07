@@ -206,10 +206,12 @@ export default function ProjectWorkspacePage() {
       await mutate(res.project, { revalidate: false });
       lastKnownVersionRef.current = res.project.version;
 
-      if (res.changedIds.length > 0) {
+      const shouldOpenBrief =
+        res.didUpdateBrief === true || (res.intent !== 'chat_qa' && res.changedIds.length > 0);
+      if (shouldOpenBrief) {
         setPanelTab('brief');
         setIsBriefOpen(true);
-        flashChanged(res.changedIds);
+        if (res.changedIds.length > 0) flashChanged(res.changedIds);
       }
       return true;
     } catch (err) {

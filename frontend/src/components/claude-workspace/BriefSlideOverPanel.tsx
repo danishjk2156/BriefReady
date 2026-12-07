@@ -3,17 +3,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box,
+  ChevronDown,
   Download,
-  FileText,
   GripVertical,
-  HelpCircle,
   Link2,
   Lock,
+  MessageSquare,
   MessageSquareWarning,
+  Pencil,
   X,
 } from 'lucide-react';
 import { LazyAtlas } from '@/components/atlas/LazyAtlas';
-import { Button } from '@/components/ui/Button';
 import { workspaceProjectToBriefDetail } from '@/lib/apiClient';
 import { briefToAtlas } from '@/lib/atlas/briefToAtlas';
 import { computeWorkspaceMetrics } from '@/lib/workspaceMetrics';
@@ -30,13 +30,22 @@ import { ClarifyEditorTab } from './ClarifyEditorTab';
 
 export type SlideOverTab = 'brief' | 'clarify' | 'atlas';
 
+const PROJECT_TYPE_LABELS: { value: ProjectType; label: string }[] = [
+  { value: 'GENERAL', label: 'General Website' },
+  { value: 'PORTFOLIO_BROCHURE', label: 'Portfolio / Brochure' },
+  { value: 'ECOMMERCE', label: 'E-Commerce Store' },
+  { value: 'BOOKING_SERVICE', label: 'Booking / Service' },
+  { value: 'SAAS_WEB_APP', label: 'SaaS / Web App' },
+  { value: 'CONTENT_CMS', label: 'Content / CMS' },
+];
+
 const MIN_WIDTH_PX = 360;
 const SNAP_CLOSE_THRESHOLD_PX = 200;
-const DEFAULT_WIDTH_PX = 500;
+const DEFAULT_WIDTH_PX = 540;
 const WIDTH_STORAGE_KEY = 'briefready_slide_panel_width';
 
 function clampPanelWidthForViewport(desired: number, viewportWidth: number): number {
-  const maxForThreePane = Math.max(MIN_WIDTH_PX, Math.min(580, Math.round(viewportWidth * 0.42)));
+  const maxForThreePane = Math.max(MIN_WIDTH_PX, Math.min(640, Math.round(viewportWidth * 0.45)));
   return Math.max(MIN_WIDTH_PX, Math.min(maxForThreePane, desired));
 }
 
@@ -85,112 +94,125 @@ export function BriefSlideOverPanel({
   onDeleteItem,
   onAddExclusion,
   onRemoveExclusion,
-  onSaveAcceptance,
   onPublishClarity,
   onChangeProjectType,
 }: BriefSlideOverPanelProps) {
   const [panelWidthPx, setPanelWidthPx] = useState<number>(DEFAULT_WIDTH_PX);
   const [isDragging, setIsDragging] = useState(false);
   const [isDesktop, setIsDesktop] = useState(true);
+  const [isEditing, setIsEditing] = useState(true);
+  const [showMetaPopover, setShowMetaPopover] = useState(false);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const dragStateRef = useRef<{ startX: number; startWidth: number; opening: boolean } | null>(null);
 
   useEffect(() => {
     const updateViewport = () => {
-      const vw = window.innerWidth;
-      setIsDesktop(vw >= 1024);
-      setPanelWidthPx((prev) => clampPanelWidthForViewport(prev, vw));
+      const w = window.innerWidth;
+      setIsDesktop(w >= 1024);
+      setPanelWidthPx((prev) => clampPanelWidthForViewport(prev, w));
     };
+    updateViewport();
     try {
       const saved = Number(window.localStorage.getItem(WIDTH_STORAGE_KEY));
       if (!Number.isNaN(saved) && saved >= MIN_WIDTH_PX) {
         setPanelWidthPx(clampPanelWidthForViewport(saved, window.innerWidth));
-      } else {
-        setPanelWidthPx(clampPanelWidthForViewport(DEFAULT_WIDTH_PX, window.innerWidth));
       }
     } catch {
       // ignore localStorage restrictions
     }
-    updateViewport();
     window.addEventListener('resize', updateViewport);
     return () => window.removeEventListener('resize', updateViewport);
   }, []);
 
-  const startDrag = (e: React.PointerEvent<HTMLElement>, openingFromEdge = false) => {
-    const target = e.target as HTMLElement;
-    if (!openingFromEdge && target.closest('button, a, input')) return;
+  useEffect(() => {
+    if (!showMetaPopover) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
+        setShowMetaPopover(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [showMetaPopover]);
 
+  const startDrag = (e: React.PointerEvent, opening: boolean) => {
+    if (e.button !== 0) return;
     e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     setIsDragging(true);
     dragStateRef.current = {
       startX: e.clientX,
-      startWidth: openingFromEdge ? 0 : panelWidthPx,
-      opening: openingFromEdge,
+      startWidth: opening ? 0 : panelWidthPx,
+      opening,
     };
   };
 
-  const atlasGraph = useMemo(
-    () => briefToAtlas(workspaceProjectToBriefDetail(project)),
-    [project]
-  );
-
-  const moveDrag = (e: React.PointerEvent<HTMLElement>) => {
+  const moveDrag = (e: React.PointerEvent) => {
     const state = dragStateRef.current;
     if (!state) return;
-    const maxW = Math.max(520, Math.round(window.innerWidth * 0.76));
-    // Moving left (smaller clientX) widens the right-side panel; moving right narrows/closes it
     const deltaLeft = state.startX - e.clientX;
-    const nextW = Math.max(120, Math.min(maxW, state.startWidth + deltaLeft));
-    if (state.opening && nextW > 140 && !isOpen) {
-      onOpen();
-      state.opening = false;
+    if (state.opening) {
+      if (deltaLeft > 40) {
+        onOpen();
+        setPanelWidthPx(
+          clampPanelWidthForViewport(Math.max(DEFAULT_WIDTH_PX, deltaLeft), window.innerWidth)
+        );
+      }
+      return;
     }
-    setPanelWidthPx(nextW);
+    const maxWidth = clampPanelWidthForViewport(1000, window.innerWidth);
+    const nextWidth = Math.max(0, Math.min(maxWidth, state.startWidth + deltaLeft));
+    setPanelWidthPx(nextWidth);
   };
 
-  const endDrag = (e: React.PointerEvent<HTMLElement>) => {
+  const endDrag = (e: React.PointerEvent) => {
     const state = dragStateRef.current;
     if (!state) return;
     dragStateRef.current = null;
     setIsDragging(false);
     try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
+      (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
     } catch {
-      // ignore if already released
+      // ignore
     }
 
-    const deltaMoved = Math.abs(state.startX - e.clientX);
-    if (state.opening && deltaMoved < 6) {
-      setPanelWidthPx(DEFAULT_WIDTH_PX);
+    if (state.opening) {
       onOpen();
+      setPanelWidthPx(clampPanelWidthForViewport(DEFAULT_WIDTH_PX, window.innerWidth));
       return;
     }
 
     if (panelWidthPx < SNAP_CLOSE_THRESHOLD_PX) {
-      setPanelWidthPx(DEFAULT_WIDTH_PX);
       onClose();
-      return;
-    }
-
-    const clamped = Math.max(MIN_WIDTH_PX, panelWidthPx);
-    setPanelWidthPx(clamped);
-    try {
-      window.localStorage.setItem(WIDTH_STORAGE_KEY, String(clamped));
-    } catch {
-      // ignore storage errors
+      setPanelWidthPx(clampPanelWidthForViewport(DEFAULT_WIDTH_PX, window.innerWidth));
+    } else {
+      const clamped = clampPanelWidthForViewport(Math.max(MIN_WIDTH_PX, panelWidthPx), window.innerWidth);
+      setPanelWidthPx(clamped);
+      try {
+        window.localStorage.setItem(WIDTH_STORAGE_KEY, String(clamped));
+      } catch {
+        // ignore
+      }
     }
   };
 
-  const slug =
-    project.title
-      .replace(/[^a-zA-Z0-9]+/g, '_')
-      .replace(/^_|_$/g, '') || 'BriefReady_Scope';
   const isLocked = project.status === 'locked' || Boolean(project.briefData.isLocked);
   const metrics = computeWorkspaceMetrics(project);
+  const atlasGraph = useMemo(
+    () => briefToAtlas(workspaceProjectToBriefDetail(project)),
+    [project]
+  );
+
+  const handleAskBriefReady = () => {
+    const el = document.querySelector<HTMLTextAreaElement>('textarea[data-chat-composer="true"]');
+    if (el) {
+      el.focus();
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  };
 
   return (
     <>
-      {/* Subtle pull-left edge tab when Brief is closed */}
       {!isOpen ? (
         <div
           role="button"
@@ -221,20 +243,19 @@ export function BriefSlideOverPanel({
           isDesktop
             ? {
                 width: isOpen ? `${panelWidthPx}px` : '0px',
-                maxWidth: isOpen ? '45vw' : '0px',
                 minWidth: isOpen ? `${Math.min(MIN_WIDTH_PX, panelWidthPx)}px` : '0px',
               }
             : undefined
         }
-        className={`fixed inset-y-[56px] right-0 z-20 flex shrink-0 flex-col bg-[var(--bg-canvas)] sm:inset-y-[64px] lg:static lg:inset-auto ${
+        className={`fixed inset-y-[56px] right-0 z-20 flex min-h-0 shrink-0 flex-col bg-[var(--bg-canvas)] sm:inset-y-[64px] lg:static lg:inset-auto ${
           isDragging ? 'select-none transition-none' : 'transition-all duration-300 ease-in-out'
         } ${
           isOpen
             ? 'w-full translate-x-0 border-l border-[var(--border)] opacity-100'
-            : 'w-0 min-w-0 translate-x-full overflow-hidden border-l-0 opacity-0 pointer-events-none'
+            : 'pointer-events-none w-0 min-w-0 translate-x-full overflow-hidden border-l-0 opacity-0'
         }`}
       >
-        {/* Full-height left-edge long-press & drag resizer handle */}
+        {/* Left-edge drag resizer */}
         <div
           role="separator"
           aria-orientation="vertical"
@@ -257,213 +278,246 @@ export function BriefSlideOverPanel({
           </span>
         </div>
 
-        {/* Minimalist Panel Header (also press-and-draggable left/right!) */}
-        <div
-          onPointerDown={(e) => startDrag(e, false)}
-          onPointerMove={moveDrag}
-          onPointerUp={endDrag}
-          onPointerCancel={endDrag}
-          title={`Drag left/right to resize · Export file: ${slug}_Brief.docx`}
-          className="flex shrink-0 cursor-grab touch-none items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg-surface)] px-4 py-2.5 active:cursor-grabbing"
-        >
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            <GripVertical className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
-            <FileText className="h-4 w-4 shrink-0 text-[var(--brand)]" aria-hidden="true" />
-            <span
-              title={project.title}
-              className="min-w-0 truncate font-sans text-[13.5px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]"
-            >
-              {project.title}
-            </span>
-            <span className="shrink-0 rounded-full border border-[var(--border)] bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-[10px] font-medium text-[var(--text-secondary)]">
-              v{project.version}
-            </span>
-          </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close Live Brief panel"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        {/* Top Summary Block: Scope Readiness vs Clarification Progress (Clean Editorial Presentation) */}
-        <div className="shrink-0 border-b border-[var(--border)] bg-[var(--bg-canvas)] px-4 py-3">
-          <div className="flex min-w-0 items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p
-                title={metrics.readinessExplanation}
-                className="inline-flex cursor-help items-center gap-1 font-sans text-[11.5px] font-medium text-[var(--text-secondary)]"
+        {/* Single Ultra-Minimal Top Chrome Bar (Claude Docs Style) */}
+        <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg-canvas)] px-4">
+          {/* Left: Compact View Switcher + Readiness Pill */}
+          <div className="flex min-w-0 items-center gap-1 sm:gap-2">
+            <nav role="tablist" aria-label="Document views" className="flex items-center gap-1">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'brief'}
+                onClick={() => onTabChange('brief')}
+                className={`rounded-md px-2 py-1 font-sans text-xs font-medium transition-colors ${
+                  activeTab === 'brief'
+                    ? 'bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
               >
-                <span>Scope Readiness</span>
-                <HelpCircle className="h-3 w-3 shrink-0 opacity-75" aria-hidden="true" />
-              </p>
-              <p className="mt-0.5 font-sans text-[22px] font-semibold leading-tight tracking-[-0.02em] tabular-nums text-[var(--text-primary)]">
-                {metrics.scopeReadiness}%
-              </p>
-            </div>
-            <div className="min-w-0 text-right">
-              <p className="truncate font-sans text-[11.5px] font-medium text-[var(--text-secondary)]">
-                Clarification Progress
-              </p>
-              <p className="mt-0.5 font-sans text-[13px] font-semibold tabular-nums text-[var(--brand)]">
-                {metrics.clarificationProgressText}
-              </p>
-              <p className="mt-0.5 truncate font-sans text-[11px] tabular-nums text-[var(--text-muted)]">
-                {metrics.questionSummaryText}
-              </p>
+                Brief
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'clarify'}
+                onClick={() => onTabChange('clarify')}
+                className={`rounded-md px-2 py-1 font-sans text-xs font-medium transition-colors ${
+                  activeTab === 'clarify'
+                    ? 'bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {metrics.questionTabLabel}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'atlas'}
+                onClick={() => onTabChange('atlas')}
+                className={`hidden rounded-md px-2 py-1 font-sans text-xs font-medium transition-colors sm:inline-flex ${
+                  activeTab === 'atlas'
+                    ? 'bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                Scope Atlas
+              </button>
+            </nav>
+
+            <div ref={popoverRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setShowMetaPopover((v) => !v)}
+                aria-expanded={showMetaPopover}
+                className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-subtle)]/80 px-2 py-0.5 font-mono text-[10.5px] font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+              >
+                <span>{metrics.scopeReadiness}% ready</span>
+                <ChevronDown className="h-2.5 w-2.5 opacity-70" aria-hidden="true" />
+              </button>
+
+              {showMetaPopover ? (
+                <div className="absolute left-0 top-8 z-50 w-64 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-3 shadow-lg">
+                  <div className="space-y-2.5 text-xs">
+                    <div>
+                      <p className="font-sans text-[11px] font-medium text-[var(--text-muted)]">
+                        Scope Readiness
+                      </p>
+                      <p className="mt-0.5 font-sans text-xs text-[var(--text-primary)]">
+                        {metrics.clarificationProgressText} · {metrics.questionSummaryText}
+                      </p>
+                    </div>
+                    <div className="border-t border-[var(--border)] pt-2">
+                      <label
+                        htmlFor="popover-project-type"
+                        className="block font-sans text-[11px] font-medium text-[var(--text-muted)]"
+                      >
+                        Project Archetype
+                      </label>
+                      <select
+                        id="popover-project-type"
+                        disabled={isLocked}
+                        value={project.briefData.projectType ?? 'GENERAL'}
+                        onChange={(e) => void onChangeProjectType(e.target.value as ProjectType)}
+                        className="mt-1 h-8 w-full rounded-md border border-[var(--border)] bg-[var(--bg-canvas)] px-2 text-xs text-[var(--text-primary)] focus:border-[var(--brand)] focus:outline-none disabled:opacity-60"
+                      >
+                        {PROJECT_TYPE_LABELS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
             </div>
           </div>
-          <div
-            role="progressbar"
-            aria-label="Scope readiness meter"
-            aria-valuenow={metrics.scopeReadiness}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]"
-          >
-            <div
-              className="h-full rounded-full bg-[var(--brand)] transition-all duration-500"
-              style={{ width: `${metrics.scopeReadiness}%` }}
-            />
-          </div>
-        </div>
 
-        {/* 3 Clean Right-Panel Content Views: Brief | Questions | Scope Atlas */}
-        <div
-          role="tablist"
-          aria-label="Project content views"
-          className="grid shrink-0 grid-cols-3 gap-1.5 border-b border-[var(--border)] bg-[var(--bg-surface)] px-4 py-2"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'brief'}
-            onClick={() => onTabChange('brief')}
-            className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-[8px] px-2.5 font-sans text-[12.5px] font-semibold transition-colors ${
-              activeTab === 'brief'
-                ? 'bg-[var(--brand)] text-[var(--on-brand)]'
-                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <FileText className="h-3.5 w-3.5 shrink-0" />
-            Brief
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'clarify'}
-            onClick={() => onTabChange('clarify')}
-            className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-[8px] px-2.5 font-sans text-[12.5px] font-semibold transition-colors ${
-              activeTab === 'clarify'
-                ? 'bg-[var(--brand)] text-[var(--on-brand)]'
-                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <MessageSquareWarning className="h-3.5 w-3.5 shrink-0" />
-            {metrics.questionTabLabel}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'atlas'}
-            onClick={() => onTabChange('atlas')}
-            className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-[8px] px-2.5 font-sans text-[12.5px] font-semibold transition-colors ${
-              activeTab === 'atlas'
-                ? 'bg-[var(--brand)] text-[var(--on-brand)]'
-                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <Box className="h-3.5 w-3.5 shrink-0" />
-            Scope Atlas
-          </button>
-        </div>
+          {/* Right: Editing Toggle, Clarity Link, Close */}
+          <div className="flex shrink-0 items-center gap-1.5">
+            {activeTab === 'brief' && !isLocked ? (
+              <button
+                type="button"
+                aria-pressed={isEditing}
+                onClick={() => setIsEditing((v) => !v)}
+                className={`inline-flex h-7 items-center gap-1 rounded-md px-2 font-sans text-xs font-medium transition-colors ${
+                  isEditing
+                    ? 'bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Pencil className="h-3 w-3" aria-hidden="true" />
+                <span>{isEditing ? 'Editing' : 'Reading'}</span>
+              </button>
+            ) : null}
 
-        {/* Single Unified Scroll Surface (no nested scroll traps, generous bottom padding above fixed footer) */}
-        <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-4 pb-8 sm:p-5 sm:pb-10">
-          {isUpdating ? (
-            <div
-              aria-label="Updating Live Brief"
-              className="skeleton-shimmer mb-3 h-1 w-full rounded-full"
-            />
-          ) : null}
-          <div className={isUpdating ? 'opacity-70 transition-opacity duration-200' : 'transition-opacity duration-200'}>
-          {activeTab === 'brief' ? (
-            <BriefDocxView
-              project={project}
-              changedIds={changedIds}
-              onSaveItemEdit={(id, val) => onSaveItemEdit(id, val, 'CLIENT_CONFIRMED')}
-              onDeleteItem={onDeleteItem}
-              onAddExclusion={onAddExclusion}
-              onRemoveExclusion={onRemoveExclusion}
-              onSaveAcceptance={onSaveAcceptance}
-              onChangeProjectType={onChangeProjectType}
-            />
-          ) : activeTab === 'clarify' ? (
-            <ClarifyEditorTab
-              project={project}
-              isPublishing={isPublishingClarity}
-              onPublishClarity={onPublishClarity}
-              onSaveDraftAnswer={(itemId, answer) =>
-                onSaveItemEdit(itemId, answer, 'FREELANCER_ASSUMPTION')
-              }
-            />
-          ) : project.briefData.items.length === 0 ? (
-            <div className="flex min-h-[280px] flex-col items-center justify-center rounded-[14px] border border-dashed border-[var(--border)] bg-[var(--bg-surface)] p-6 text-center">
-              <Box className="h-7 w-7 text-[var(--brand)]" aria-hidden="true" />
-              <p className="mt-3 font-display text-sm font-semibold text-[var(--text-primary)]">
-                Scope Atlas populates after your first audit
-              </p>
-              <p className="mt-1 max-w-sm text-xs text-[var(--text-secondary)]">
-                Paste a client request in the composer to generate interactive 3D requirement
-                clusters, evidence cards, and question connectors.
-              </p>
-            </div>
-          ) : (
-            <LazyAtlas
-              eager
-              graph={atlasGraph}
-              variant="workspace"
-              badge={`Live Scope Atlas · v${project.version}`}
-            />
-          )}
+            <button
+              type="button"
+              onClick={() => onTabChange('clarify')}
+              className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-sans text-xs font-medium text-[var(--brand)] transition-colors hover:bg-[var(--brand-soft)]"
+            >
+              <Link2 className="h-3 w-3" aria-hidden="true" />
+              <span className="hidden sm:inline">Clarity Link</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Live Brief panel"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
         </div>
 
-        {/* Fixed 3-Button Footer */}
-        <div className="grid shrink-0 grid-cols-3 gap-2 border-t border-[var(--border)] bg-[var(--bg-surface)] px-4 py-3">
-          <Button
-            size="sm"
-            variant="secondary"
-            className="h-10"
-            isLoading={isDownloadingDocx}
-            leftIcon={<Download className="h-3.5 w-3.5" />}
-            onClick={() => void onDownloadDocx()}
-          >
-            Download
-          </Button>
-          <Button
-            size="sm"
-            variant={isLocked ? 'ghost' : 'secondary'}
-            className="h-10"
-            disabled={isLocked || project.briefData.items.length === 0}
-            leftIcon={<Lock className="h-3.5 w-3.5" />}
-            onClick={onOpenLockDialog}
-          >
-            {isLocked ? 'Locked' : 'Lock Baseline'}
-          </Button>
-          <Button
-            size="sm"
-            variant="appPrimary"
-            className="h-10"
-            leftIcon={<Link2 className="h-3.5 w-3.5" />}
-            onClick={() => onTabChange('clarify')}
-          >
-            Clarity Link
-          </Button>
+        {/* Full-Bleed Scrollable Canvas + Floating Bottom Action Pill */}
+        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-20">
+            {isUpdating ? (
+              <div
+                aria-label="Updating Live Brief"
+                className="skeleton-shimmer h-0.5 w-full"
+              />
+            ) : null}
+            <div className={isUpdating ? 'opacity-70 transition-opacity duration-200' : 'transition-opacity duration-200'}>
+              {activeTab === 'brief' ? (
+                <BriefDocxView
+                  project={project}
+                  changedIds={changedIds}
+                  isEditing={isEditing}
+                  onSaveItemEdit={(id, val) => onSaveItemEdit(id, val, 'CLIENT_CONFIRMED')}
+                  onDeleteItem={onDeleteItem}
+                  onAddExclusion={onAddExclusion}
+                  onRemoveExclusion={onRemoveExclusion}
+                />
+              ) : activeTab === 'clarify' ? (
+                <div className="p-4 sm:p-5">
+                  <ClarifyEditorTab
+                    project={project}
+                    isPublishing={isPublishingClarity}
+                    onPublishClarity={onPublishClarity}
+                    onSaveDraftAnswer={(itemId, answer) =>
+                      onSaveItemEdit(itemId, answer, 'FREELANCER_ASSUMPTION')
+                    }
+                  />
+                </div>
+              ) : project.briefData.items.length === 0 ? (
+                <div className="m-5 flex min-h-[280px] flex-col items-center justify-center rounded-[14px] border border-dashed border-[var(--border)] bg-[var(--bg-surface)] p-6 text-center">
+                  <Box className="h-7 w-7 text-[var(--brand)]" aria-hidden="true" />
+                  <p className="mt-3 font-display text-sm font-semibold text-[var(--text-primary)]">
+                    Scope Atlas populates after your first audit
+                  </p>
+                  <p className="mt-1 max-w-sm text-xs text-[var(--text-secondary)]">
+                    Paste a client request in the composer to generate interactive 3D requirement
+                    clusters and evidence connectors.
+                  </p>
+                </div>
+              ) : (
+                <div className="p-4">
+                  <LazyAtlas
+                    eager
+                    graph={atlasGraph}
+                    variant="workspace"
+                    badge={`Live Scope Atlas · v${project.version}`}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Floating Centered Pill Toolbar (Claude Docs Style) */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-3">
+            <div className="pointer-events-auto inline-flex flex-wrap items-center justify-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)]/92 px-2 py-1.5 shadow-lg backdrop-blur-md">
+              <button
+                type="button"
+                disabled={isDownloadingDocx}
+                onClick={() => void onDownloadDocx()}
+                className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 font-sans text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] disabled:opacity-50"
+              >
+                <Download className="h-3.5 w-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
+                <span>Download .docx</span>
+              </button>
+
+              <span className="h-4 w-px bg-[var(--border)]" aria-hidden="true" />
+
+              <button
+                type="button"
+                disabled={isLocked || project.briefData.items.length === 0}
+                onClick={onOpenLockDialog}
+                className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 font-sans text-xs font-medium transition-colors disabled:opacity-45 ${
+                  isLocked
+                    ? 'text-[var(--brand)]'
+                    : 'text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
+                }`}
+              >
+                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{isLocked ? 'Locked' : 'Lock Baseline'}</span>
+              </button>
+
+              <span className="h-4 w-px bg-[var(--border)]" aria-hidden="true" />
+
+              <button
+                type="button"
+                onClick={() => onTabChange('clarify')}
+                className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 font-sans text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)]"
+              >
+                <MessageSquareWarning className="h-3.5 w-3.5 text-[var(--brand)]" aria-hidden="true" />
+                <span>{metrics.questionTabLabel}</span>
+              </button>
+
+              <span className="hidden h-4 w-px bg-[var(--border)] sm:inline-block" aria-hidden="true" />
+
+              <button
+                type="button"
+                onClick={handleAskBriefReady}
+                className="hidden h-7 items-center gap-1.5 rounded-lg px-2.5 font-sans text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] sm:inline-flex"
+              >
+                <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Ask BriefReady</span>
+              </button>
+            </div>
+          </div>
         </div>
       </section>
     </>
