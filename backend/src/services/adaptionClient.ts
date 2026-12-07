@@ -20,6 +20,8 @@ export interface AdaptionTextRequest {
   temperature?: number;
   reasoningEffort?: 'none' | 'low' | 'medium' | 'high';
   textFormat?: { type: 'json_object' } | { type: 'text' };
+  maxOutputTokens?: number;
+  timeoutMs?: number;
 }
 
 export interface VisionOcrRunner {
@@ -43,6 +45,22 @@ interface RawResponsesApiOutput {
       text?: unknown;
     }>;
   }>;
+}
+
+const RETRYABLE_HTTP_STATUSES = new Set([429, 500, 502, 503, 504]);
+
+class UpstreamHttpError extends Error {
+  public readonly status: number;
+  public readonly bodySnippet: string;
+  public readonly model: string;
+
+  constructor(status: number, bodySnippet: string, model: string) {
+    super(`Adaption API responded with HTTP ${status} (model=${model}): ${bodySnippet}`);
+    this.name = 'UpstreamHttpError';
+    this.status = status;
+    this.bodySnippet = bodySnippet;
+    this.model = model;
+  }
 }
 
 function isAbortError(err: unknown): boolean {
@@ -117,8 +135,10 @@ export class AdaptionResponsesClient implements VisionOcrRunner, StreamingTextRu
     }
 
     const endpoint = `${this.baseUrl}/responses`;
+    const usedModel = request.model ?? this.defaultModel;
+    const timeoutMs = request.timeoutMs ?? this.timeoutMs;
     const body: Record<string, unknown> = {
-      model: request.model ?? this.defaultModel,
+      model: usedModel,
       instructions: request.systemInstruction,
       input: request.input,
       temperature: request.temperature ?? 0.1,
@@ -126,6 +146,9 @@ export class AdaptionResponsesClient implements VisionOcrRunner, StreamingTextRu
         effort: request.reasoningEffort ?? 'none'
       }
     };
+    if (request.maxOutputTokens !== undefined) {
+      body.max_output_tokens = request.maxOutputTokens;
+    }
     if (request.textFormat) {
       body.text = { format: request.textFormat };
     }
@@ -134,7 +157,7 @@ export class AdaptionResponsesClient implements VisionOcrRunner, StreamingTextRu
 
     for (let attempt = 0; attempt < 2; attempt++) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
 
       try {
         const response = await this.fetchImpl(endpoint, {
@@ -149,19 +172,36 @@ export class AdaptionResponsesClient implements VisionOcrRunner, StreamingTextRu
 
         if (!response.ok) {
           const errBody = await response.text().catch(() => '');
-          throw new Error(
-            `Adaption API responded with HTTP ${response.status}: ${errBody.slice(0, 500)}`
+          const snippet = errBody.slice(0, 500);
+          console.error(
+            `[AdaptionClient] HTTP ${response.status} from ${endpoint} (model=${usedModel}, attempt=${attempt + 1}): ${snippet}`
           );
+
+          if (!RETRYABLE_HTTP_STATUSES.has(response.status)) {
+            const clientStatus =
+              response.status >= 400 && response.status < 500 ? response.status : 502;
+            throw new AppError(
+              clientStatus,
+              'ADAPTION_UPSTREAM_ERROR',
+              `Adaption API error (HTTP ${response.status}, model=${usedModel}): ${snippet || 'Empty error response.'}`,
+              snippet || null
+            );
+          }
+
+          throw new UpstreamHttpError(response.status, snippet, usedModel);
         }
 
         const payload = (await response.json()) as RawResponsesApiOutput;
         const outputText = extractOutputText(payload);
         if (!outputText) {
-          throw new Error('Adaption Responses API returned an empty output_text.');
+          throw new Error(`Adaption Responses API (model=${usedModel}) returned an empty output_text.`);
         }
 
         return outputText.trim();
       } catch (error) {
+        if (error instanceof AppError) {
+          throw error;
+        }
         lastError = error;
       } finally {
         clearTimeout(timer);
@@ -172,14 +212,25 @@ export class AdaptionResponsesClient implements VisionOcrRunner, StreamingTextRu
       throw new AppError(
         504,
         'ADAPTION_TIMEOUT',
-        `Adaption API timed out after ${this.timeoutMs}ms (including retry).`
+        `Adaption API (model=${usedModel}) timed out after ${timeoutMs}ms (including retry).`
+      );
+    }
+
+    if (lastError instanceof UpstreamHttpError) {
+      throw new AppError(
+        502,
+        'ADAPTION_UPSTREAM_ERROR',
+        `Adaption API failed after retry (HTTP ${lastError.status}, model=${lastError.model}): ${lastError.bodySnippet || 'Empty error response.'}`,
+        lastError.bodySnippet || null
       );
     }
 
     throw new AppError(
       502,
       'ADAPTION_UPSTREAM_ERROR',
-      'Failed to obtain response from Adaption API after retry.',
+      lastError instanceof Error
+        ? `Adaption API (model=${usedModel}) failed after retry: ${lastError.message}`
+        : 'Failed to obtain response from Adaption API after retry.',
       lastError instanceof Error ? lastError.message : null
     );
   }
@@ -347,11 +398,19 @@ export class AdaptionResponsesClient implements VisionOcrRunner, StreamingTextRu
     buffer: Buffer;
     mimeType: string;
   }): Promise<string> {
+    const validMime =
+      input.mimeType === 'image/png' ||
+      input.mimeType === 'image/webp' ||
+      input.mimeType === 'image/jpeg'
+        ? input.mimeType
+        : 'image/jpeg';
     const base64 = input.buffer.toString('base64');
     return this.generateText({
       model: this.visionModel,
       temperature: 0.0,
       reasoningEffort: 'none',
+      maxOutputTokens: 1024,
+      timeoutMs: Math.min(this.timeoutMs, 25000),
       systemInstruction:
         'You are a verbatim OCR & visual reference analyzer. First, transcribe ALL visible text in the image word-for-word, preserving the exact original script and language (English, Tamil, Hindi, etc.), numbers, punctuation, and line breaks. Second, if the image is a UI/design screenshot, wireframe, or mockup, append a short "[Visual Observations]" section listing only directly visible layout, components, colors, or style references. Do NOT invent requirements, dates, budgets, or features that are not visible.',
       input: [
@@ -364,7 +423,7 @@ export class AdaptionResponsesClient implements VisionOcrRunner, StreamingTextRu
             },
             {
               type: 'input_image',
-              image_url: `data:${input.mimeType};base64,${base64}`
+              image_url: `data:${validMime};base64,${base64}`
             }
           ]
         }

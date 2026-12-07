@@ -17,7 +17,12 @@ export interface AttachmentFileInput {
 export interface ExtractedAttachmentResult {
   extractedText: string;
   sourceType: AttachmentSourceType | 'multi';
+  visionStatus?: 'ok' | 'unverified';
+  warning?: string;
 }
+
+const VISION_UNVERIFIED_WARNING =
+  'Image could not be visually analyzed automatically — logged as an unverified visual reference.';
 
 export interface AttachmentParsers {
   parsePdf?: (buffer: Buffer) => Promise<string>;
@@ -89,7 +94,12 @@ async function defaultParseDocx(buffer: Buffer): Promise<string> {
 export async function extractSingleAttachment(
   file: AttachmentFileInput,
   parsers: AttachmentParsers = {}
-): Promise<{ extractedText: string; sourceType: AttachmentSourceType }> {
+): Promise<{
+  extractedText: string;
+  sourceType: AttachmentSourceType;
+  visionStatus?: 'ok' | 'unverified';
+  warning?: string;
+}> {
   if (file.buffer.length === 0) {
     throw new AppError(
       400,
@@ -123,11 +133,24 @@ export async function extractSingleAttachment(
   }
 
   const visionOcr = parsers.visionOcr ?? defaultAdaptionClient;
-  const text = await visionOcr.extractTextFromImage({
-    buffer: file.buffer,
-    mimeType: normalizedMime
-  });
-  return { extractedText: text.trim(), sourceType: 'image' };
+  try {
+    const text = await visionOcr.extractTextFromImage({
+      buffer: file.buffer,
+      mimeType: normalizedMime
+    });
+    return { extractedText: text.trim(), sourceType: 'image' };
+  } catch (err) {
+    console.warn(
+      `[AttachmentService] Vision OCR failed for '${file.originalName}', using unverified fallback:`,
+      err instanceof Error ? err.message : err
+    );
+    return {
+      extractedText: '',
+      sourceType: 'image',
+      visionStatus: 'unverified',
+      warning: VISION_UNVERIFIED_WARNING
+    };
+  }
 }
 
 export async function extractAttachments(
@@ -154,11 +177,17 @@ export async function extractAttachments(
   );
 
   const combined = results
+    .filter((r) => r.extractedText.length > 0)
     .map((r) => `--- ${r.name} (${r.sourceType}) ---\n${r.extractedText}`)
     .join('\n\n');
 
+  const hasUnverifiedVision = results.some((r) => r.visionStatus === 'unverified');
+
   return {
     extractedText: combined,
-    sourceType: 'multi'
+    sourceType: 'multi',
+    ...(hasUnverifiedVision
+      ? { visionStatus: 'unverified' as const, warning: VISION_UNVERIFIED_WARNING }
+      : {})
   };
 }

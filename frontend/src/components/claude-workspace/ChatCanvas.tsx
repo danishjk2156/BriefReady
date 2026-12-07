@@ -19,6 +19,7 @@ import { VoiceInputButton } from '@/components/intake/VoiceInputButton';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/Toast';
 import { apiClient } from '@/lib/apiClient';
+import { compressImage } from '@/lib/compressImage';
 import type {
   ClarityLanguage,
   MessageAttachmentMeta,
@@ -274,8 +275,11 @@ export function ChatCanvas({
     if (hasFiles) {
       setIsExtractingAttachments(true);
       try {
+        const preparedFiles = await Promise.all(
+          currentAttachments.map((p) => (p.isImage ? compressImage(p.file) : Promise.resolve(p.file)))
+        );
         const [extracted, thumbs] = await Promise.all([
-          apiClient.extractAttachments(currentAttachments.map((p) => p.file)),
+          apiClient.extractAttachments(preparedFiles),
           Promise.all(
             currentAttachments.map(async (p) => ({
               name: p.file.name,
@@ -287,11 +291,17 @@ export function ChatCanvas({
         ]);
         attachmentMetas = thumbs;
         kind = 'ocr';
+        if (extracted.warning) {
+          showToast(extracted.warning, 'info');
+        }
         const extractedBlock = extracted.extractedText?.trim();
         if (extractedBlock) {
           textToSend = trimmed
             ? `${trimmed}\n\n[Attached Screenshot / Document Content]\n${extractedBlock}`
             : `[Attached Screenshot / Document Content]\n${extractedBlock}`;
+        } else if (extracted.visionStatus === 'unverified') {
+          const refNote = `[Attached Unverified Visual Reference: ${currentAttachments.map((p) => p.file.name).join(', ')} — OCR unavailable; please clarify key details with the client.]`;
+          textToSend = trimmed ? `${trimmed}\n\n${refNote}` : refNote;
         } else if (!textToSend) {
           textToSend = `[Attached ${currentAttachments.map((p) => p.file.name).join(', ')}]`;
         }

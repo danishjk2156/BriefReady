@@ -199,6 +199,8 @@ export interface BackendProvenanceEntry {
 export interface AttachmentExtractResponse {
   extractedText: string;
   sourceType: 'pdf' | 'docx' | 'txt' | 'image' | 'multi';
+  visionStatus?: 'ok' | 'unverified';
+  warning?: string;
 }
 
 export interface BackendHealthResponse {
