@@ -505,6 +505,19 @@ export async function classifyMessageIntent(input: {
     return 'chat_qa';
   }
 
+  const SCOPE_ASSUMPTION_OR_ADDITION_RE =
+    /\b(assume|assuming|included|part of|also add|already building|right\?|throw in|while you're|can we add|could you also|would also like|add(?:ing)?\s+(?:a|an|the)?\s*(?:sso|audit|blog|checkout|payment|login|auth|dark mode|cms|analytics|mobile app|loyalty))\b/i;
+  const READ_ONLY_META_QUESTION_RE =
+    /^(?:what|which|summarize|list|show|tell me)\b.*\b(exclud|excluded|missing|unclear|risks?|brief|baseline|status|blocker)\b/i;
+
+  if (
+    isLocked &&
+    SCOPE_ASSUMPTION_OR_ADDITION_RE.test(trimmed) &&
+    !READ_ONLY_META_QUESTION_RE.test(trimmed)
+  ) {
+    return 'scope_guard';
+  }
+
   if (WHATSAPP_EMAIL_PASTE_REGEX.test(trimmed)) {
     return isLocked ? 'scope_guard' : 'brief_update';
   }
@@ -959,6 +972,14 @@ export async function processWorkspaceChatMessage(input: {
       const jsonSchema = buildFlatJsonSchema(draftPatchOutputSchema);
       const compactBrief = {
         title: project.title,
+        confirmedItems: project.briefData.items
+          .filter((i) => i.tier === 'CONFIRMED')
+          .map((i) => ({
+            id: i.id,
+            category: i.category,
+            label: i.label,
+            value: i.value
+          })),
         openItems: project.briefData.items
           .filter((i) => i.tier !== 'CONFIRMED')
           .map((i) => ({
@@ -991,8 +1012,9 @@ export async function processWorkspaceChatMessage(input: {
         systemInstruction: `You are BriefReady's Zero-Fabrication Continuous Patch Engine.
 Classify the new user message into "client_followup", "freelancer_edit", "exclusion_note", or "reminder", and output a JSON patch updating ONLY explicit facts stated in the message.
 RULES:
-1. ALWAYS check openItems (UNCLEAR/MISSING items) before using add_items. When the user explicitly asks to remove or delete an item, put its ID in remove_item_ids; otherwise update existing open item IDs via update_items (never duplicate an already-open Design style, Pages/sections, budget, timeline, or Feature item) or add new items.
-2. For client_followup facts, copy an exact contiguous substring from newMessage into verbatim_quote.
+1. ALWAYS check openItems (UNCLEAR/MISSING items) before using add_items. When the message answers, clarifies, or provides a reference for an existing open item (e.g., design style/inspiration, budget, timeline, pages, domain/hosting), update that existing item via update_items using its exact item_id instead of creating a duplicate item in add_items. NEVER put unrelated open items (like Budget, Timeline, or Content ownership) in resolve_item_ids unless newMessage explicitly confirmed them with a concrete value.
+2. When the user explicitly reduces, modifies, or drops part of an existing item in confirmedItems (e.g., "drop iOS support completely, Android only now" or "scratch the online store, 1-page menu instead"), update that existing confirmed item via update_items (with its exact item_id and updated new_value) AND add the explicitly dropped scope (e.g., "iOS support", "online store") to add_exclusions. Never delete existing confirmed history silently unless explicitly asked to remove/scratch it (put its ID in remove_item_ids).
+3. For client_followup facts, copy an exact contiguous substring from newMessage into verbatim_quote.
 3. For exclusion requests (e.g., "Exclude X"), add short crisp items to add_exclusions.
 4. For approver assignments (e.g., "Maya is the approver"), set set_approver.
 5. Use category "TECHNICAL" ONLY when the message explicitly specifies tech stack, frameworks, CMS, hosting, APIs, databases, integrations, or performance/security constraints. Never invent or mark technical requirements as missing.
@@ -1055,6 +1077,8 @@ RULES:
   // removal operation. Never let an explicit delete request become a no-op.
   if (
     patch.remove_item_ids.length === 0 &&
+    patch.update_items.length === 0 &&
+    patch.add_exclusions.length === 0 &&
     /\b(remove|delete|drop|take\s+out)\b/i.test(nfcContent)
   ) {
     const fallbackRemoval = buildFallbackPatchFromMessage(project, nfcContent);
@@ -1103,8 +1127,27 @@ RULES:
     if (upd) {
       const targetTier = upd.tier ?? 'CONFIRMED';
       const itemSourceTag = upd.provenance_source ?? provSourceTag;
-      const candidateQuote = upd.verbatim_quote ?? upd.new_value;
+      const proposedValue = upd.new_value.trim();
+      const candidateQuote = upd.verbatim_quote ?? proposedValue;
       const match = verifyQuoteMatch(nfcContent, candidateQuote);
+
+      // Guard against false promotions of UNCLEAR/MISSING items with empty, placeholder, mirrored-label, or ungrounded values
+      const isPlaceholderOrMirror =
+        !proposedValue ||
+        /^to be confirmed$/i.test(proposedValue) ||
+        proposedValue.toLowerCase() === item.label.trim().toLowerCase();
+      const isVisualRefUpdate =
+        /\[Screenshot Reference\]/i.test(proposedValue) &&
+        /\[Visual Style Summary\]|\[Visual Observations\]/i.test(nfcContent);
+
+      if (
+        item.tier !== 'CONFIRMED' &&
+        targetTier === 'CONFIRMED' &&
+        (isPlaceholderOrMirror || (match.matchStatus === null && !isVisualRefUpdate))
+      ) {
+        return item;
+      }
+
       changedIds.add(item.id);
       if (targetTier === 'CONFIRMED') {
         confirmedThisTurnIds.add(item.id);
@@ -1115,7 +1158,7 @@ RULES:
         itemId: item.id,
         sourceTag: itemSourceTag,
         previousValue: item.value,
-        newValue: upd.new_value.trim(),
+        newValue: proposedValue,
         englishGloss: null
       });
       return {
@@ -1127,7 +1170,7 @@ RULES:
             : patch!.classification === 'freelancer_edit'
               ? 'FREELANCER_ASSUMPTION'
               : 'CLIENT_CONFIRMED',
-        value: upd.new_value.trim(),
+        value: proposedValue,
         verbatimQuote:
           match.offset && match.matchStatus
             ? match.matchStatus === 'paraphrased'
@@ -1139,20 +1182,35 @@ RULES:
       };
     }
     if (resolveSet.has(item.id) && item.tier !== 'CONFIRMED') {
+      const proposedValue = item.value.trim();
+      const isPlaceholderOrMirror =
+        !proposedValue ||
+        /^to be confirmed$/i.test(proposedValue) ||
+        proposedValue.toLowerCase() === item.label.trim().toLowerCase();
+      const labelTokens = tokenizeSignificant(item.label);
+      const nfcLower = nfcContent.toLowerCase();
+      const hasTopicMention =
+        labelTokens.length > 0 && labelTokens.some((tok) => nfcLower.includes(tok));
+
+      // Reject blind resolve_item_ids promotions when item has no real value or topic isn't mentioned in newMessage
+      if (isPlaceholderOrMirror || !hasTopicMention) {
+        return item;
+      }
+
       changedIds.add(item.id);
       confirmedThisTurnIds.add(item.id);
       newProv.push({
         itemId: item.id,
         sourceTag: provSourceTag,
         previousValue: item.value,
-        newValue: item.value === 'To be confirmed' ? item.label : item.value,
+        newValue: proposedValue,
         englishGloss: null
       });
       return {
         ...item,
         tier: 'CONFIRMED',
         confirmationState: 'CLIENT_CONFIRMED',
-        value: item.value === 'To be confirmed' ? item.label : item.value,
+        value: proposedValue,
         provenance: { source: provSourceTag, timestamp: now }
       };
     }
@@ -1370,10 +1428,40 @@ RULES:
   );
   nextItems = cascade.items;
 
+  let effectiveProjectType = project.briefData.projectType ?? 'GENERAL';
+  const ecommercePivotOff =
+    effectiveProjectType === 'ECOMMERCE' &&
+    /\b(scratch|cancel|drop|no longer|won't sell online)\b[\s\S]*\b(store|ecommerce|e-commerce|shop|checkout)\b/i.test(
+      nfcContent
+    );
+  const pivotRemovedIds = new Set<string>();
+  if (ecommercePivotOff) {
+    effectiveProjectType = 'PORTFOLIO_BROCHURE';
+    const ECOMMERCE_OBSOLETE_IDS = new Set([
+      'itm_arch_payment_gateway',
+      'itm_arch_catalog_ownership',
+      'itm_arch_shipping_tax_rules'
+    ]);
+    nextItems = nextItems.filter((item) => {
+      const isObsolete =
+        ECOMMERCE_OBSOLETE_IDS.has(item.id) ||
+        (!confirmedThisTurnIds.has(item.id) &&
+          /\b(stripe|checkout|shipping|tax|gst|catalog|sku|payment gateway)\b/i.test(
+            `${item.label} ${item.value}`
+          ));
+      if (isObsolete) {
+        pivotRemovedIds.add(item.id);
+        changedIds.add(item.id);
+      }
+      return !isObsolete;
+    });
+  }
+
   const resolvedItemIds = new Set([
     ...confirmedThisTurnIds,
     ...patch.remove_item_ids,
-    ...cascade.supersededIds
+    ...cascade.supersededIds,
+    ...pivotRemovedIds
   ]);
   const resolvedCollisionIds = new Set(patch.resolve_collision_ids);
   const updatedCollisions = (project.briefData.collisions ?? []).map((col) =>
@@ -1386,7 +1474,7 @@ RULES:
     items: nextItems,
     acceptanceCriteria: nextAcceptance,
     existingCollisions: updatedCollisions,
-    projectType: project.briefData.projectType ?? 'GENERAL'
+    projectType: effectiveProjectType
   });
 
   const nextItemById = new Map(nextItems.map((i) => [i.id, i]));
@@ -1461,6 +1549,7 @@ RULES:
 
   const nextBriefData = auditPayloadSchema.parse({
     ...project.briefData,
+    projectType: effectiveProjectType,
     items: nextItems,
     checklist: updatedChecklist,
     questions: updatedQuestions,

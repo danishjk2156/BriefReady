@@ -79,7 +79,12 @@ export const rubricCoverageSchema = z
   })
   .catchall(rubricDimensionStatusSchema);
 
-export const collisionTypeSchema = z.enum(['DIRECT_CONTRADICTION', 'TEMPORAL_PARADOX', 'UNVERIFIABLE_DONE']);
+export const collisionTypeSchema = z.enum([
+  'DIRECT_CONTRADICTION',
+  'TEMPORAL_PARADOX',
+  'SCOPE_CONTRADICTION',
+  'UNVERIFIABLE_DONE'
+]);
 export const collisionSeveritySchema = z.enum(['CRITICAL', 'WARNING']);
 export const collisionStatusSchema = z.enum(['open', 'resolved', 'waived']);
 
@@ -87,8 +92,8 @@ export const collisionSchema = z.object({
   id: z.string().min(1),
   type: collisionTypeSchema,
   severity: collisionSeveritySchema,
-  title: z.string().min(1),
-  description: z.string().min(1),
+  title: z.string().min(1).default('Scope Contradiction Detected'),
+  description: z.string().min(1).default('Conflicting stakeholder requirements or timelines require alignment before locking scope.'),
   clauseAId: z.string().min(1),
   clauseBId: z.string().nullable().optional().default(null),
   clauseAQuote: z.string().nullable().optional().default(null),
@@ -203,10 +208,10 @@ export const clarifyingQuestionSchema = z.object({
 
 export const llmCollisionSchema = z.object({
   id: z.string().min(1),
-  type: z.enum(['DIRECT_CONTRADICTION', 'TEMPORAL_PARADOX']),
+  type: z.enum(['DIRECT_CONTRADICTION', 'TEMPORAL_PARADOX', 'SCOPE_CONTRADICTION']),
   severity: collisionSeveritySchema.default('CRITICAL'),
-  title: z.string().min(1),
-  description: z.string().min(1),
+  title: z.string().min(1).default('Scope Contradiction Detected'),
+  description: z.string().min(1).default('Conflicting stakeholder requirements or timelines require alignment before locking scope.'),
   clauseAId: z.string().min(1),
   clauseBId: z.string().nullable().optional().default(null),
   confidence: z.number().int().min(1).max(5).default(4),

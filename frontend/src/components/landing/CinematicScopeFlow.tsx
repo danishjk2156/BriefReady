@@ -308,6 +308,7 @@ export function CinematicScopeFlow() {
           alt=""
           aria-hidden="true"
           fill
+          priority
           sizes="100vw"
           className={`pointer-events-none object-cover object-center transition-opacity duration-300 ${
             videoReady ? 'opacity-0' : 'opacity-100'
@@ -602,6 +603,7 @@ function StaticArchitecturalFlow({
               src={ARCHITECTURAL_FLOW_MEDIA.completePosterSrc}
               alt="BriefReady architectural scope modules connected by evidence channels"
               fill
+              priority
               sizes="(max-width: 1160px) 100vw, 1160px"
               className="object-contain"
             />

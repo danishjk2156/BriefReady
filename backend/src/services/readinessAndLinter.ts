@@ -631,7 +631,11 @@ export function evaluateRubricAndLint(input: {
 
   // Preserve high-confidence AI contradictions already attached (confidence >= 4)
   for (const col of existingCollisions) {
-    if (col.type === 'DIRECT_CONTRADICTION' && col.confidence >= 4 && !resolvedOrWaived.has(col.id)) {
+    if (
+      (col.type === 'DIRECT_CONTRADICTION' || col.type === 'SCOPE_CONTRADICTION') &&
+      col.confidence >= 4 &&
+      !resolvedOrWaived.has(col.id)
+    ) {
       generated.push(col);
     }
   }
@@ -680,7 +684,54 @@ export function evaluateRubricAndLint(input: {
     }
   }
 
-  // Deterministic Check 2: Confirmed deliverable missing 4 pass/fail acceptance fields -> WARNING UNVERIFIABLE_DONE
+  // Deterministic Check 3: Multi-stakeholder / mutually exclusive scope contradiction -> CRITICAL SCOPE_CONTRADICTION
+  const hasExistingScopeContradiction = generated.some(
+    (c) => c.type === 'SCOPE_CONTRADICTION' || c.type === 'DIRECT_CONTRADICTION'
+  );
+  if (!hasExistingScopeContradiction) {
+    const conflictFlagItem = items.find((i) =>
+      /\b(scope conflict|contradict|mutually exclusive|stakeholder conflict)\b/i.test(i.label)
+    );
+    const deliverableItems = items.filter((i) => i.category === 'DELIVERABLE');
+    const hasCompetingDeliverables =
+      deliverableItems.length >= 2 &&
+      deliverableItems.some((d) =>
+        /\b(instead|push .* to q\d|no budget|waitlist|defer|postpone|except)\b/i.test(
+          `${d.label} ${d.value} ${d.verbatimQuote ?? ''}`
+        )
+      );
+
+    if (conflictFlagItem || hasCompetingDeliverables) {
+      const clauseA = deliverableItems[0] ?? conflictFlagItem ?? items[0];
+      const clauseB =
+        deliverableItems[1] ??
+        items.find((i) => i.id !== clauseA?.id && /\b(conflict|waitlist|portal|login|budget)\b/i.test(i.label)) ??
+        conflictFlagItem ??
+        clauseA;
+      if (clauseA && clauseB) {
+        const colId = `col_scope_contradiction_${clauseA.id}`;
+        if (!resolvedOrWaived.has(colId)) {
+          generated.push({
+            id: colId,
+            type: 'SCOPE_CONTRADICTION',
+            severity: 'CRITICAL',
+            title: 'Scope Contradiction: Conflicting stakeholder deliverables or priorities',
+            description:
+              'Multiple stakeholders or clauses propose mutually exclusive deliverables or timelines that must be aligned before locking scope.',
+            clauseAId: clauseA.id,
+            clauseBId: clauseB.id,
+            clauseAQuote: clauseA.verbatimQuote ?? clauseA.value,
+            clauseBQuote: clauseB.verbatimQuote ?? clauseB.value,
+            confidence: 5,
+            status: 'open',
+            resolution: null,
+            optionA: `Confirm primary Phase 1 deliverable ("${clauseA.label}") and defer conflicting asks`,
+            optionB: `Confirm alternative deliverable ("${clauseB.label}") and remove conflicting items`
+          });
+        }
+      }
+    }
+  }
   const confirmedDeliverables = items.filter(
     (i) => i.category === 'DELIVERABLE' && i.tier === 'CONFIRMED'
   );
