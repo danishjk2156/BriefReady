@@ -29,6 +29,72 @@ import type {
 } from '@/types/brief';
 
 const MAX_CHARS = 8000;
+
+function renderInlineMarkdown(text: string): React.ReactNode[] {
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={idx} className="font-semibold text-[var(--text-primary)]">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      return (
+        <code
+          key={idx}
+          className="rounded bg-[var(--bg-subtle)] px-1 py-0.5 font-mono text-[12px] text-[var(--text-primary)]"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+      return (
+        <em key={idx} className="italic">
+          {part.slice(1, -1)}
+        </em>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
+
+function renderFormattedAssistantText(content: string): React.ReactNode {
+  const lines = content.split(/\r?\n/);
+  return (
+    <div className="space-y-1.5 break-words font-sans text-[13.5px] leading-relaxed text-[var(--text-primary)] [overflow-wrap:anywhere]">
+      {lines.map((rawLine, idx) => {
+        const line = rawLine.trim();
+        if (!line) {
+          return <div key={idx} className="h-1" aria-hidden="true" />;
+        }
+        const bulletMatch = /^[-*•]\s+(.+)$/.exec(line);
+        if (bulletMatch?.[1]) {
+          return (
+            <div key={idx} className="flex items-start gap-2 pl-1">
+              <span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-[var(--text-muted)]" aria-hidden="true" />
+              <span className="min-w-0 flex-1">{renderInlineMarkdown(bulletMatch[1])}</span>
+            </div>
+          );
+        }
+        const numberedMatch = /^(\d+\.)\s+(.+)$/.exec(line);
+        if (numberedMatch?.[1] && numberedMatch[2]) {
+          return (
+            <div key={idx} className="flex items-start gap-2 pl-1">
+              <span className="shrink-0 font-medium text-[var(--text-secondary)]">
+                {numberedMatch[1]}
+              </span>
+              <span className="min-w-0 flex-1">{renderInlineMarkdown(numberedMatch[2])}</span>
+            </div>
+          );
+        }
+        return <p key={idx}>{renderInlineMarkdown(rawLine)}</p>;
+      })}
+    </div>
+  );
+}
 const MAX_FILES = 3;
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_EXT = /\.(pdf|docx|txt|png|jpg|jpeg|webp)$/i;
@@ -630,9 +696,7 @@ export function ChatCanvas({
             return (
               <div key={msg.id} className="min-w-0 space-y-3">
                 <div className="min-w-0 px-1 py-0.5">
-                  <p className="whitespace-pre-wrap break-words font-sans text-[13.5px] leading-relaxed text-[var(--text-primary)] [overflow-wrap:anywhere]">
-                    {msg.content}
-                  </p>
+                  {renderFormattedAssistantText(msg.content)}
 
                   {(meta?.didUpdateBrief === true || (meta?.changedIds?.length ?? 0) > 0) &&
                   meta?.version ? (

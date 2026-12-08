@@ -466,7 +466,8 @@ export function BriefSlideOverPanel({
             </div>
           </div>
 
-          {/* Floating Centered Pill Toolbar (Claude Docs Style) */}
+          {/* Floating Centered Pill Toolbar (Claude Docs Style — Brief tab only when open) */}
+          {isOpen && activeTab === 'brief' && (
           <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-3">
             <div className="pointer-events-auto inline-flex flex-wrap items-center justify-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)]/92 px-2 py-1.5 shadow-lg backdrop-blur-md">
               <button
@@ -518,6 +519,7 @@ export function BriefSlideOverPanel({
               </button>
             </div>
           </div>
+          )}
         </div>
       </section>
     </>
