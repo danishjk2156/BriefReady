@@ -13,7 +13,7 @@ import {
 } from '../schemas/audit.schema.js';
 
 export const ARCHETYPE_MANDATORY_DIMENSIONS: Record<ProjectType, readonly string[]> = {
-  PORTFOLIO_BROCHURE: ['lead_form_routing', 'domain_hosting'],
+  PORTFOLIO_BROCHURE: ['domain_hosting'],
   ECOMMERCE: ['payment_gateway', 'catalog_ownership', 'shipping_tax_rules'],
   BOOKING_SERVICE: ['booking_provider', 'cancellation_rules'],
   SAAS_WEB_APP: ['auth_user_roles', 'third_party_integrations', 'hosting_deployment'],
@@ -227,13 +227,30 @@ export function getRubricDimensionForQuestion(
   return 'features_pages';
 }
 
+const CONTACT_FORM_MENTION_RE =
+  /\b(contact\s*form|inquiry\s*form|lead\s*(?:form|capture|routing)|form\s*submission|get\s*in\s*touch\s*form)\b/i;
+
+function getApplicableMandatoryDimensions(
+  projectType: ProjectType,
+  items: VerifiedAuditItem[]
+): string[] {
+  const base = [...(ARCHETYPE_MANDATORY_DIMENSIONS[projectType] ?? [])];
+  if (
+    projectType === 'PORTFOLIO_BROCHURE' &&
+    items.some((i) => CONTACT_FORM_MENTION_RE.test(`${i.label} ${i.value} ${i.verbatimQuote ?? ''}`))
+  ) {
+    base.unshift('lead_form_routing');
+  }
+  return base;
+}
+
 export function ensureArchetypeMandatoryRequirements(
   projectType: ProjectType,
   items: VerifiedAuditItem[],
   questions: ClarifyingQuestion[],
   nowIso: string = new Date().toISOString()
 ): { items: VerifiedAuditItem[]; questions: ClarifyingQuestion[]; addedIds: string[] } {
-  const requiredDims = ARCHETYPE_MANDATORY_DIMENSIONS[projectType] ?? [];
+  const requiredDims = getApplicableMandatoryDimensions(projectType, items);
   if (requiredDims.length === 0) {
     return { items, questions, addedIds: [] };
   }
@@ -740,7 +757,7 @@ export function evaluateRubricAndLint(input: {
     definition_of_done: doneStatus
   };
 
-  for (const dimKey of ARCHETYPE_MANDATORY_DIMENSIONS[projectType] ?? []) {
+  for (const dimKey of getApplicableMandatoryDimensions(projectType, items)) {
     const meta = ARCHETYPE_DIMENSION_META[dimKey];
     if (!meta) continue;
     const matched = items.filter(

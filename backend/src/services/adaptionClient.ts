@@ -24,8 +24,17 @@ export interface AdaptionTextRequest {
   timeoutMs?: number;
 }
 
+export interface VisionOcrResult {
+  extractedText: string;
+  visualStyleSummary?: string;
+}
+
 export interface VisionOcrRunner {
-  extractTextFromImage(input: { buffer: Buffer; mimeType: string }): Promise<string>;
+  extractTextFromImage(input: {
+    buffer: Buffer;
+    mimeType: string;
+    includeVisualStyle?: boolean;
+  }): Promise<string | VisionOcrResult>;
 }
 
 export interface StreamingTextRunner {
@@ -397,7 +406,8 @@ export class AdaptionResponsesClient implements VisionOcrRunner, StreamingTextRu
   public async extractTextFromImage(input: {
     buffer: Buffer;
     mimeType: string;
-  }): Promise<string> {
+    includeVisualStyle?: boolean;
+  }): Promise<VisionOcrResult> {
     const validMime =
       input.mimeType === 'image/png' ||
       input.mimeType === 'image/webp' ||
@@ -405,7 +415,7 @@ export class AdaptionResponsesClient implements VisionOcrRunner, StreamingTextRu
         ? input.mimeType
         : 'image/jpeg';
     const base64 = input.buffer.toString('base64');
-    return this.generateText({
+    const raw = await this.generateText({
       model: this.visionModel,
       temperature: 0.0,
       reasoningEffort: 'none',
@@ -435,7 +445,34 @@ export class AdaptionResponsesClient implements VisionOcrRunner, StreamingTextRu
         }
       ]
     });
+
+    const parsed = parseVisionOcrResponse(raw);
+    return {
+      extractedText: raw.trim(),
+      ...(parsed.visualStyleSummary ? { visualStyleSummary: parsed.visualStyleSummary } : {})
+    };
   }
+}
+
+export function parseVisionOcrResponse(raw: string): VisionOcrResult {
+  const trimmed = raw.trim();
+  const styleMatch = /\[Visual Style Summary\]\s*([\s\S]*)$/i.exec(trimmed);
+  const textMatch = /\[Extracted Text\]\s*([\s\S]*?)(?=\[Visual Style Summary\]|$)/i.exec(trimmed);
+
+  const visualStyleSummary = styleMatch?.[1]?.trim();
+  let extractedText = textMatch?.[1]?.trim() ?? trimmed;
+
+  if (!textMatch && styleMatch) {
+    extractedText = trimmed.slice(0, styleMatch.index).trim();
+  }
+  if (/^\(none\)$/i.test(extractedText)) {
+    extractedText = '';
+  }
+
+  return {
+    extractedText,
+    ...(visualStyleSummary ? { visualStyleSummary } : {})
+  };
 }
 
 export const defaultAdaptionClient = new AdaptionResponsesClient();

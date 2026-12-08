@@ -17,6 +17,7 @@ export interface AttachmentFileInput {
 export interface ExtractedAttachmentResult {
   extractedText: string;
   sourceType: AttachmentSourceType | 'multi';
+  visualStyleSummary?: string;
   visionStatus?: 'ok' | 'unverified';
   warning?: string;
 }
@@ -151,10 +152,12 @@ async function defaultParseDocx(buffer: Buffer): Promise<string> {
 
 export async function extractSingleAttachment(
   file: AttachmentFileInput,
-  parsers: AttachmentParsers = {}
+  parsers: AttachmentParsers = {},
+  options: { includeVisualStyle?: boolean } = {}
 ): Promise<{
   extractedText: string;
   sourceType: AttachmentSourceType;
+  visualStyleSummary?: string;
   visionStatus?: 'ok' | 'unverified';
   warning?: string;
 }> {
@@ -192,11 +195,19 @@ export async function extractSingleAttachment(
 
   const visionOcr = parsers.visionOcr ?? defaultAdaptionClient;
   try {
-    const text = await visionOcr.extractTextFromImage({
+    const raw = await visionOcr.extractTextFromImage({
       buffer: file.buffer,
-      mimeType: normalizedMime
+      mimeType: normalizedMime,
+      includeVisualStyle: options.includeVisualStyle
     });
-    return { extractedText: text.trim(), sourceType: 'image' };
+    if (typeof raw === 'string') {
+      return { extractedText: raw.trim(), sourceType: 'image' };
+    }
+    return {
+      extractedText: raw.extractedText.trim(),
+      sourceType: 'image',
+      ...(raw.visualStyleSummary ? { visualStyleSummary: raw.visualStyleSummary.trim() } : {})
+    };
   } catch (err) {
     console.warn(
       `[AttachmentService] Vision OCR failed for '${file.originalName}', using unverified fallback:`,
@@ -213,7 +224,8 @@ export async function extractSingleAttachment(
 
 export async function extractAttachments(
   files: AttachmentFileInput[],
-  parsers: AttachmentParsers = {}
+  parsers: AttachmentParsers = {},
+  options: { contextText?: string } = {}
 ): Promise<ExtractedAttachmentResult> {
   if (files.length === 0) {
     throw new AppError(
@@ -223,14 +235,21 @@ export async function extractAttachments(
     );
   }
 
+  const includeVisualStyle = Boolean(
+    options.contextText &&
+      /\b(reference|inspiration|design|style|look|theme|layout|mockup|wireframe|ui)\b/i.test(
+        options.contextText
+      )
+  );
+
   if (files.length === 1) {
-    return extractSingleAttachment(files[0]!, parsers);
+    return extractSingleAttachment(files[0]!, parsers, { includeVisualStyle });
   }
 
   const results = await Promise.all(
     files.map(async (f) => ({
       name: f.originalName,
-      ...(await extractSingleAttachment(f, parsers))
+      ...(await extractSingleAttachment(f, parsers, { includeVisualStyle }))
     }))
   );
 
@@ -239,11 +258,18 @@ export async function extractAttachments(
     .map((r) => `--- ${r.name} (${r.sourceType}) ---\n${r.extractedText}`)
     .join('\n\n');
 
+  const visualStyleSummaries = results
+    .map((r) => r.visualStyleSummary)
+    .filter((s): s is string => Boolean(s && s.trim().length > 0));
+
   const hasUnverifiedVision = results.some((r) => r.visionStatus === 'unverified');
 
   return {
     extractedText: combined,
     sourceType: 'multi',
+    ...(visualStyleSummaries.length > 0
+      ? { visualStyleSummary: visualStyleSummaries.join('\n') }
+      : {}),
     ...(hasUnverifiedVision
       ? { visionStatus: 'unverified' as const, warning: VISION_UNVERIFIED_WARNING }
       : {})

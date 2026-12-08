@@ -119,10 +119,38 @@ function buildFallbackPatchFromMessage(
     approver = approverMatch[1].trim();
   }
 
+  const addItems: DraftPatchOutput['add_items'] = [];
   const updateItems: DraftPatchOutput['update_items'] = [];
   const removeItemIds: string[] = [];
   const resolveCollisionIds: string[] = [];
   const unresolved = project.briefData.items.filter((i) => i.tier !== 'CONFIRMED');
+
+  const visualStyleMatch =
+    /\[Visual Style Summary\]\s*([\s\S]*?)(?=\n\[Attached Screenshot|\n---|$)/i.exec(trimmed) ??
+    /\[Visual Observations\]\s*([\s\S]*?)(?=\n\[Attached Screenshot|\n---|$)/i.exec(trimmed);
+  if (visualStyleMatch?.[1]?.trim()) {
+    const summary = visualStyleMatch[1].trim();
+    const taggedValue = `[Screenshot Reference] ${summary}`;
+    const openDesignItem = unresolved.find(
+      (i) => i.category === 'DESIGN' || getPrimaryRubricDimensionForItem(i) === 'design'
+    );
+    if (openDesignItem) {
+      updateItems.push({
+        item_id: openDesignItem.id,
+        new_value: taggedValue,
+        tier: 'CONFIRMED',
+        verbatim_quote: summary
+      });
+    } else {
+      addItems.push({
+        category: 'DESIGN',
+        label: 'Design style / inspiration',
+        value: taggedValue,
+        tier: 'CONFIRMED',
+        verbatim_quote: summary
+      });
+    }
+  }
   const clauses = trimmed
     .split(/[.\n;]+/)
     .map((c) => c.trim())
@@ -186,8 +214,11 @@ function buildFallbackPatchFromMessage(
   }
 
   const changesCount =
-    updateItems.length + removeItemIds.length + exclusions.length + (approver ? 1 : 0);
+    addItems.length + updateItems.length + removeItemIds.length + exclusions.length + (approver ? 1 : 0);
   const summaryParts: string[] = [];
+  if (addItems.length > 0) {
+    summaryParts.push(`added ${addItems.length} scope item${addItems.length > 1 ? 's' : ''}`);
+  }
   if (updateItems.length > 0) {
     summaryParts.push(`updated ${updateItems.length} scope item${updateItems.length > 1 ? 's' : ''}`);
   }
@@ -202,9 +233,9 @@ function buildFallbackPatchFromMessage(
   }
 
   return {
-    classification: exclusions.length > 0 ? 'exclusion_note' : updateItems.length > 0 ? 'client_followup' : 'reminder',
+    classification: exclusions.length > 0 ? 'exclusion_note' : updateItems.length > 0 || addItems.length > 0 ? 'client_followup' : 'reminder',
     reference_intent: 'none',
-    add_items: [],
+    add_items: addItems,
     update_items: updateItems,
     add_questions: [],
     remove_item_ids: removeItemIds,
@@ -928,6 +959,14 @@ export async function processWorkspaceChatMessage(input: {
       const jsonSchema = buildFlatJsonSchema(draftPatchOutputSchema);
       const compactBrief = {
         title: project.title,
+        openItems: project.briefData.items
+          .filter((i) => i.tier !== 'CONFIRMED')
+          .map((i) => ({
+            id: i.id,
+            category: i.category,
+            label: i.label,
+            value: i.value
+          })),
         items: project.briefData.items.map((i) => ({
           id: i.id,
           category: i.category,
@@ -952,7 +991,7 @@ export async function processWorkspaceChatMessage(input: {
         systemInstruction: `You are BriefReady's Zero-Fabrication Continuous Patch Engine.
 Classify the new user message into "client_followup", "freelancer_edit", "exclusion_note", or "reminder", and output a JSON patch updating ONLY explicit facts stated in the message.
 RULES:
-1. Never delete existing confirmed history silently. When the user explicitly asks to remove or delete an item, put its ID in remove_item_ids; otherwise update existing open item IDs (never duplicate an already-open Design style, Pages/sections, or Feature item) or add new items.
+1. ALWAYS check openItems (UNCLEAR/MISSING items) before using add_items. When the user explicitly asks to remove or delete an item, put its ID in remove_item_ids; otherwise update existing open item IDs via update_items (never duplicate an already-open Design style, Pages/sections, budget, timeline, or Feature item) or add new items.
 2. For client_followup facts, copy an exact contiguous substring from newMessage into verbatim_quote.
 3. For exclusion requests (e.g., "Exclude X"), add short crisp items to add_exclusions.
 4. For approver assignments (e.g., "Maya is the approver"), set set_approver.
@@ -960,7 +999,7 @@ RULES:
 6. REFERENCE INTENT CLASSIFICATION ("reference_intent"):
    Whenever newMessage includes an attached screenshot (with [Extracted Text], [Visual Style Summary], [Observed UI & Actions]), URL, or brand comparison (e.g. "like Airbnb", "like Zomato"), classify HOW the client refers to it into "reference_intent":
    - "design_visual" (e.g., "take design inspiration from this", "match this color palette/vibe"):
-     Update/confirm the DESIGN item with the observed [Visual Style Summary] + explicit boundary note: "(Visual direction only; interactive features visible in the reference are excluded unless listed in Deliverables.)". Never auto-promote features from [Observed UI & Actions].
+     Update/confirm the open DESIGN item in openItems (or add "Design style / inspiration" if none exists) with the observed [Visual Style Summary] tagged "[Screenshot Reference]" + explicit boundary note: "(Visual direction only; interactive features visible in the reference are excluded unless listed in Deliverables.)". Never auto-promote features from [Observed UI & Actions] and never reply "No new explicit facts were stated" when a visual style summary is present.
    - "specific_feature_or_action" (e.g., "add the booking action/flow shown here", "use this filter/search interaction"):
      Confirm ONLY the explicitly named feature/action backed by verbatim_quote and the relevant detail from [Observed UI & Actions]. Ignore all other unrelated widgets/features. Add a Clarify question in add_questions ONLY if a critical technical/behavioral detail is missing.
    - "layout_or_structure" (e.g., "use this exact 3-column pricing section", "follow this page structure/navigation"):
@@ -995,6 +1034,21 @@ RULES:
 
   if (!patch) {
     patch = buildFallbackPatchFromMessage(project, nfcContent);
+  } else if (
+    patch.update_items.length === 0 &&
+    patch.add_items.length === 0 &&
+    /\[Visual Style Summary\]|\[Visual Observations\]/i.test(nfcContent)
+  ) {
+    const visualFallback = buildFallbackPatchFromMessage(project, nfcContent);
+    if (visualFallback.update_items.length > 0 || visualFallback.add_items.length > 0) {
+      patch = {
+        ...patch,
+        classification: visualFallback.classification,
+        update_items: visualFallback.update_items,
+        add_items: visualFallback.add_items,
+        chat_reply_summary: visualFallback.chat_reply_summary
+      };
+    }
   }
 
   // Models can sometimes write a convincing summary while omitting the structured
@@ -1106,12 +1160,67 @@ RULES:
   }).filter((item): item is VerifiedAuditItem => Boolean(item));
 
   let firstNewUnclearId: string | null = null;
+  const SINGLE_SLOT_DIMS = new Set([
+    'design',
+    'budget',
+    'timeline',
+    'domain_hosting',
+    'revisions',
+    'content_ownership'
+  ]);
+
   for (const add of patch.add_items) {
-    const id = `itm_${crypto.randomBytes(3).toString('hex')}`;
     const targetTier = add.tier ?? 'CONFIRMED';
     const itemSourceTag = add.provenance_source ?? provSourceTag;
     const candidateQuote = add.verbatim_quote ?? add.value;
     const match = verifyQuoteMatch(nfcContent, candidateQuote);
+    const candidateItemForDim: VerifiedAuditItem = {
+      id: 'tmp',
+      category: add.category,
+      label: add.label.trim(),
+      value: add.value.trim(),
+      tier: 'CONFIRMED',
+      verbatimQuote: null,
+      translatedGloss: null,
+      vagueTerm: null,
+      confirmationState: 'CLIENT_CONFIRMED',
+      verifiedOffset: null,
+      matchStatus: null,
+      provenance: { source: provSourceTag, timestamp: now }
+    };
+    const addDim = getPrimaryRubricDimensionForItem(candidateItemForDim);
+    const existingOpenIdx = SINGLE_SLOT_DIMS.has(addDim)
+      ? nextItems.findIndex(
+          (i) => i.tier !== 'CONFIRMED' && getPrimaryRubricDimensionForItem(i) === addDim
+        )
+      : -1;
+
+    if (existingOpenIdx >= 0) {
+      const existing = nextItems[existingOpenIdx]!;
+      changedIds.add(existing.id);
+      newProv.push({
+        itemId: existing.id,
+        sourceTag: provSourceTag,
+        previousValue: existing.value,
+        newValue: add.value.trim(),
+        englishGloss: null
+      });
+      nextItems[existingOpenIdx] = {
+        ...existing,
+        tier: 'CONFIRMED',
+        confirmationState:
+          patch.classification === 'freelancer_edit' ? 'FREELANCER_ASSUMPTION' : 'CLIENT_CONFIRMED',
+        value: add.value.trim(),
+        verbatimQuote: match.offset
+          ? nfcContent.slice(match.offset.start, match.offset.end)
+          : add.verbatim_quote ?? existing.verbatimQuote,
+        matchStatus: match.matchStatus ?? existing.matchStatus ?? 'exact',
+        provenance: { source: provSourceTag, timestamp: now }
+      };
+      continue;
+    }
+
+    const id = `itm_${crypto.randomBytes(3).toString('hex')}`;
     changedIds.add(id);
     if (targetTier === 'CONFIRMED') {
       confirmedThisTurnIds.add(id);
@@ -1151,6 +1260,39 @@ RULES:
       matchStatus: match.matchStatus ?? 'exact',
       provenance: { source: itemSourceTag, timestamp: now }
     });
+  }
+
+  // Cascade-resolve any overlapping open items in single-slot rubric dimensions (e.g., Design style)
+  const newlyConfirmedIds = new Set(
+    nextItems
+      .filter(
+        (i) =>
+          changedIds.has(i.id) &&
+          i.tier === 'CONFIRMED' &&
+          SINGLE_SLOT_DIMS.has(getPrimaryRubricDimensionForItem(i))
+      )
+      .map((i) => i.id)
+  );
+  if (newlyConfirmedIds.size > 0) {
+    const { items: cascadedItems, supersededIds } = cascadeResolveOverlappingDimensionItems(
+      nextItems,
+      newlyConfirmedIds,
+      new Set(),
+      now,
+      (supersededItem, sourceItem) => {
+        newProv.push({
+          itemId: supersededItem.id,
+          sourceTag: provSourceTag,
+          previousValue: supersededItem.value,
+          newValue: `Resolved via ${sourceItem.label}: ${sourceItem.value}`,
+          englishGloss: null
+        });
+      }
+    );
+    nextItems = cascadedItems;
+    for (const supId of supersededIds) {
+      changedIds.add(supId);
+    }
   }
 
   const existingExclTexts = new Set(

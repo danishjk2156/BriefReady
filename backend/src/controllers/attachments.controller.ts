@@ -22,13 +22,19 @@ export function createAttachmentsController(parsers: AttachmentParsers = {}) {
         );
       }
 
+      const contextText =
+        req.body && typeof (req.body as Record<string, unknown>).context === 'string'
+          ? ((req.body as Record<string, unknown>).context as string)
+          : undefined;
+
       const result = await extractAttachments(
         uploadedFiles.map((f) => ({
           buffer: f.buffer,
           mimeType: f.mimetype,
           originalName: f.originalname
         })),
-        parsers
+        parsers,
+        { contextText }
       );
 
       res.status(200).json(result);

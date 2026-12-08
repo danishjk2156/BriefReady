@@ -577,8 +577,11 @@ export const apiClient = {
     });
   },
 
-  extractAttachments(files: File[]): Promise<AttachmentExtractResponse> {
+  extractAttachments(files: File[], contextText?: string): Promise<AttachmentExtractResponse> {
     const formData = new FormData();
+    if (contextText && contextText.trim().length > 0) {
+      formData.append('context', contextText.trim());
+    }
     for (const file of files) {
       formData.append('files', file, file.name);
     }

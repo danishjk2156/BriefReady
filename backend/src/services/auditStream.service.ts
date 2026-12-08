@@ -64,7 +64,7 @@ STRICT ZERO-FABRICATION RULES:
      * Do NOT confirm any scope from the reference. Log the reference as UNCLEAR with label "References Mentioned" (noting what was observed, or "Not visible in pasted text" if no image/content was readable).
      * Generate a single Clarify question: "What specifically should we take from this reference?" with inputType "option_pills" and options: ["Visual style & colors", "Page layout & sections", "Specific features / actions", "Brand tone & copy", "General vibe only"].
 3. Classify "projectType" into one of:
-   - PORTFOLIO_BROCHURE (portfolio, agency, landing page, brochure site -> check lead form routing & domain/hosting)
+   - PORTFOLIO_BROCHURE (portfolio, agency, landing page, brochure site -> check domain/hosting; check lead form routing ONLY if a contact/inquiry form is explicitly mentioned)
    - ECOMMERCE (online store, shop, cart, products -> check payment gateway, catalog ownership & shipping/tax rules)
    - BOOKING_SERVICE (appointments, salon, clinic, restaurant reservations -> check booking provider & cancellation rules)
    - SAAS_WEB_APP (dashboard, portal, web app, accounts -> check auth/user roles, 3rd-party integrations & hosting/deployment)

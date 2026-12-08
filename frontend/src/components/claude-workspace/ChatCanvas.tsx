@@ -279,7 +279,7 @@ export function ChatCanvas({
           currentAttachments.map((p) => (p.isImage ? compressImage(p.file) : Promise.resolve(p.file)))
         );
         const [extracted, thumbs] = await Promise.all([
-          apiClient.extractAttachments(preparedFiles),
+          apiClient.extractAttachments(preparedFiles, trimmed),
           Promise.all(
             currentAttachments.map(async (p) => ({
               name: p.file.name,
@@ -295,10 +295,17 @@ export function ChatCanvas({
           showToast(extracted.warning, 'info');
         }
         const extractedBlock = extracted.extractedText?.trim();
+        const styleBlock = extracted.visualStyleSummary?.trim();
+        const sections: string[] = [];
+        if (trimmed) sections.push(trimmed);
+        if (styleBlock) {
+          sections.push(`[Visual Style Summary]\n${styleBlock}`);
+        }
         if (extractedBlock) {
-          textToSend = trimmed
-            ? `${trimmed}\n\n[Attached Screenshot / Document Content]\n${extractedBlock}`
-            : `[Attached Screenshot / Document Content]\n${extractedBlock}`;
+          sections.push(`[Attached Screenshot / Document Content]\n${extractedBlock}`);
+        }
+        if (sections.length > 0 && (styleBlock || extractedBlock)) {
+          textToSend = sections.join('\n\n');
         } else if (extracted.visionStatus === 'unverified') {
           const refNote = `[Attached Unverified Visual Reference: ${currentAttachments.map((p) => p.file.name).join(', ')} — OCR unavailable; please clarify key details with the client.]`;
           textToSend = trimmed ? `${trimmed}\n\n${refNote}` : refNote;
