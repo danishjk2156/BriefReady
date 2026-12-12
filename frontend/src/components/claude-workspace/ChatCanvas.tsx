@@ -757,6 +757,12 @@ export function ChatCanvas({
                       initialReply={scopeCheck.changeOrderReply}
                       tone={scopeCheck.tone}
                       optionsReply={scopeCheck.optionsReply}
+                      projectId={project.id}
+                      canCreateLink={scopeCheck.summary.outOfScopeCount > 0}
+                      defaultSummary={scopeCheck.diffs
+                        .filter((d) => d.verdict === 'OUT_OF_SCOPE')
+                        .map((d) => d.requestedText)
+                        .join('; ')}
                     />
                   </div>
                 ) : null}

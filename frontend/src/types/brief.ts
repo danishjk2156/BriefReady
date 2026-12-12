@@ -326,6 +326,73 @@ export interface ClarityLinkLoadResponse {
   questions: ClientQuestion[];
   translations?: ClarityTranslationsMap | null;
   receipt?: ClarityReceiptEntry[] | null;
+  /** 'clarity' (default) = question wizard; 'change_order' = addendum sign-off. */
+  linkType?: 'clarity' | 'change_order';
+  changeOrderPayload?: ChangeOrderPayload | null;
+  acknowledgedAt?: string | null;
+}
+
+export type ChangeOrderDecision = 'approved' | 'deferred';
+
+export interface ChangeOrderVariant {
+  title: string;
+  scopeItems: string[];
+  costDelta: string;
+  timelineDelta: string;
+}
+
+export interface ChangeOrderPayload extends ChangeOrderVariant {
+  scopeCheckId?: string | null;
+  translations?: Partial<Record<ClarityLanguage, ChangeOrderVariant>> | null;
+}
+
+export interface PublishChangeOrderPayload {
+  title: string;
+  scopeItems: string[];
+  costDelta: string;
+  timelineDelta: string;
+  scopeCheckId?: string;
+}
+
+export interface PublishedChangeOrderLink {
+  token: string;
+  url: string;
+  expiresAt?: string;
+  whatsAppInviteText?: string;
+}
+
+export interface BriefVersionSummary {
+  id: string;
+  projectId: string;
+  version: number;
+  summary: string | null;
+  readinessScore: number;
+  createdAt: string;
+}
+
+export interface BriefVersionDiff {
+  fromVersion: number;
+  toVersion: number;
+  readinessDelta: number;
+  addedItems: Array<{ id: string; label: string; value: string; tier: string }>;
+  removedItems: Array<{ id: string; label: string; value: string; tier: string }>;
+  modifiedItems: Array<{
+    id: string;
+    label: string;
+    fromValue: string;
+    toValue: string;
+    fromTier: string;
+    toTier: string;
+  }>;
+  addedExclusions: string[];
+}
+
+export interface ChangeOrderSubmitPayload {
+  decision: ChangeOrderDecision;
+  answers: [];
+  signerName: string;
+  signerRole: string;
+  acknowledged: boolean;
 }
 
 export interface ClaritySubmitPayload {
@@ -360,6 +427,8 @@ export interface ClaritySubmitResponse {
   signerRole?: string | null;
   acknowledgedAt?: string | null;
   flaggedFields?: ClarityFlaggedField[];
+  decision?: ChangeOrderDecision;
+  changeOrder?: { id: string; code?: string; decision?: ChangeOrderDecision } | null;
 }
 
 export interface ReplySyncProposal {

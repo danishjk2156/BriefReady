@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Download,
   GripVertical,
+  History,
   Link2,
   Lock,
   MessageSquare,
@@ -27,6 +28,7 @@ import type {
 } from '@/types/brief';
 import { BriefDocxView } from './BriefDocxView';
 import { ClarifyEditorTab } from './ClarifyEditorTab';
+import { VersionDiffDrawer } from './VersionDiffDrawer';
 
 export type SlideOverTab = 'brief' | 'clarify' | 'atlas';
 
@@ -75,6 +77,7 @@ export interface BriefSlideOverPanelProps {
     questions: ClientQuestion[]
   ) => Promise<(ActiveClarityLink & { whatsAppInviteText?: string }) | null>;
   onChangeProjectType: (projectType: ProjectType) => Promise<void>;
+  onVersionRestored?: (project: WorkspaceProject) => void | Promise<void>;
 }
 
 export function BriefSlideOverPanel({
@@ -96,7 +99,9 @@ export function BriefSlideOverPanel({
   onRemoveExclusion,
   onPublishClarity,
   onChangeProjectType,
+  onVersionRestored,
 }: BriefSlideOverPanelProps) {
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [panelWidthPx, setPanelWidthPx] = useState<number>(DEFAULT_WIDTH_PX);
   const [isDragging, setIsDragging] = useState(false);
   const [isDesktop, setIsDesktop] = useState(true);
@@ -402,6 +407,17 @@ export function BriefSlideOverPanel({
 
             <button
               type="button"
+              onClick={() => setIsHistoryOpen(true)}
+              aria-label="Open version history"
+              title="Version history & visual diff"
+              className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-sans text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--brand)]"
+            >
+              <History className="h-3 w-3" aria-hidden="true" />
+              <span className="hidden sm:inline">History</span>
+            </button>
+
+            <button
+              type="button"
               onClick={onClose}
               aria-label="Close Live Brief panel"
               className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
@@ -522,6 +538,16 @@ export function BriefSlideOverPanel({
           )}
         </div>
       </section>
+
+      <VersionDiffDrawer
+        project={project}
+        isOpen={isHistoryOpen}
+        onClose={() => setIsHistoryOpen(false)}
+        onRestored={async (restored) => {
+          await onVersionRestored?.(restored);
+          setIsHistoryOpen(false);
+        }}
+      />
     </>
   );
 }

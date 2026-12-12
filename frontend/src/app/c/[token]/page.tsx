@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { CheckCircle2, ChevronLeft, ChevronRight, Clock, Globe, List, ShieldCheck } from 'lucide-react';
 import { ClarityQuestionCard } from '@/components/clarity/ClarityQuestionCard';
+import { ChangeOrderSignOff } from '@/components/clarity/ChangeOrderSignOff';
 import { ExpiredLinkView } from '@/components/clarity/ExpiredLinkView';
 import { ReceiptSummary } from '@/components/clarity/ReceiptSummary';
 import { Button } from '@/components/ui/Button';
@@ -267,6 +268,13 @@ export default function ClarityLinkPage() {
             {loadError ?? 'Unable to load Clarity Link.'}
           </p>
         </Card>
+      ) : data.linkType === 'change_order' ? (
+        <ChangeOrderSignOff
+          token={token}
+          data={data}
+          initialLang={activeLang}
+          onExpired={() => setIsExpired(true)}
+        />
       ) : submittedReceipt ? (
         <ReceiptSummary
           briefTitle={data.briefTitle}

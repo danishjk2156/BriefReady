@@ -460,6 +460,10 @@ export default function ProjectWorkspacePage() {
           isPublishingClarity={isPublishingClarity}
           onDownloadDocx={handleDownloadDocx}
           onOpenLockDialog={() => setIsLockDialogOpen(true)}
+          onVersionRestored={async (restored) => {
+            await mutate(restored, { revalidate: true });
+            lastKnownVersionRef.current = restored.version;
+          }}
           onSaveItemEdit={async (
             itemId,
             newValue,

@@ -5,6 +5,9 @@ import type {
   AuditRequestPayload,
   BackendHealthResponse,
   BriefDetail,
+  BriefVersionDiff,
+  BriefVersionSummary,
+  ChangeOrderSubmitPayload,
   ClarityDraftState,
   ClarityLanguage,
   ClarityLinkLoadResponse,
@@ -13,6 +16,8 @@ import type {
   ClientQuestion,
   FollowUpResponse,
   PatchBriefPayload,
+  PublishChangeOrderPayload,
+  PublishedChangeOrderLink,
   ProjectSummary,
   ProjectType,
   ReplySyncProposal,
@@ -556,7 +561,7 @@ export const apiClient = {
 
   submitClarityLink(
     token: string,
-    payload: ClaritySubmitPayload
+    payload: ClaritySubmitPayload | ChangeOrderSubmitPayload
   ): Promise<ClaritySubmitResponse> {
     return request<ClaritySubmitResponse>(`/clarity/${encodeURIComponent(token)}/submit`, {
       method: 'POST',
@@ -705,6 +710,42 @@ export const apiClient = {
         method: 'POST',
         body: JSON.stringify(questions && questions.length > 0 ? { questions } : {}),
       }
+    );
+  },
+
+  async listProjectVersions(projectId: string): Promise<BriefVersionSummary[]> {
+    const res = await request<BriefVersionSummary[] | { versions: BriefVersionSummary[] }>(
+      `/projects/${encodeURIComponent(projectId)}/versions`,
+      { method: 'GET', cache: 'no-store' }
+    );
+    return Array.isArray(res) ? res : (res?.versions ?? []);
+  },
+
+  compareProjectVersions(
+    projectId: string,
+    from: number,
+    to: number
+  ): Promise<BriefVersionDiff> {
+    return request<BriefVersionDiff>(
+      `/projects/${encodeURIComponent(projectId)}/versions/compare?from=${from}&to=${to}`,
+      { method: 'GET', cache: 'no-store' }
+    );
+  },
+
+  rollbackProjectVersion(projectId: string, version: number): Promise<WorkspaceProject> {
+    return request<WorkspaceProject | { project: WorkspaceProject }>(
+      `/projects/${encodeURIComponent(projectId)}/versions/${version}/rollback`,
+      { method: 'POST' }
+    ).then((res) => ('project' in res ? res.project : res));
+  },
+
+  publishChangeOrder(
+    projectId: string,
+    payload: PublishChangeOrderPayload
+  ): Promise<PublishedChangeOrderLink> {
+    return request<PublishedChangeOrderLink>(
+      `/projects/${encodeURIComponent(projectId)}/change-orders/publish`,
+      { method: 'POST', body: JSON.stringify(payload) }
     );
   },
 
