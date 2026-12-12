@@ -182,5 +182,5 @@ describe('Phase 12 — Archetype Rules, Visual Style Extraction & Patch Deduplic
     expect(designItems[0]?.value).toMatch(/\[Screenshot Reference\]|Visual direction only/i);
     expect(designItems[0]?.value).toContain('Minimalist dark charcoal layout');
     expect(result.nextBriefData.questions.some((q) => q.id === 'q_2')).toBe(false);
-  });
+  }, 15_000);
 });

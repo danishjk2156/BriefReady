@@ -86,6 +86,7 @@ export interface WorkspaceMessage {
 
 export interface WorkspaceProject {
   id: string;
+  userId?: string | null;
   title: string;
   status: 'draft' | 'locked';
   version: number;
@@ -159,6 +160,46 @@ export type SendProjectMessageBody = z.infer<typeof sendProjectMessageBodySchema
 export const publishProjectClarityBodySchema = z.object({
   questions: z.array(clarifyingQuestionSchema).min(1).optional()
 });
+
+export const publishChangeOrderBodySchema = z.object({
+  title: z.string().trim().min(1).max(160),
+  scopeItems: z.array(z.string().trim().min(1)).min(1),
+  costDelta: z.string().trim().min(1).max(120),
+  timelineDelta: z.string().trim().min(1).max(120),
+  scopeCheckId: z.string().trim().min(1).optional()
+});
+
+export type PublishChangeOrderBody = z.infer<typeof publishChangeOrderBodySchema>;
+
+export interface BriefVersionSummary {
+  id: string;
+  projectId: string;
+  version: number;
+  summary: string | null;
+  readinessScore: number;
+  createdAt: string;
+}
+
+export interface BriefVersionSnapshot extends BriefVersionSummary {
+  briefData: AuditPayload;
+}
+
+export interface BriefVersionDiff {
+  fromVersion: number;
+  toVersion: number;
+  readinessDelta: number;
+  addedItems: Array<{ id: string; label: string; value: string; tier: string }>;
+  removedItems: Array<{ id: string; label: string; value: string; tier: string }>;
+  modifiedItems: Array<{
+    id: string;
+    label: string;
+    fromValue: string;
+    toValue: string;
+    fromTier: string;
+    toTier: string;
+  }>;
+  addedExclusions: string[];
+}
 
 export function createEmptyBriefData(): AuditPayload {
   return auditPayloadSchema.parse({

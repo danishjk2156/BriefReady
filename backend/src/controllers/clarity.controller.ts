@@ -47,7 +47,8 @@ export function createClarityController(
         signerName: parsed.signerName?.trim() ?? null,
         signerRole: parsed.signerRole?.trim() ?? null,
         acknowledgedAt: parsed.acknowledged ? new Date().toISOString() : null,
-        verifyCustomWithLlm: Boolean(parsed.requireSignOff)
+        verifyCustomWithLlm: Boolean(parsed.requireSignOff),
+        decision: parsed.decision
       });
       res.status(200).json(result);
     }

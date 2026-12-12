@@ -9,6 +9,7 @@ import {
   clarityLanguageSchema,
   type ActiveClarityLinkSummary,
   type AuditPayload,
+  type ChangeOrderRecord,
   type ClarityLanguage,
   type ClarifyingQuestion,
   type FormattedDocument,
@@ -21,6 +22,8 @@ import type {
 } from '../schemas/clarity.schema.js';
 import {
   createEmptyBriefData,
+  type BriefVersionSnapshot,
+  type BriefVersionSummary,
   type ClarityReceiptEntry,
   type PatchProjectBody,
   type ProjectSummary,
@@ -34,6 +37,42 @@ import {
   evaluateRubricAndLint,
   selectOpenQuestionsForBrief
 } from './readinessAndLinter.js';
+import { projectSseHub } from './sseHub.service.js';
+
+export type OwnerInput = string | { sessionId: string; userId?: string | null };
+
+function normalizeOwner(owner: OwnerInput): { sessionId: string; userId: string | null } {
+  if (typeof owner === 'string') {
+    return { sessionId: owner, userId: null };
+  }
+  return { sessionId: owner.sessionId, userId: owner.userId ?? null };
+}
+
+function isOwnerMatch(
+  record: { sessionId: string; userId?: string | null },
+  owner: OwnerInput
+): boolean {
+  const { sessionId, userId } = normalizeOwner(owner);
+  if (userId && record.userId && record.userId === userId) return true;
+  if (sessionId && record.sessionId === sessionId) return true;
+  return false;
+}
+
+export interface ChangeOrderTranslatedVariant {
+  title: string;
+  scopeItems: string[];
+  costDelta: string;
+  timelineDelta: string;
+}
+
+export interface ChangeOrderLinkPayload {
+  title: string;
+  scopeItems: string[];
+  costDelta: string;
+  timelineDelta: string;
+  scopeCheckId?: string | null;
+  translations?: Record<ClarityLanguage, ChangeOrderTranslatedVariant>;
+}
 
 export interface ScopedClarityPayload {
   questions: ClarifyingQuestion[];
@@ -46,6 +85,7 @@ export interface ClaritySubmitMeta {
   signerRole?: string | null;
   acknowledgedAt?: string | null;
   verifyCustomWithLlm?: boolean;
+  decision?: 'approved' | 'deferred';
 }
 
 export interface StoredClientAnswersEnvelope {
@@ -58,6 +98,9 @@ export interface StoredClientAnswersEnvelope {
 export interface ClarityGetResult {
   token: string;
   briefId?: string;
+  linkType?: 'clarity' | 'change_order';
+  changeOrderPayload?: ChangeOrderLinkPayload | null;
+  changeOrderReceipt?: ChangeOrderRecord | null;
   status: 'ACTIVE' | 'SUBMITTED';
   briefTitle: string;
   outputLanguage: ClarityLanguage;
@@ -75,10 +118,12 @@ export interface ClarityGetResult {
 export type ClaritySubmitResult =
   | {
       status: 'SUBMITTED';
+      linkType?: 'clarity' | 'change_order';
       briefId: string;
       submittedAt: string;
       updatedItemCount: number;
       receipt: ClarityReceiptEntry[];
+      changeOrder?: ChangeOrderRecord | null;
       signerName?: string | null;
       signerRole?: string | null;
       acknowledgedAt?: string | null;
@@ -128,31 +173,36 @@ export interface AppendChatMessagesInput {
 
 export interface ProjectRepository {
   listProjectsBySession(sessionId: string): Promise<ProjectSummary[]>;
+  listProjectsByOwner(owner: OwnerInput): Promise<ProjectSummary[]>;
+  migrateGuestProjectsToUser(sessionId: string, userId: string): Promise<number>;
   createProject(input: {
     sessionId: string;
+    userId?: string | null;
     title?: string;
     outputLanguage?: ClarityLanguage;
     initialChatTitle?: string;
   }): Promise<WorkspaceProject>;
-  getProjectWithOwner(projectId: string): Promise<{ sessionId: string; project: WorkspaceProject } | null>;
+  getProjectWithOwner(
+    projectId: string
+  ): Promise<{ sessionId: string; userId?: string | null; project: WorkspaceProject } | null>;
   patchProject(
     projectId: string,
-    sessionId: string,
+    sessionId: OwnerInput,
     patch: PatchProjectBody
   ): Promise<WorkspaceProject>;
-  deleteProject(projectId: string, sessionId: string): Promise<void>;
+  deleteProject(projectId: string, sessionId: OwnerInput): Promise<void>;
   createChat(
     projectId: string,
-    sessionId: string,
+    sessionId: OwnerInput,
     title: string
   ): Promise<WorkspaceChat>;
   listChatMessages(
     projectId: string,
     chatId: string,
-    sessionId: string
+    sessionId: OwnerInput
   ): Promise<WorkspaceMessage[]>;
   appendMessagesAndUpdateBrief(
-    sessionId: string,
+    sessionId: OwnerInput,
     input: AppendChatMessagesInput
   ): Promise<{
     project: WorkspaceProject;
@@ -162,14 +212,31 @@ export interface ProjectRepository {
   }>;
   lockProject(
     projectId: string,
-    sessionId: string,
+    sessionId: OwnerInput,
     options?: LockBriefOptions
+  ): Promise<WorkspaceProject>;
+  listProjectVersions(projectId: string, owner: OwnerInput): Promise<BriefVersionSummary[]>;
+  getProjectVersionSnapshot(
+    projectId: string,
+    version: number,
+    owner: OwnerInput
+  ): Promise<BriefVersionSnapshot>;
+  rollbackProjectVersion(
+    projectId: string,
+    version: number,
+    owner: OwnerInput
   ): Promise<WorkspaceProject>;
   publishProjectClarityLink(
     projectId: string,
-    sessionId: string,
+    sessionId: OwnerInput,
     ttlDays: number,
     scopedPayload: ScopedClarityPayload
+  ): Promise<ActiveClarityLinkSummary>;
+  publishProjectChangeOrderLink(
+    projectId: string,
+    owner: OwnerInput,
+    ttlDays: number,
+    payload: ChangeOrderLinkPayload
   ): Promise<ActiveClarityLinkSummary>;
   hasClarityToken(token: string): Promise<boolean>;
   getClarityLink(token: string): Promise<ClarityGetResult>;
@@ -519,6 +586,7 @@ function applyClaritySubmissionToBriefData(
 interface StoredProjectRecord {
   id: string;
   sessionId: string;
+  userId?: string | null;
   title: string;
   status: 'draft' | 'locked';
   version: number;
@@ -533,6 +601,9 @@ interface StoredProjectRecord {
 interface StoredProjectClarityLink {
   token: string;
   projectId: string;
+  linkType?: 'clarity' | 'change_order';
+  changeOrderPayload?: ChangeOrderLinkPayload | null;
+  changeOrderReceipt?: ChangeOrderRecord | null;
   status: 'ACTIVE' | 'SUBMITTED' | 'EXPIRED' | 'REVOKED';
   scopedQuestions: ScopedClarityPayload;
   clientAnswers: StoredClientAnswersEnvelope | NormalizedClarityAnswer[] | null;
@@ -547,6 +618,7 @@ interface ProjectDiskStore {
   messages: Record<string, WorkspaceMessage[]>;
   links: Record<string, StoredProjectClarityLink>;
   provenance: Record<string, ProvenanceEntry[]>;
+  versions?: Record<string, BriefVersionSnapshot[]>;
   provCounter: number;
 }
 
@@ -561,8 +633,25 @@ export class InMemoryProjectRepository implements ProjectRepository {
     messages: {},
     links: {},
     provenance: {},
+    versions: {},
     provCounter: 1
   };
+
+  protected recordVersionSnapshot(record: StoredProjectRecord, summary: string | null = null): void {
+    if (!this.store.versions) this.store.versions = {};
+    const list = this.store.versions[record.id] ?? [];
+    if (list.some((s) => s.version === record.version)) return;
+    list.push({
+      id: `ver_${crypto.randomBytes(6).toString('base64url')}`,
+      projectId: record.id,
+      version: record.version,
+      summary,
+      readinessScore: record.briefData.readinessBreakdown?.finalScore ?? 0,
+      briefData: structuredClone(record.briefData),
+      createdAt: record.updatedAt
+    });
+    this.store.versions[record.id] = list;
+  }
 
   protected persist(): void {
     // No-op in memory
@@ -604,6 +693,7 @@ export class InMemoryProjectRepository implements ProjectRepository {
 
     return {
       id: record.id,
+      userId: record.userId ?? null,
       title: record.title,
       status: record.status,
       version: record.version,
@@ -621,14 +711,31 @@ export class InMemoryProjectRepository implements ProjectRepository {
   }
 
   public async listProjectsBySession(sessionId: string): Promise<ProjectSummary[]> {
+    return this.listProjectsByOwner({ sessionId });
+  }
+
+  public async listProjectsByOwner(owner: OwnerInput): Promise<ProjectSummary[]> {
     return Object.values(this.store.projects)
-      .filter((p) => p.sessionId === sessionId)
+      .filter((p) => isOwnerMatch(p, owner))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
       .map((p) => summarizeProject(this.assemble(p)));
   }
 
+  public async migrateGuestProjectsToUser(sessionId: string, userId: string): Promise<number> {
+    let migrated = 0;
+    for (const proj of Object.values(this.store.projects)) {
+      if (proj.sessionId === sessionId && !proj.userId) {
+        proj.userId = userId;
+        migrated += 1;
+      }
+    }
+    if (migrated > 0) this.persist();
+    return migrated;
+  }
+
   public async createProject(input: {
     sessionId: string;
+    userId?: string | null;
     title?: string;
     outputLanguage?: ClarityLanguage;
     initialChatTitle?: string;
@@ -639,6 +746,7 @@ export class InMemoryProjectRepository implements ProjectRepository {
     const record: StoredProjectRecord = {
       id: projectId,
       sessionId: input.sessionId,
+      userId: input.userId ?? null,
       title: input.title ?? 'Untitled Scope Brief',
       status: 'draft',
       version: 1,
@@ -660,26 +768,31 @@ export class InMemoryProjectRepository implements ProjectRepository {
     this.store.chats[chatId] = chat;
     this.store.messages[chatId] = [];
     this.store.provenance[projectId] = [];
+    this.recordVersionSnapshot(record, 'Project created');
     this.persist();
     return this.assemble(record);
   }
 
   public async getProjectWithOwner(
     projectId: string
-  ): Promise<{ sessionId: string; project: WorkspaceProject } | null> {
+  ): Promise<{ sessionId: string; userId?: string | null; project: WorkspaceProject } | null> {
     const record = this.store.projects[projectId];
     if (!record) return null;
-    return { sessionId: record.sessionId, project: this.assemble(record) };
+    return {
+      sessionId: record.sessionId,
+      userId: record.userId ?? null,
+      project: this.assemble(record)
+    };
   }
 
   public async patchProject(
     projectId: string,
-    sessionId: string,
+    sessionId: OwnerInput,
     patch: PatchProjectBody
   ): Promise<WorkspaceProject> {
     const existing = this.store.projects[projectId];
     if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
-    if (existing.sessionId !== sessionId) {
+    if (!isOwnerMatch(existing, sessionId)) {
       throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
     }
     if (existing.status === 'locked' || existing.briefData.isLocked) {
@@ -716,18 +829,20 @@ export class InMemoryProjectRepository implements ProjectRepository {
     existing.version += 1;
     existing.updatedAt = now;
     this.store.provenance[projectId] = logs;
+    this.recordVersionSnapshot(existing, 'Inline brief edit');
     this.persist();
     return this.assemble(existing);
   }
 
-  public async deleteProject(projectId: string, sessionId: string): Promise<void> {
+  public async deleteProject(projectId: string, sessionId: OwnerInput): Promise<void> {
     const existing = this.store.projects[projectId];
     if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
-    if (existing.sessionId !== sessionId) {
+    if (!isOwnerMatch(existing, sessionId)) {
       throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
     }
     delete this.store.projects[projectId];
     delete this.store.provenance[projectId];
+    if (this.store.versions) delete this.store.versions[projectId];
     for (const [cid, chat] of Object.entries(this.store.chats)) {
       if (chat.projectId === projectId) {
         delete this.store.chats[cid];
@@ -742,12 +857,12 @@ export class InMemoryProjectRepository implements ProjectRepository {
 
   public async createChat(
     projectId: string,
-    sessionId: string,
+    sessionId: OwnerInput,
     title: string
   ): Promise<WorkspaceChat> {
     const existing = this.store.projects[projectId];
     if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
-    if (existing.sessionId !== sessionId) {
+    if (!isOwnerMatch(existing, sessionId)) {
       throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
     }
     const now = new Date().toISOString();
@@ -768,11 +883,11 @@ export class InMemoryProjectRepository implements ProjectRepository {
   public async listChatMessages(
     projectId: string,
     chatId: string,
-    sessionId: string
+    sessionId: OwnerInput
   ): Promise<WorkspaceMessage[]> {
     const existing = this.store.projects[projectId];
     if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
-    if (existing.sessionId !== sessionId) {
+    if (!isOwnerMatch(existing, sessionId)) {
       throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
     }
     const chat = this.store.chats[chatId];
@@ -783,12 +898,12 @@ export class InMemoryProjectRepository implements ProjectRepository {
   }
 
   public async appendMessagesAndUpdateBrief(
-    sessionId: string,
+    sessionId: OwnerInput,
     input: AppendChatMessagesInput
   ) {
     const existing = this.store.projects[input.projectId];
     if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${input.projectId}' not found.`);
-    if (existing.sessionId !== sessionId) {
+    if (!isOwnerMatch(existing, sessionId)) {
       throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
     }
     const chat = this.store.chats[input.chatId];
@@ -834,6 +949,12 @@ export class InMemoryProjectRepository implements ProjectRepository {
       this.store.provenance[input.projectId] = logs;
     }
     existing.updatedAt = now;
+    if (input.incrementVersion || input.nextBriefData) {
+      this.recordVersionSnapshot(
+        existing,
+        input.assistantMessage?.content.slice(0, 120) ?? 'Chat brief update'
+      );
+    }
     this.persist();
 
     return {
@@ -846,12 +967,12 @@ export class InMemoryProjectRepository implements ProjectRepository {
 
   public async lockProject(
     projectId: string,
-    sessionId: string,
+    sessionId: OwnerInput,
     options?: LockBriefOptions
   ): Promise<WorkspaceProject> {
     const existing = this.store.projects[projectId];
     if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
-    if (existing.sessionId !== sessionId) {
+    if (!isOwnerMatch(existing, sessionId)) {
       throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
     }
 
@@ -891,19 +1012,107 @@ export class InMemoryProjectRepository implements ProjectRepository {
       this.store.messages[latestChat.id] = msgList;
     }
 
+    this.recordVersionSnapshot(existing, 'Baseline locked');
     this.persist();
+    return this.assemble(existing);
+  }
+
+  public async listProjectVersions(
+    projectId: string,
+    owner: OwnerInput
+  ): Promise<BriefVersionSummary[]> {
+    const existing = this.store.projects[projectId];
+    if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+    if (!isOwnerMatch(existing, owner)) {
+      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+    }
+    const list = this.store.versions?.[projectId] ?? [];
+    if (list.length === 0) {
+      this.recordVersionSnapshot(existing, 'Initial snapshot');
+    }
+    return [...(this.store.versions?.[projectId] ?? [])]
+      .sort((a, b) => b.version - a.version)
+      .map(({ briefData: _bd, ...summary }) => summary);
+  }
+
+  public async getProjectVersionSnapshot(
+    projectId: string,
+    version: number,
+    owner: OwnerInput
+  ): Promise<BriefVersionSnapshot> {
+    const existing = this.store.projects[projectId];
+    if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+    if (!isOwnerMatch(existing, owner)) {
+      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+    }
+    const snap = (this.store.versions?.[projectId] ?? []).find((v) => v.version === version);
+    if (!snap) {
+      throw new AppError(404, 'VERSION_NOT_FOUND', `Version v${version} not found for project '${projectId}'.`);
+    }
+    return structuredClone(snap);
+  }
+
+  public async rollbackProjectVersion(
+    projectId: string,
+    version: number,
+    owner: OwnerInput
+  ): Promise<WorkspaceProject> {
+    const existing = this.store.projects[projectId];
+    if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+    if (!isOwnerMatch(existing, owner)) {
+      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+    }
+    if (existing.status === 'locked' || existing.briefData.isLocked) {
+      throw new AppError(
+        409,
+        'BASELINE_LOCKED',
+        'Cannot rollback a locked baseline. Create a Change Order instead.'
+      );
+    }
+    const snap = (this.store.versions?.[projectId] ?? []).find((v) => v.version === version);
+    if (!snap) {
+      throw new AppError(404, 'VERSION_NOT_FOUND', `Version v${version} not found for project '${projectId}'.`);
+    }
+
+    const now = new Date().toISOString();
+    const restoredData = auditPayloadSchema.parse(structuredClone(snap.briefData));
+    existing.briefData = restoredData;
+    existing.version += 1;
+    existing.updatedAt = now;
+
+    const logs = this.store.provenance[projectId] ?? [];
+    logs.push({
+      id: this.store.provCounter++,
+      itemId: 'brief_rollback',
+      sourceTag: 'Manual Edit',
+      previousValue: `v${existing.version - 1}`,
+      newValue: `Rolled back to snapshot v${version}`,
+      englishGloss: null,
+      createdAt: now
+    });
+    this.store.provenance[projectId] = logs;
+    this.recordVersionSnapshot(existing, `Rolled back to v${version}`);
+    this.persist();
+
+    projectSseHub.emitProjectUpdated({
+      event: 'version_rolled_back',
+      projectId,
+      version: existing.version,
+      updatedAt: now
+    });
+
     return this.assemble(existing);
   }
 
   public async publishProjectClarityLink(
     projectId: string,
-    sessionId: string,
+    sessionId: OwnerInput,
     ttlDays: number,
     scopedPayload: ScopedClarityPayload
   ): Promise<ActiveClarityLinkSummary> {
     const existing = this.store.projects[projectId];
     if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
-    if (existing.sessionId !== sessionId) {
+    if (!isOwnerMatch(existing, sessionId)) {
       throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
     }
 
@@ -939,6 +1148,50 @@ export class InMemoryProjectRepository implements ProjectRepository {
     };
   }
 
+  public async publishProjectChangeOrderLink(
+    projectId: string,
+    owner: OwnerInput,
+    ttlDays: number,
+    payload: ChangeOrderLinkPayload
+  ): Promise<ActiveClarityLinkSummary> {
+    const existing = this.store.projects[projectId];
+    if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+    if (!isOwnerMatch(existing, owner)) {
+      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+    }
+
+    const token = crypto.randomBytes(32).toString('base64url');
+    const expiresAt = new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000).toISOString();
+    this.store.links[token] = {
+      token,
+      projectId,
+      linkType: 'change_order',
+      changeOrderPayload: structuredClone(payload),
+      status: 'ACTIVE',
+      scopedQuestions: {
+        questions: [],
+        translations: { en: [], ta: [], hi: [] },
+        reviewedByFreelancer: true
+      },
+      clientAnswers: null,
+      expiresAt,
+      submittedAt: null,
+      createdAt: new Date().toISOString()
+    };
+    this.persist();
+
+    return {
+      token,
+      url: buildClarityUrl(token),
+      status: 'ACTIVE',
+      clarityStatus: 'published',
+      reviewedByFreelancer: true,
+      expiresAt,
+      submittedAt: null,
+      questionCount: 0
+    };
+  }
+
   public async hasClarityToken(token: string): Promise<boolean> {
     return Boolean(this.store.links[token]);
   }
@@ -969,12 +1222,16 @@ export class InMemoryProjectRepository implements ProjectRepository {
       reviewedByFreelancer: Boolean(link.scopedQuestions.reviewedByFreelancer)
     };
 
+    const linkType = link.linkType ?? 'clarity';
+    const changeOrderPayload = link.changeOrderPayload ?? null;
+
     if (link.status === 'SUBMITTED') {
       const submittedAt = link.submittedAt ?? new Date().toISOString();
       const envAns = unwrapClientAnswersEnvelope(link.clientAnswers);
       return {
         token: link.token,
         briefId: link.projectId,
+        linkType,
         status: 'SUBMITTED',
         briefTitle: project.title,
         outputLanguage: project.outputLanguage,
@@ -986,13 +1243,15 @@ export class InMemoryProjectRepository implements ProjectRepository {
         acknowledgedAt: envAns.acknowledgedAt ?? null,
         questions,
         translations,
-        receipt: makeReceiptEntries(questions, envAns.answers, submittedAt)
+        receipt: makeReceiptEntries(questions, envAns.answers, submittedAt),
+        changeOrderPayload
       };
     }
 
     return {
       token: link.token,
       briefId: link.projectId,
+      linkType,
       status: 'ACTIVE',
       briefTitle: project.title,
       outputLanguage: project.outputLanguage,
@@ -1004,7 +1263,8 @@ export class InMemoryProjectRepository implements ProjectRepository {
       acknowledgedAt: null,
       questions,
       translations: translations as ClarityTranslationsMap,
-      receipt: null
+      receipt: null,
+      changeOrderPayload
     };
   }
 
@@ -1024,6 +1284,111 @@ export class InMemoryProjectRepository implements ProjectRepository {
     const project = this.store.projects[link.projectId];
     if (!project) throw new AppError(404, 'PROJECT_NOT_FOUND', 'Parent project no longer exists.');
 
+    const linkType = link.linkType ?? 'clarity';
+    const submittedAt = new Date().toISOString();
+    const logs = this.store.provenance[project.id] ?? [];
+
+    if (linkType === 'change_order' && link.changeOrderPayload) {
+      const decision = meta?.decision ?? 'approved';
+      const existingCos = project.briefData.changeOrders ?? [];
+      const coId = `CO-${existingCos.length + 1}`;
+      const coRecord = {
+        id: coId,
+        code: coId,
+        title: link.changeOrderPayload.title,
+        scopeItems: [...link.changeOrderPayload.scopeItems],
+        costDelta: link.changeOrderPayload.costDelta,
+        timelineDelta: link.changeOrderPayload.timelineDelta,
+        decision,
+        signerName: meta?.signerName ?? 'Client',
+        signerRole: meta?.signerRole ?? 'Client',
+        signedAt: submittedAt,
+        scopeCheckId: link.changeOrderPayload.scopeCheckId ?? null
+      };
+
+      project.briefData = {
+        ...project.briefData,
+        changeOrders: [...existingCos, coRecord]
+      };
+      if (project.lockedSnapshot) {
+        const lockedCos = project.lockedSnapshot.changeOrders ?? [];
+        project.lockedSnapshot = {
+          ...project.lockedSnapshot,
+          changeOrders: [...lockedCos, coRecord]
+        };
+      }
+      project.version += 1;
+      project.updatedAt = submittedAt;
+
+      logs.push({
+        id: this.store.provCounter++,
+        itemId: coId,
+        sourceTag: 'Change Order',
+        previousValue: null,
+        newValue: `${coId} (${decision}): ${coRecord.title} [${coRecord.costDelta} / ${coRecord.timelineDelta}]`,
+        englishGloss: null,
+        createdAt: submittedAt
+      });
+      this.store.provenance[project.id] = logs;
+
+      link.status = 'SUBMITTED';
+      link.clientAnswers = {
+        answers: [],
+        signerName: meta?.signerName ?? null,
+        signerRole: meta?.signerRole ?? null,
+        acknowledgedAt: meta?.acknowledgedAt ?? submittedAt
+      };
+      link.submittedAt = submittedAt;
+
+      const latestChat = Object.values(this.store.chats)
+        .filter((c) => c.projectId === project.id)
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+      if (latestChat) {
+        const signerLabel = meta?.signerName
+          ? `${meta.signerName}${meta.signerRole ? ` (${meta.signerRole})` : ''}`
+          : 'Client';
+        const msgs = this.store.messages[latestChat.id] ?? [];
+        msgs.push({
+          id: `msg_${crypto.randomBytes(6).toString('base64url')}`,
+          chatId: latestChat.id,
+          role: 'system',
+          content: `${signerLabel} ${decision === 'approved' ? 'approved' : 'deferred'} Change Order ${coId} ("${coRecord.title}") — Brief updated to v${project.version}.`,
+          sourceType: 'clarity_sync',
+          artifactMeta: {
+            version: project.version,
+            mode: 'clarity_sync',
+            changedIds: [coId],
+            signerName: meta?.signerName ?? null,
+            signerRole: meta?.signerRole ?? null
+          },
+          createdAt: submittedAt
+        });
+        this.store.messages[latestChat.id] = msgs;
+      }
+
+      this.recordVersionSnapshot(project, `Change Order ${coId} (${decision})`);
+      this.persist();
+      projectSseHub.emitProjectUpdated({
+        event: 'change_order_submitted',
+        projectId: project.id,
+        version: project.version,
+        updatedAt: submittedAt
+      });
+
+      return {
+        status: 'SUBMITTED',
+        briefId: project.id,
+        linkType: 'change_order',
+        submittedAt,
+        updatedItemCount: coRecord.scopeItems.length,
+        signerName: meta?.signerName ?? null,
+        signerRole: meta?.signerRole ?? null,
+        acknowledgedAt: meta?.acknowledgedAt ?? submittedAt,
+        receipt: [],
+        changeOrder: coRecord
+      };
+    }
+
     const { questions } = link.scopedQuestions;
     const byQId = new Map(questions.map((q) => [q.id, q]));
     const byItemId = new Map(questions.map((q) => [q.itemId, q]));
@@ -1040,8 +1405,6 @@ export class InMemoryProjectRepository implements ProjectRepository {
       throw new AppError(400, 'INVALID_CLARITY_ANSWERS', 'No matching questions found.');
     }
 
-    const submittedAt = new Date().toISOString();
-    const logs = this.store.provenance[project.id] ?? [];
     const { nextPayload, updatedItemCount } = applyClaritySubmissionToBriefData(
       project.briefData,
       questions,
@@ -1091,11 +1454,19 @@ export class InMemoryProjectRepository implements ProjectRepository {
       this.store.messages[latestChat.id] = msgs;
     }
 
+    this.recordVersionSnapshot(project, 'Clarity Link submitted');
     this.persist();
+    projectSseHub.emitProjectUpdated({
+      event: 'clarity_submitted',
+      projectId: project.id,
+      version: project.version,
+      updatedAt: submittedAt
+    });
 
     return {
       status: 'SUBMITTED',
       briefId: project.id,
+      linkType: 'clarity',
       submittedAt,
       updatedItemCount,
       signerName: meta?.signerName ?? null,
@@ -1146,13 +1517,14 @@ export class FileProjectRepository extends InMemoryProjectRepository {
           messages: parsed.messages ?? {},
           links: parsed.links ?? {},
           provenance: parsed.provenance ?? {},
+          versions: parsed.versions ?? {},
           provCounter: parsed.provCounter ?? 1
         };
       }
     } catch {
       // ignore corrupted store and start fresh
     }
-    return { projects: {}, chats: {}, messages: {}, links: {}, provenance: {}, provCounter: 1 };
+    return { projects: {}, chats: {}, messages: {}, links: {}, provenance: {}, versions: {}, provCounter: 1 };
   }
 
   protected override persist(): void {
@@ -1165,6 +1537,7 @@ export class FileProjectRepository extends InMemoryProjectRepository {
 interface PgProjectRow {
   id: string;
   session_id: string;
+  user_id?: string | null;
   title: string;
   status: 'draft' | 'locked';
   version: number;
@@ -1265,6 +1638,31 @@ CREATE INDEX IF NOT EXISTS idx_clarity_links_project_id ON clarity_links(project
 ALTER TABLE provenance_logs ALTER COLUMN brief_id DROP NOT NULL;
 ALTER TABLE provenance_logs ADD COLUMN IF NOT EXISTS project_id TEXT REFERENCES projects(id) ON DELETE CASCADE;
 CREATE INDEX IF NOT EXISTS idx_provenance_project_id ON provenance_logs(project_id);
+
+CREATE TABLE IF NOT EXISTS users (
+  id            TEXT PRIMARY KEY,
+  email         TEXT UNIQUE NOT NULL,
+  password_hash TEXT NOT NULL,
+  name          TEXT NOT NULL,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS user_id TEXT REFERENCES users(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_projects_user_id ON projects(user_id);
+
+CREATE TABLE IF NOT EXISTS brief_versions (
+  id         TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  version    INTEGER NOT NULL,
+  brief_data JSONB NOT NULL,
+  summary    TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (project_id, version)
+);
+CREATE INDEX IF NOT EXISTS idx_brief_versions_project_id ON brief_versions(project_id, version DESC);
+
+ALTER TABLE clarity_links ADD COLUMN IF NOT EXISTS link_type TEXT NOT NULL DEFAULT 'clarity' CHECK (link_type IN ('clarity', 'change_order'));
+ALTER TABLE clarity_links ADD COLUMN IF NOT EXISTS change_order_payload JSONB;
 `;
 
 export class PostgresProjectRepository implements ProjectRepository {
@@ -1274,7 +1672,7 @@ export class PostgresProjectRepository implements ProjectRepository {
     if (!this.schemaReadyPromise) {
       const pool = getPool();
       this.schemaReadyPromise = pool
-        .query<{ tbl: string | null }>("SELECT to_regclass('public.projects') AS tbl")
+        .query<{ tbl: string | null }>("SELECT to_regclass('public.brief_versions') AS tbl")
         .then(async (res) => {
           if (res.rows[0]?.tbl) return;
           await pool.query(WORKSPACE_SCHEMA_BOOTSTRAP_SQL);
@@ -1285,6 +1683,22 @@ export class PostgresProjectRepository implements ProjectRepository {
         });
     }
     return this.schemaReadyPromise;
+  }
+
+  private async recordPgVersionSnapshot(
+    client: { query: (text: string, params?: unknown[]) => Promise<unknown> },
+    projectId: string,
+    version: number,
+    briefData: AuditPayload,
+    summary: string
+  ): Promise<void> {
+    const id = `ver_${crypto.randomBytes(6).toString('base64url')}`;
+    await client.query(
+      `INSERT INTO brief_versions (id, project_id, version, brief_data, summary)
+       VALUES ($1, $2, $3, $4::jsonb, $5)
+       ON CONFLICT (project_id, version) DO UPDATE SET brief_data = EXCLUDED.brief_data, summary = EXCLUDED.summary`,
+      [id, projectId, version, JSON.stringify(briefData), summary]
+    );
   }
 
   private async assembleProject(row: PgProjectRow): Promise<WorkspaceProject> {
@@ -1351,6 +1765,7 @@ export class PostgresProjectRepository implements ProjectRepository {
 
     return {
       id: row.id,
+      userId: row.user_id ?? null,
       title: row.title,
       status: row.status,
       version: row.version,
@@ -1382,18 +1797,39 @@ export class PostgresProjectRepository implements ProjectRepository {
   }
 
   public async listProjectsBySession(sessionId: string): Promise<ProjectSummary[]> {
+    return this.listProjectsByOwner({ sessionId });
+  }
+
+  public async listProjectsByOwner(owner: OwnerInput): Promise<ProjectSummary[]> {
     await this.ensureSchema();
+    const { sessionId, userId } = normalizeOwner(owner);
     const pool = getPool();
-    const res = await pool.query<PgProjectRow>(
-      'SELECT * FROM projects WHERE session_id = $1 ORDER BY updated_at DESC',
-      [sessionId]
-    );
+    const res = userId
+      ? await pool.query<PgProjectRow>(
+          'SELECT * FROM projects WHERE user_id = $1 OR session_id = $2 ORDER BY updated_at DESC',
+          [userId, sessionId]
+        )
+      : await pool.query<PgProjectRow>(
+          'SELECT * FROM projects WHERE session_id = $1 ORDER BY updated_at DESC',
+          [sessionId]
+        );
     const assembled = await Promise.all(res.rows.map((r) => this.assembleProject(r)));
     return assembled.map(summarizeProject);
   }
 
+  public async migrateGuestProjectsToUser(sessionId: string, userId: string): Promise<number> {
+    await this.ensureSchema();
+    const pool = getPool();
+    const res = await pool.query<{ id: string }>(
+      'UPDATE projects SET user_id = $1 WHERE session_id = $2 AND user_id IS NULL RETURNING id',
+      [userId, sessionId]
+    );
+    return res.rowCount ?? res.rows.length;
+  }
+
   public async createProject(input: {
     sessionId: string;
+    userId?: string | null;
     title?: string;
     outputLanguage?: ClarityLanguage;
     initialChatTitle?: string;
@@ -1405,11 +1841,12 @@ export class PostgresProjectRepository implements ProjectRepository {
 
     const row = await withTransaction(async (client) => {
       const res = await client.query<PgProjectRow>(
-        `INSERT INTO projects (id, session_id, title, status, version, output_language, raw_message, brief_data)
-         VALUES ($1, $2, $3, 'draft', 1, $4, '', $5::jsonb) RETURNING *`,
+        `INSERT INTO projects (id, session_id, user_id, title, status, version, output_language, raw_message, brief_data)
+         VALUES ($1, $2, $3, $4, 'draft', 1, $5, '', $6::jsonb) RETURNING *`,
         [
           projectId,
           input.sessionId,
+          input.userId ?? null,
           input.title ?? 'Untitled Scope Brief',
           input.outputLanguage ?? 'en',
           JSON.stringify(briefData)
@@ -1419,6 +1856,7 @@ export class PostgresProjectRepository implements ProjectRepository {
         'INSERT INTO chats (id, project_id, title) VALUES ($1, $2, $3)',
         [chatId, projectId, input.initialChatTitle ?? 'Initial Request']
       );
+      await this.recordPgVersionSnapshot(client, projectId, 1, briefData, 'Initial workspace brief');
       return res.rows[0]!;
     });
 
@@ -1431,12 +1869,16 @@ export class PostgresProjectRepository implements ProjectRepository {
     const res = await pool.query<PgProjectRow>('SELECT * FROM projects WHERE id = $1', [projectId]);
     const row = res.rows[0];
     if (!row) return null;
-    return { sessionId: row.session_id, project: await this.assembleProject(row) };
+    return {
+      sessionId: row.session_id,
+      userId: row.user_id ?? null,
+      project: await this.assembleProject(row)
+    };
   }
 
   public async patchProject(
     projectId: string,
-    sessionId: string,
+    sessionId: OwnerInput,
     patch: PatchProjectBody
   ): Promise<WorkspaceProject> {
     const updatedRow = await withTransaction(async (client) => {
@@ -1446,7 +1888,7 @@ export class PostgresProjectRepository implements ProjectRepository {
       );
       const existing = res.rows[0];
       if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
-      if (existing.session_id !== sessionId) {
+      if (!isOwnerMatch({ sessionId: existing.session_id, userId: existing.user_id }, sessionId)) {
         throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
       }
       if (existing.status === 'locked') {
@@ -1487,33 +1929,38 @@ export class PostgresProjectRepository implements ProjectRepository {
           JSON.stringify(nextPayload)
         ]
       );
-      return upd.rows[0]!;
+      const updated = upd.rows[0]!;
+      await this.recordPgVersionSnapshot(client, projectId, updated.version, nextPayload, 'Manual brief edit');
+      return updated;
     });
 
     return this.assembleProject(updatedRow);
   }
 
-  public async deleteProject(projectId: string, sessionId: string): Promise<void> {
+  public async deleteProject(projectId: string, sessionId: OwnerInput): Promise<void> {
     await withTransaction(async (client) => {
-      const res = await client.query<{ session_id: string }>(
-        'SELECT session_id FROM projects WHERE id = $1 FOR UPDATE',
+      const res = await client.query<{ session_id: string; user_id: string | null }>(
+        'SELECT session_id, user_id FROM projects WHERE id = $1 FOR UPDATE',
         [projectId]
       );
       const row = res.rows[0];
       if (!row) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
-      if (row.session_id !== sessionId) {
+      if (!isOwnerMatch({ sessionId: row.session_id, userId: row.user_id }, sessionId)) {
         throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
       }
       await client.query('DELETE FROM projects WHERE id = $1', [projectId]);
     });
   }
 
-  public async createChat(projectId: string, sessionId: string, title: string): Promise<WorkspaceChat> {
+  public async createChat(projectId: string, sessionId: OwnerInput, title: string): Promise<WorkspaceChat> {
     const pool = getPool();
-    const res = await pool.query<{ session_id: string }>('SELECT session_id FROM projects WHERE id = $1', [projectId]);
+    const res = await pool.query<{ session_id: string; user_id: string | null }>(
+      'SELECT session_id, user_id FROM projects WHERE id = $1',
+      [projectId]
+    );
     const row = res.rows[0];
     if (!row) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
-    if (row.session_id !== sessionId) {
+    if (!isOwnerMatch({ sessionId: row.session_id, userId: row.user_id }, sessionId)) {
       throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
     }
     const chatId = `cht_${crypto.randomBytes(6).toString('base64url')}`;
@@ -1535,13 +1982,16 @@ export class PostgresProjectRepository implements ProjectRepository {
   public async listChatMessages(
     projectId: string,
     chatId: string,
-    sessionId: string
+    sessionId: OwnerInput
   ): Promise<WorkspaceMessage[]> {
     const pool = getPool();
-    const pRes = await pool.query<{ session_id: string }>('SELECT session_id FROM projects WHERE id = $1', [projectId]);
+    const pRes = await pool.query<{ session_id: string; user_id: string | null }>(
+      'SELECT session_id, user_id FROM projects WHERE id = $1',
+      [projectId]
+    );
     const row = pRes.rows[0];
     if (!row) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
-    if (row.session_id !== sessionId) {
+    if (!isOwnerMatch({ sessionId: row.session_id, userId: row.user_id }, sessionId)) {
       throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
     }
     const msgs = await pool.query<PgMessageRow>(
@@ -1559,7 +2009,7 @@ export class PostgresProjectRepository implements ProjectRepository {
     }));
   }
 
-  public async appendMessagesAndUpdateBrief(sessionId: string, input: AppendChatMessagesInput) {
+  public async appendMessagesAndUpdateBrief(sessionId: OwnerInput, input: AppendChatMessagesInput) {
     let uMsg: WorkspaceMessage | null = null;
     let aMsg: WorkspaceMessage | null = null;
     let sMsg: WorkspaceMessage | null = null;
@@ -1570,7 +2020,7 @@ export class PostgresProjectRepository implements ProjectRepository {
       ]);
       const existing = pRes.rows[0];
       if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${input.projectId}' not found.`);
-      if (existing.session_id !== sessionId) {
+      if (!isOwnerMatch({ sessionId: existing.session_id, userId: existing.user_id }, sessionId)) {
         throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
       }
 
@@ -1629,7 +2079,17 @@ export class PostgresProjectRepository implements ProjectRepository {
           input.incrementVersion ? 1 : 0
         ]
       );
-      return upd.rows[0]!;
+      const updated = upd.rows[0]!;
+      if (input.incrementVersion && input.nextBriefData) {
+        await this.recordPgVersionSnapshot(
+          client,
+          input.projectId,
+          updated.version,
+          input.nextBriefData,
+          'Chat brief update'
+        );
+      }
+      return updated;
     });
 
     return {
@@ -1642,7 +2102,7 @@ export class PostgresProjectRepository implements ProjectRepository {
 
   public async lockProject(
     projectId: string,
-    sessionId: string,
+    sessionId: OwnerInput,
     options?: LockBriefOptions
   ): Promise<WorkspaceProject> {
     const lockedRow = await withTransaction(async (client) => {
@@ -1651,7 +2111,7 @@ export class PostgresProjectRepository implements ProjectRepository {
       ]);
       const existing = pRes.rows[0];
       if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
-      if (existing.session_id !== sessionId) {
+      if (!isOwnerMatch({ sessionId: existing.session_id, userId: existing.user_id }, sessionId)) {
         throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
       }
 
@@ -1683,26 +2143,173 @@ export class PostgresProjectRepository implements ProjectRepository {
          WHERE id = $1 RETURNING *`,
         [projectId, JSON.stringify(nextPayload)]
       );
-      return upd.rows[0]!;
+      const updated = upd.rows[0]!;
+      await this.recordPgVersionSnapshot(client, projectId, updated.version, nextPayload, 'Baseline locked');
+      return updated;
     });
 
     return this.assembleProject(lockedRow);
   }
 
+  public async listProjectVersions(
+    projectId: string,
+    owner: OwnerInput
+  ): Promise<BriefVersionSummary[]> {
+    await this.ensureSchema();
+    const pool = getPool();
+    const pRes = await pool.query<PgProjectRow>('SELECT * FROM projects WHERE id = $1', [projectId]);
+    const existing = pRes.rows[0];
+    if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+    if (!isOwnerMatch({ sessionId: existing.session_id, userId: existing.user_id }, owner)) {
+      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+    }
+    const vRes = await pool.query<{
+      id: string;
+      version: number;
+      brief_data: AuditPayload;
+      summary: string;
+      created_at: Date | string;
+    }>('SELECT id, version, brief_data, summary, created_at FROM brief_versions WHERE project_id = $1 ORDER BY version DESC', [
+      projectId
+    ]);
+    if (vRes.rows.length === 0) {
+      const parsed = auditPayloadSchema.parse(existing.brief_data);
+      await this.recordPgVersionSnapshot(pool, projectId, existing.version, parsed, 'Initial snapshot');
+      return [
+        {
+          id: `ver_v${existing.version}`,
+          projectId,
+          version: existing.version,
+          summary: 'Initial snapshot',
+          readinessScore: parsed.readinessBreakdown?.finalScore ?? 0,
+          createdAt: toIsoString(existing.updated_at)
+        }
+      ];
+    }
+    return vRes.rows.map((r) => {
+      const parsed = auditPayloadSchema.parse(r.brief_data);
+      return {
+        id: r.id,
+        projectId,
+        version: r.version,
+        summary: r.summary,
+        readinessScore: parsed.readinessBreakdown?.finalScore ?? 0,
+        createdAt: toIsoString(r.created_at)
+      };
+    });
+  }
+
+  public async getProjectVersionSnapshot(
+    projectId: string,
+    version: number,
+    owner: OwnerInput
+  ): Promise<BriefVersionSnapshot> {
+    await this.ensureSchema();
+    const pool = getPool();
+    const pRes = await pool.query<{ session_id: string; user_id: string | null }>(
+      'SELECT session_id, user_id FROM projects WHERE id = $1',
+      [projectId]
+    );
+    const existing = pRes.rows[0];
+    if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+    if (!isOwnerMatch({ sessionId: existing.session_id, userId: existing.user_id }, owner)) {
+      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+    }
+    const vRes = await pool.query<{
+      id: string;
+      version: number;
+      brief_data: AuditPayload;
+      summary: string;
+      created_at: Date | string;
+    }>('SELECT id, version, brief_data, summary, created_at FROM brief_versions WHERE project_id = $1 AND version = $2', [
+      projectId,
+      version
+    ]);
+    const row = vRes.rows[0];
+    if (!row) {
+      throw new AppError(404, 'VERSION_NOT_FOUND', `Version v${version} not found for project '${projectId}'.`);
+    }
+    const parsed = auditPayloadSchema.parse(row.brief_data);
+    return {
+      id: row.id,
+      projectId,
+      version: row.version,
+      summary: row.summary,
+      readinessScore: parsed.readinessBreakdown?.finalScore ?? 0,
+      createdAt: toIsoString(row.created_at),
+      briefData: parsed
+    };
+  }
+
+  public async rollbackProjectVersion(
+    projectId: string,
+    version: number,
+    owner: OwnerInput
+  ): Promise<WorkspaceProject> {
+    await this.ensureSchema();
+    const updatedRow = await withTransaction(async (client) => {
+      const pRes = await client.query<PgProjectRow>('SELECT * FROM projects WHERE id = $1 FOR UPDATE', [
+        projectId
+      ]);
+      const existing = pRes.rows[0];
+      if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+      if (!isOwnerMatch({ sessionId: existing.session_id, userId: existing.user_id }, owner)) {
+        throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+      }
+      if (existing.status === 'locked') {
+        throw new AppError(
+          409,
+          'BASELINE_LOCKED',
+          'Cannot rollback a locked baseline. Create a Change Order instead.'
+        );
+      }
+      const vRes = await client.query<{ brief_data: AuditPayload }>(
+        'SELECT brief_data FROM brief_versions WHERE project_id = $1 AND version = $2',
+        [projectId, version]
+      );
+      const snap = vRes.rows[0];
+      if (!snap) {
+        throw new AppError(404, 'VERSION_NOT_FOUND', `Version v${version} not found for project '${projectId}'.`);
+      }
+      const restored = auditPayloadSchema.parse(snap.brief_data);
+      await client.query(
+        `INSERT INTO provenance_logs (project_id, item_id, source_tag, previous_value, new_value, english_gloss)
+         VALUES ($1, 'brief_rollback', 'Manual Edit', $2, $3, NULL)`,
+        [projectId, `v${existing.version}`, `Rolled back to snapshot v${version}`]
+      );
+      const upd = await client.query<PgProjectRow>(
+        `UPDATE projects SET brief_data = $2::jsonb, version = version + 1, updated_at = NOW() WHERE id = $1 RETURNING *`,
+        [projectId, JSON.stringify(restored)]
+      );
+      const updated = upd.rows[0]!;
+      await this.recordPgVersionSnapshot(client, projectId, updated.version, restored, `Rolled back to v${version}`);
+      return updated;
+    });
+
+    projectSseHub.emitProjectUpdated({
+      event: 'version_rolled_back',
+      projectId,
+      version: updatedRow.version,
+      updatedAt: toIsoString(updatedRow.updated_at)
+    });
+
+    return this.assembleProject(updatedRow);
+  }
+
   public async publishProjectClarityLink(
     projectId: string,
-    sessionId: string,
+    sessionId: OwnerInput,
     ttlDays: number,
     scopedPayload: ScopedClarityPayload
   ): Promise<ActiveClarityLinkSummary> {
     return withTransaction(async (client) => {
-      const pRes = await client.query<{ session_id: string }>(
-        'SELECT session_id FROM projects WHERE id = $1 FOR UPDATE',
+      const pRes = await client.query<{ session_id: string; user_id: string | null }>(
+        'SELECT session_id, user_id FROM projects WHERE id = $1 FOR UPDATE',
         [projectId]
       );
       const row = pRes.rows[0];
       if (!row) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
-      if (row.session_id !== sessionId) {
+      if (!isOwnerMatch({ sessionId: row.session_id, userId: row.user_id }, sessionId)) {
         throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
       }
 
@@ -1714,8 +2321,8 @@ export class PostgresProjectRepository implements ProjectRepository {
       const token = crypto.randomBytes(32).toString('base64url');
       const expiresAt = new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000);
       await client.query(
-        `INSERT INTO clarity_links (token, project_id, status, scoped_questions, expires_at)
-         VALUES ($1, $2, 'ACTIVE', $3::jsonb, $4)`,
+        `INSERT INTO clarity_links (token, project_id, link_type, status, scoped_questions, expires_at)
+         VALUES ($1, $2, 'clarity', 'ACTIVE', $3::jsonb, $4)`,
         [token, projectId, JSON.stringify(scopedPayload), expiresAt.toISOString()]
       );
 
@@ -1728,6 +2335,49 @@ export class PostgresProjectRepository implements ProjectRepository {
         expiresAt: expiresAt.toISOString(),
         submittedAt: null,
         questionCount: scopedPayload.questions.length
+      };
+    });
+  }
+
+  public async publishProjectChangeOrderLink(
+    projectId: string,
+    owner: OwnerInput,
+    ttlDays: number,
+    payload: ChangeOrderLinkPayload
+  ): Promise<ActiveClarityLinkSummary> {
+    return withTransaction(async (client) => {
+      const pRes = await client.query<{ session_id: string; user_id: string | null }>(
+        'SELECT session_id, user_id FROM projects WHERE id = $1 FOR UPDATE',
+        [projectId]
+      );
+      const row = pRes.rows[0];
+      if (!row) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+      if (!isOwnerMatch({ sessionId: row.session_id, userId: row.user_id }, owner)) {
+        throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+      }
+
+      const token = crypto.randomBytes(32).toString('base64url');
+      const expiresAt = new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000);
+      const emptyScoped: ScopedClarityPayload = {
+        questions: [],
+        translations: { en: [], ta: [], hi: [] },
+        reviewedByFreelancer: true
+      };
+      await client.query(
+        `INSERT INTO clarity_links (token, project_id, link_type, change_order_payload, status, scoped_questions, expires_at)
+         VALUES ($1, $2, 'change_order', $3::jsonb, 'ACTIVE', $4::jsonb, $5)`,
+        [token, projectId, JSON.stringify(payload), JSON.stringify(emptyScoped), expiresAt.toISOString()]
+      );
+
+      return {
+        token,
+        url: buildClarityUrl(token),
+        status: 'ACTIVE',
+        clarityStatus: 'published',
+        reviewedByFreelancer: true,
+        expiresAt: expiresAt.toISOString(),
+        submittedAt: null,
+        questionCount: 0
       };
     });
   }
@@ -1746,6 +2396,8 @@ export class PostgresProjectRepository implements ProjectRepository {
     const res = await pool.query<{
       token: string;
       project_id: string;
+      link_type: 'clarity' | 'change_order' | null;
+      change_order_payload: ChangeOrderLinkPayload | null;
       status: 'ACTIVE' | 'SUBMITTED' | 'EXPIRED' | 'REVOKED';
       scoped_questions: ScopedClarityPayload;
       client_answers: StoredClientAnswersEnvelope | NormalizedClarityAnswer[] | null;
@@ -1772,6 +2424,8 @@ export class PostgresProjectRepository implements ProjectRepository {
       throw new AppError(410, 'CLARITY_LINK_EXPIRED', 'This Clarity Link expired.');
     }
 
+    const linkType = link.link_type ?? 'clarity';
+    const changeOrderPayload = link.change_order_payload ?? null;
     const { questions, translations, reviewedByFreelancer } = {
       ...link.scoped_questions,
       reviewedByFreelancer: Boolean(link.scoped_questions.reviewedByFreelancer)
@@ -1782,6 +2436,7 @@ export class PostgresProjectRepository implements ProjectRepository {
       return {
         token: link.token,
         briefId: link.project_id,
+        linkType,
         status: 'SUBMITTED',
         briefTitle: link.title,
         outputLanguage: link.output_language,
@@ -1793,13 +2448,15 @@ export class PostgresProjectRepository implements ProjectRepository {
         acknowledgedAt: envAns.acknowledgedAt ?? null,
         questions,
         translations,
-        receipt: makeReceiptEntries(questions, envAns.answers, submittedAt)
+        receipt: makeReceiptEntries(questions, envAns.answers, submittedAt),
+        changeOrderPayload
       };
     }
 
     return {
       token: link.token,
       briefId: link.project_id,
+      linkType,
       status: 'ACTIVE',
       briefTitle: link.title,
       outputLanguage: link.output_language,
@@ -1811,7 +2468,8 @@ export class PostgresProjectRepository implements ProjectRepository {
       acknowledgedAt: null,
       questions,
       translations: translations as ClarityTranslationsMap,
-      receipt: null
+      receipt: null,
+      changeOrderPayload
     };
   }
 
@@ -1820,10 +2478,12 @@ export class PostgresProjectRepository implements ProjectRepository {
     answers: NormalizedClarityAnswer[],
     meta?: ClaritySubmitMeta
   ): Promise<ClaritySubmitResult> {
-    return withTransaction(async (client) => {
+    const result = await withTransaction(async (client) => {
       const lRes = await client.query<{
         token: string;
         project_id: string;
+        link_type: 'clarity' | 'change_order' | null;
+        change_order_payload: ChangeOrderLinkPayload | null;
         status: string;
         scoped_questions: ScopedClarityPayload;
       }>('SELECT * FROM clarity_links WHERE token = $1 FOR UPDATE', [token]);
@@ -1834,6 +2494,121 @@ export class PostgresProjectRepository implements ProjectRepository {
       if (link.status === 'REVOKED') throw new AppError(410, 'CLARITY_LINK_REVOKED', 'Revoked.');
       if (link.status === 'SUBMITTED') {
         throw new AppError(409, 'LINK_ALREADY_SUBMITTED', 'Already submitted.');
+      }
+
+      const pRes = await client.query<PgProjectRow>('SELECT * FROM projects WHERE id = $1 FOR UPDATE', [
+        link.project_id
+      ]);
+      const project = pRes.rows[0];
+      if (!project) throw new AppError(404, 'PROJECT_NOT_FOUND', 'Project not found.');
+
+      const linkType = link.link_type ?? 'clarity';
+      const submittedAt = new Date().toISOString();
+
+      if (linkType === 'change_order' && link.change_order_payload) {
+        const decision = meta?.decision ?? 'approved';
+        const parsedBrief = auditPayloadSchema.parse(project.brief_data);
+        const existingCos = parsedBrief.changeOrders ?? [];
+        const coId = `CO-${existingCos.length + 1}`;
+        const coRecord = {
+          id: coId,
+          code: coId,
+          title: link.change_order_payload.title,
+          scopeItems: [...link.change_order_payload.scopeItems],
+          costDelta: link.change_order_payload.costDelta,
+          timelineDelta: link.change_order_payload.timelineDelta,
+          decision,
+          signerName: meta?.signerName ?? 'Client',
+          signerRole: meta?.signerRole ?? 'Client',
+          signedAt: submittedAt,
+          scopeCheckId: link.change_order_payload.scopeCheckId ?? null
+        };
+        const nextBrief: AuditPayload = {
+          ...parsedBrief,
+          changeOrders: [...existingCos, coRecord]
+        };
+        const parsedLocked = project.locked_snapshot
+          ? auditPayloadSchema.parse(project.locked_snapshot)
+          : null;
+        const nextLocked: AuditPayload | null = parsedLocked
+          ? { ...parsedLocked, changeOrders: [...(parsedLocked.changeOrders ?? []), coRecord] }
+          : null;
+
+        await client.query(
+          `INSERT INTO provenance_logs (project_id, item_id, source_tag, previous_value, new_value, english_gloss)
+           VALUES ($1, $2, 'Change Order', NULL, $3, NULL)`,
+          [
+            project.id,
+            coId,
+            `${coId} (${decision}): ${coRecord.title} [${coRecord.costDelta} / ${coRecord.timelineDelta}]`
+          ]
+        );
+
+        const updProj = await client.query<PgProjectRow>(
+          `UPDATE projects SET brief_data = $2::jsonb, locked_snapshot = $3::jsonb, version = version + 1, updated_at = NOW() WHERE id = $1 RETURNING version`,
+          [project.id, JSON.stringify(nextBrief), nextLocked ? JSON.stringify(nextLocked) : null]
+        );
+        const nextVer = updProj.rows[0]!.version;
+        await this.recordPgVersionSnapshot(
+          client,
+          project.id,
+          nextVer,
+          nextBrief,
+          `Change Order ${coId} (${decision})`
+        );
+
+        const envelope: StoredClientAnswersEnvelope = {
+          answers: [],
+          signerName: meta?.signerName ?? null,
+          signerRole: meta?.signerRole ?? null,
+          acknowledgedAt: meta?.acknowledgedAt ?? submittedAt
+        };
+        await client.query(
+          `UPDATE clarity_links SET status = 'SUBMITTED', client_answers = $2::jsonb, submitted_at = $3 WHERE token = $1`,
+          [token, JSON.stringify(envelope), submittedAt]
+        );
+
+        const chatRes = await client.query<{ id: string }>(
+          'SELECT id FROM chats WHERE project_id = $1 ORDER BY updated_at DESC LIMIT 1',
+          [project.id]
+        );
+        if (chatRes.rows[0]) {
+          const signerLabel = meta?.signerName
+            ? `${meta.signerName}${meta.signerRole ? ` (${meta.signerRole})` : ''}`
+            : 'Client';
+          await client.query(
+            `INSERT INTO messages (id, chat_id, role, content, source_type, artifact_meta)
+             VALUES ($1, $2, 'system', $3, 'clarity_sync', $4::jsonb)`,
+            [
+              `msg_${crypto.randomBytes(6).toString('base64url')}`,
+              chatRes.rows[0].id,
+              `${signerLabel} ${decision === 'approved' ? 'approved' : 'deferred'} Change Order ${coId} ("${coRecord.title}") — Brief updated to v${nextVer}.`,
+              JSON.stringify({
+                version: nextVer,
+                mode: 'clarity_sync',
+                changeOrderId: coId,
+                decision,
+                signerName: meta?.signerName ?? null,
+                signerRole: meta?.signerRole ?? null
+              })
+            ]
+          );
+        }
+
+        return {
+          status: 'SUBMITTED' as const,
+          briefId: project.id,
+          linkType: 'change_order' as const,
+          submittedAt,
+          updatedItemCount: coRecord.scopeItems.length,
+          signerName: meta?.signerName ?? null,
+          signerRole: meta?.signerRole ?? null,
+          acknowledgedAt: meta?.acknowledgedAt ?? submittedAt,
+          receipt: [],
+          changeOrder: coRecord,
+          nextVersion: nextVer,
+          eventKind: 'change_order_submitted' as const
+        };
       }
 
       const { questions } = link.scoped_questions;
@@ -1852,13 +2627,6 @@ export class PostgresProjectRepository implements ProjectRepository {
         throw new AppError(400, 'INVALID_CLARITY_ANSWERS', 'No matching questions found.');
       }
 
-      const pRes = await client.query<PgProjectRow>('SELECT * FROM projects WHERE id = $1 FOR UPDATE', [
-        link.project_id
-      ]);
-      const project = pRes.rows[0];
-      if (!project) throw new AppError(404, 'PROJECT_NOT_FOUND', 'Project not found.');
-
-      const submittedAt = new Date().toISOString();
       const pendingProv: Array<Omit<ProvenanceEntry, 'id' | 'createdAt'>> = [];
       const { nextPayload, updatedItemCount } = applyClaritySubmissionToBriefData(
         auditPayloadSchema.parse(project.brief_data),
@@ -1881,6 +2649,7 @@ export class PostgresProjectRepository implements ProjectRepository {
         [project.id, JSON.stringify(nextPayload)]
       );
       const nextVer = updProj.rows[0]!.version;
+      await this.recordPgVersionSnapshot(client, project.id, nextVer, nextPayload, 'Clarity Link submitted');
 
       const envelope: StoredClientAnswersEnvelope = {
         answers: matched,
@@ -1920,16 +2689,29 @@ export class PostgresProjectRepository implements ProjectRepository {
       }
 
       return {
-        status: 'SUBMITTED',
+        status: 'SUBMITTED' as const,
         briefId: project.id,
+        linkType: 'clarity' as const,
         submittedAt,
         updatedItemCount,
         signerName: meta?.signerName ?? null,
         signerRole: meta?.signerRole ?? null,
         acknowledgedAt: meta?.acknowledgedAt ?? submittedAt,
-        receipt: makeReceiptEntries(questions, matched, submittedAt)
+        receipt: makeReceiptEntries(questions, matched, submittedAt),
+        nextVersion: nextVer,
+        eventKind: 'clarity_submitted' as const
       };
     });
+
+    projectSseHub.emitProjectUpdated({
+      event: result.eventKind,
+      projectId: result.briefId,
+      version: result.nextVersion,
+      updatedAt: result.submittedAt
+    });
+
+    const { nextVersion: _nv, eventKind: _ek, ...publicResult } = result;
+    return publicResult;
   }
 
   public async updateFormattedDocument(

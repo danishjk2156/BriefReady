@@ -376,6 +376,10 @@ export async function submitClarityLinkAnswers(
     );
   }
 
+  if (current.linkType === 'change_order') {
+    return repo.submitClarityAnswers(token, answers, meta);
+  }
+
   const flaggedFields = await verifyCustomClarityAnswers(
     answers,
     current.questions,

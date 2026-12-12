@@ -4,6 +4,7 @@ import express, { type Express, type RequestHandler } from 'express';
 import { env } from './config/env.js';
 import { AppError, errorHandler } from './middleware/errorHandler.js';
 import { createAttachmentsRouter } from './routes/attachments.routes.js';
+import { createAuthRouter } from './routes/auth.routes.js';
 import { createClarityRouter } from './routes/clarity.routes.js';
 import { createProjectsRouter } from './routes/projects.routes.js';
 import { createSpeechRouter } from './routes/speech.routes.js';
@@ -12,6 +13,7 @@ import {
   type StreamingTextRunner
 } from './services/adaptionClient.js';
 import { type AttachmentParsers } from './services/attachment.service.js';
+import { type UserRepository } from './services/auth.service.js';
 import {
   defaultProjectRepository,
   type ProjectRepository
@@ -20,6 +22,7 @@ import { type SpeechProvider } from './services/sarvamSpeech.service.js';
 
 export interface AppDependencies {
   projectRepo?: ProjectRepository;
+  userRepo?: UserRepository;
   streamingRunner?: StreamingTextRunner;
   claritySubmitRateLimiter?: RequestHandler;
   speechProvider?: SpeechProvider;
@@ -48,8 +51,8 @@ export function createApp(deps: AppDependencies = {}): Express {
         return callback(null, false);
       },
       credentials: true,
-      allowedHeaders: ['Content-Type', 'Authorization', 'X-BriefReady-Session'],
-      exposedHeaders: ['X-BriefReady-Session', 'Content-Disposition']
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-BriefReady-Session', 'X-BriefReady-Auth'],
+      exposedHeaders: ['X-BriefReady-Session', 'X-BriefReady-Auth', 'Content-Disposition']
     })
   );
   app.use(cookieParser());
@@ -65,6 +68,7 @@ export function createApp(deps: AppDependencies = {}): Express {
   app.get('/health', healthHandler);
   app.get('/api/health', healthHandler);
 
+  app.use('/api/auth', createAuthRouter({ projectRepo, userRepo: deps.userRepo }));
   app.use('/api/speech', createSpeechRouter({ speechProvider: deps.speechProvider }));
   app.use(
     '/api/attachments',

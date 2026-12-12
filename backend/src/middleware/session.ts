@@ -5,8 +5,11 @@ import { AppError } from './errorHandler.js';
 
 export const SESSION_COOKIE_NAME = 'br_session';
 export const SESSION_HEADER_NAME = 'X-BriefReady-Session';
+export const AUTH_COOKIE_NAME = 'br_auth';
+export const AUTH_HEADER_NAME = 'X-BriefReady-Auth';
 const UUID_V4_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const USER_ID_REGEX = /^[a-z0-9_-]{4,64}$/i;
 
 function signSessionId(sessionId: string, secret: string): string {
   const signature = crypto.createHmac('sha256', secret).update(sessionId).digest('hex');
@@ -35,6 +38,69 @@ export function verifySignedSessionCookie(
   }
 
   return crypto.timingSafeEqual(providedBuf, expectedBuf) ? sessionId : null;
+}
+
+export function signAuthUserId(userId: string, secret: string = env.SESSION_SECRET): string {
+  const signature = crypto.createHmac('sha256', secret).update(`auth:${userId}`).digest('hex');
+  return `${userId}.${signature}`;
+}
+
+export function verifySignedAuthToken(
+  rawToken: unknown,
+  secret: string = env.SESSION_SECRET
+): string | null {
+  if (typeof rawToken !== 'string') return null;
+  const dotIndex = rawToken.indexOf('.');
+  if (dotIndex <= 0) return null;
+
+  const userId = rawToken.slice(0, dotIndex);
+  const providedSig = rawToken.slice(dotIndex + 1);
+  if (!USER_ID_REGEX.test(userId) || !/^[0-9a-f]{64}$/i.test(providedSig)) {
+    return null;
+  }
+
+  const expectedSig = crypto.createHmac('sha256', secret).update(`auth:${userId}`).digest('hex');
+  const providedBuf = Buffer.from(providedSig, 'hex');
+  const expectedBuf = Buffer.from(expectedSig, 'hex');
+  if (providedBuf.length !== expectedBuf.length) {
+    return null;
+  }
+
+  return crypto.timingSafeEqual(providedBuf, expectedBuf) ? userId : null;
+}
+
+export function getAuthUserIdFromRequest(req: Request): string | null {
+  const cookies = req.cookies as Record<string, unknown> | undefined;
+  const fromCookie = verifySignedAuthToken(cookies?.[AUTH_COOKIE_NAME]);
+  if (fromCookie) {
+    return fromCookie;
+  }
+  return verifySignedAuthToken(req.header('x-briefready-auth'));
+}
+
+export function setAuthTransport(res: Response, userId: string): string {
+  const signedToken = signAuthUserId(userId, env.SESSION_SECRET);
+  const isProd = env.NODE_ENV === 'production';
+  res.cookie(AUTH_COOKIE_NAME, signedToken, {
+    httpOnly: true,
+    sameSite: isProd ? 'none' : 'lax',
+    secure: isProd,
+    maxAge: 30 * 24 * 60 * 60 * 1000,
+    path: '/'
+  });
+  res.setHeader(AUTH_HEADER_NAME, signedToken);
+  return signedToken;
+}
+
+export function clearAuthTransport(res: Response): void {
+  const isProd = env.NODE_ENV === 'production';
+  res.clearCookie(AUTH_COOKIE_NAME, {
+    httpOnly: true,
+    sameSite: isProd ? 'none' : 'lax',
+    secure: isProd,
+    path: '/'
+  });
+  res.setHeader(AUTH_HEADER_NAME, '');
 }
 
 function setSessionTransport(res: Response, signedToken: string): void {
@@ -72,7 +138,16 @@ export function getOrCreateSessionId(req: Request, res: Response): string {
   return sessionId;
 }
 
-export function assertSessionOwner(req: Request, briefSessionId: string): string {
+export function assertSessionOwner(
+  req: Request,
+  briefSessionId: string,
+  briefUserId?: string | null
+): string {
+  const authUserId = getAuthUserIdFromRequest(req);
+  if (authUserId && briefUserId && authUserId === briefUserId) {
+    return getSessionIdFromRequest(req) ?? authUserId;
+  }
+
   const sessionId = getSessionIdFromRequest(req);
   if (!sessionId || sessionId !== briefSessionId) {
     throw new AppError(

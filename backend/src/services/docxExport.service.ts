@@ -438,6 +438,46 @@ export async function buildProjectBriefDocxBuffer(project: WorkspaceProject): Pr
     );
   }
 
+  const changeOrders = brief.changeOrders ?? [];
+  if (changeOrders.length > 0) {
+    children.push(
+      new Paragraph({
+        text: '6. Approved Change-Order Addendum',
+        heading: HeadingLevel.HEADING_1,
+        spacing: { before: 280, after: 120 }
+      })
+    );
+    const coRows = [
+      new TableRow({
+        children: [
+          makeTableCell('CO ID', true),
+          makeTableCell('Title & Scope', true),
+          makeTableCell('Cost / Timeline Impact', true),
+          makeTableCell('Client Sign-Off', true)
+        ]
+      }),
+      ...changeOrders.map(
+        (co) =>
+          new TableRow({
+            children: [
+              makeTableCell(`${co.id} (${co.decision.toUpperCase()})`),
+              makeTableCell(`${co.title}\n${co.scopeItems.map((s) => `• ${s}`).join('\n')}`),
+              makeTableCell(`Cost: ${co.costDelta}\nTimeline: ${co.timelineDelta}`),
+              makeTableCell(
+                `${co.signerName}${co.signerRole ? ` (${co.signerRole})` : ''}\n${new Date(co.signedAt).toLocaleDateString()}`
+              )
+            ]
+          })
+      )
+    ];
+    children.push(
+      new Table({
+        width: { size: 100, type: WidthType.PERCENTAGE },
+        rows: coRows
+      })
+    );
+  }
+
   const doc = new Document({
     sections: [{ children }]
   });

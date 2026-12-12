@@ -321,6 +321,22 @@ export const formattedDocumentSchema = z.object({
   synthesizedAt: z.string()
 });
 
+export const changeOrderRecordSchema = z.object({
+  id: z.string().min(1),
+  code: z.string().min(1),
+  title: z.string().min(1),
+  scopeItems: z.array(z.string().min(1)).default([]),
+  costDelta: z.string().min(1),
+  timelineDelta: z.string().min(1),
+  decision: z.enum(['approved', 'deferred']),
+  signerName: z.string().min(1),
+  signerRole: z.string().min(1),
+  signedAt: z.string(),
+  scopeCheckId: z.string().nullable().optional().default(null)
+});
+
+export type ChangeOrderRecord = z.infer<typeof changeOrderRecordSchema>;
+
 export const auditPayloadSchema = z.object({
   projectType: projectTypeSchema.optional().default('GENERAL'),
   items: z.array(verifiedAuditItemSchema),
@@ -337,7 +353,8 @@ export const auditPayloadSchema = z.object({
   formattedDocument: formattedDocumentSchema.nullable().optional().default(null),
   isLocked: z.boolean().optional(),
   lockedAt: z.string().nullable().optional(),
-  scopeChecks: z.array(scopeCheckResultSchema).optional()
+  scopeChecks: z.array(scopeCheckResultSchema).optional(),
+  changeOrders: z.array(changeOrderRecordSchema).optional().default([])
 });
 
 export const patchBriefSchema = z

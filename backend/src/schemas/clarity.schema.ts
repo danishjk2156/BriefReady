@@ -62,9 +62,8 @@ export const clarityAnswerInputSchema = z.union([
 ]);
 
 export const claritySubmitSchema = z.object({
-  answers: z
-    .array(clarityAnswerInputSchema)
-    .min(1, 'At least one question answer must be submitted.'),
+  answers: z.array(clarityAnswerInputSchema).optional().default([]),
+  decision: z.enum(['approved', 'deferred']).optional(),
   signerName: z.string().trim().max(120).optional(),
   signerRole: z.string().trim().max(120).optional(),
   acknowledged: z.boolean().optional(),

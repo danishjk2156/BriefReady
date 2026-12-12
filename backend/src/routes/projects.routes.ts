@@ -40,6 +40,11 @@ export function createProjectsRouter(deps: {
   );
   router.post('/:projectId/lock', asyncHandler(controller.lockProject));
   router.post('/:projectId/clarity/publish', aiLimiter, asyncHandler(controller.publishClarityLink));
+  router.post('/:projectId/change-orders/publish', asyncHandler(controller.publishChangeOrder));
+  router.get('/:projectId/versions', asyncHandler(controller.listVersions));
+  router.get('/:projectId/versions/compare', asyncHandler(controller.compareVersions));
+  router.post('/:projectId/versions/:version/rollback', asyncHandler(controller.rollbackVersion));
+  router.get('/:projectId/events', asyncHandler(controller.streamEvents));
   router.get('/:projectId/export/docx', asyncHandler(controller.exportDocx));
 
   return router;
