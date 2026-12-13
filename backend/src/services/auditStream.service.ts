@@ -23,6 +23,14 @@ import {
   getRubricDimensionForQuestion
 } from './readinessAndLinter.js';
 import { verifyAuditOutput, type VerifiedAuditResult } from './substringVerifier.js';
+import {
+  buildUrlReferenceOptionPills,
+  extractReferenceUrls,
+  formatInspectedReferenceUrlBlocks,
+  inspectReferenceUrls,
+  type InspectReferenceUrlsOptions,
+  type UrlReferenceSummary
+} from './urlReference.service.js';
 
 const LANGUAGE_NAMES: Record<ClarityLanguage, string> = {
   en: 'English',
@@ -44,7 +52,7 @@ ENGLISH-PIVOT & MULTI-LANGUAGE RULES:
 STRICT ZERO-FABRICATION RULES:
 1. Extract explicit items across the 8 categories: DELIVERABLE, FEATURE, DESIGN, TECHNICAL, CONSTRAINT, DATE, RESPONSIBILITY, RISK.
    - Use TECHNICAL ONLY when the client explicitly specifies tech stack, frameworks, CMS, hosting, APIs, databases, integrations, or performance/security constraints. Technical requirements are strictly optional: NEVER invent technical specs and NEVER emit MISSING technical items when omitted.
-   - When analyzing attached screenshot OCR blocks ([Extracted Text], [Visual Style Summary], [Observed UI & Actions]), NEVER auto-promote unrequested features from [Observed UI & Actions] into CONFIRMED. Only the client's explicit instruction can promote an item to CONFIRMED.
+   - When analyzing attached screenshot OCR blocks ([Extracted Text], [Visual Style Summary], [Observed UI & Actions]) or [Inspected Reference URL: ...] blocks, NEVER auto-promote unrequested features from [Observed UI & Actions] or scraped URL content into CONFIRMED. Only the client's explicit instruction can promote an item to CONFIRMED.
 2. REFERENCE INTENT CLASSIFICATION ("referenceIntent"):
    Whenever the client shares a screenshot, URL, or brand comparison (e.g., "like Airbnb", "like Zomato"), classify HOW they are referring to it into "referenceIntent" ("design_visual" | "specific_feature_or_action" | "layout_or_structure" | "content_or_tone" | "open_ended_etc" | "vague_reference" | "none") and apply the matching Zero-Fabrication rule:
    - "design_visual" (e.g., "take design inspiration from this", "match this color palette/vibe"):
@@ -257,12 +265,19 @@ function normalizeItemsAndOrphanQuestions(
 export async function runStreamingAuditPipeline(
   input: AuditRequest,
   onChunk: (delta: string) => void,
-  runner: StreamingTextRunner = defaultAdaptionClient
+  runner: StreamingTextRunner = defaultAdaptionClient,
+  options?: { urlReferenceOptions?: InspectReferenceUrlsOptions }
 ): Promise<StreamingAuditPipelineResult> {
   const nfcInputMessage = input.rawMessage.normalize('NFC');
   const systemInstruction = buildEnglishPivotSystemInstruction(input.outputLanguage);
 
-  const userPrompt = [
+  const hasUrls = extractReferenceUrls(nfcInputMessage).length > 0;
+  const urlSummaries: UrlReferenceSummary[] = hasUrls
+    ? await inspectReferenceUrls(nfcInputMessage, options?.urlReferenceOptions)
+    : [];
+  const urlContextBlock = formatInspectedReferenceUrlBlocks(urlSummaries);
+
+  const userPromptParts = [
     `Source language hint: ${input.sourceLanguage}`,
     `Target outputLanguage: ${input.outputLanguage}`,
     `Input method: ${input.inputMethod}`,
@@ -270,7 +285,11 @@ export async function runStreamingAuditPipeline(
     `"""`,
     nfcInputMessage,
     `"""`
-  ].join('\n');
+  ];
+  if (urlContextBlock) {
+    userPromptParts.push('', urlContextBlock);
+  }
+  const userPrompt = userPromptParts.join('\n');
 
   const rawText = await runner.streamText(
     {
@@ -315,10 +334,113 @@ export async function runStreamingAuditPipeline(
     ensured.questions,
     parsedAudit.unsettledDecisions
   );
+
+  let finalItems = deduped.items;
+  let finalQuestions = deduped.questions;
+
+  if (urlSummaries.length > 0) {
+    const urlPills = buildUrlReferenceOptionPills(urlSummaries);
+    const scrapedTokens = new Set(
+      urlSummaries
+        .flatMap((s) => [...s.observedFeatures, ...s.observedSections])
+        .flatMap((text) => text.toLowerCase().split(/[^a-z0-9]+/))
+        .filter((w) => w.length > 2)
+    );
+    const rawWithoutUrls = nfcInputMessage.replace(/\bhttps?:\/\/[^\s<>"'`]+/gi, '').toLowerCase();
+    const clientTokens = new Set(rawWithoutUrls.split(/[^a-z0-9]+/).filter((w) => w.length > 2));
+
+    // Zero-Fabrication: never allow scraped URL features/sections to be auto-confirmed
+    finalItems = finalItems.map((item) => {
+      if (item.tier !== 'CONFIRMED') return item;
+      const quoteIsOnlyUrlOrVague =
+        !item.verbatimQuote ||
+        /^https?:\/\/\S+$/i.test(item.verbatimQuote.trim()) ||
+        (parsedAudit.referenceIntent === 'vague_reference' &&
+          /\b(like\s+https?:\/\/|make\s+(?:it|my\s+site)\s+like)\b/i.test(item.verbatimQuote));
+      const labelTokens = item.label.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2);
+      const fromScrapedOnly =
+        labelTokens.length > 0 &&
+        labelTokens.some((t) => scrapedTokens.has(t)) &&
+        !labelTokens.some((t) => clientTokens.has(t));
+
+      if (quoteIsOnlyUrlOrVague || fromScrapedOnly) {
+        return {
+          ...item,
+          value: 'To be confirmed',
+          tier: 'UNCLEAR' as const,
+          confirmationState: 'UNDECIDED' as const
+        };
+      }
+      return item;
+    });
+
+    if (
+      urlPills.length > 0 &&
+      (parsedAudit.referenceIntent === 'vague_reference' || parsedAudit.referenceIntent === 'open_ended_etc')
+    ) {
+      const refQuestionIdx = finalQuestions.findIndex(
+        (q) =>
+          /what specifically should we take|which additional items|is this what you want/i.test(q.question) ||
+          finalItems.some(
+            (it) =>
+              it.id === q.itemId &&
+              it.tier !== 'CONFIRMED' &&
+              /reference|etc|design/i.test(it.label)
+          )
+      );
+
+      if (refQuestionIdx >= 0) {
+        finalQuestions = finalQuestions.map((q, idx) =>
+          idx === refQuestionIdx
+            ? {
+                ...q,
+                question: 'Is this what you want from this reference? Select the sections or features to include:',
+                inputType: 'option_pills' as const,
+                options: urlPills
+              }
+            : q
+        );
+      } else {
+        let targetItem = finalItems.find(
+          (i) => i.tier !== 'CONFIRMED' && /reference|design/i.test(i.label)
+        );
+        if (!targetItem) {
+          targetItem = {
+            id: 'itm_url_ref',
+            category: 'DESIGN',
+            label: 'References Mentioned',
+            value: 'To be confirmed',
+            tier: 'UNCLEAR',
+            confirmationState: 'UNDECIDED',
+            verbatimQuote: urlSummaries[0]?.url ?? null,
+            translatedGloss: null,
+            vagueTerm: null,
+            verifiedOffset: null,
+            matchStatus: 'exact',
+            provenance: { source: 'Original Request', timestamp: auditTimestamp }
+          };
+          finalItems = [...finalItems, targetItem];
+        }
+        finalQuestions = [
+          ...finalQuestions,
+          {
+            id: 'q_url_ref',
+            itemId: targetItem.id,
+            priority: 'HIGH',
+            question: 'Is this what you want from this reference? Select the sections or features to include:',
+            quotedContext: urlSummaries[0]?.url ?? null,
+            inputType: 'option_pills',
+            options: urlPills
+          }
+        ];
+      }
+    }
+  }
+
   const verified: VerifiedAuditResult = {
     ...normalized,
-    items: deduped.items,
-    questions: deduped.questions
+    items: finalItems,
+    questions: finalQuestions
   };
 
   const downgradedLabels = new Set(

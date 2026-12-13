@@ -42,6 +42,14 @@ import {
   getPrimaryRubricDimensionForItem
 } from './readinessAndLinter.js';
 import { verifyQuoteMatch } from './substringVerifier.js';
+import {
+  buildUrlReferenceOptionPills,
+  extractReferenceUrls,
+  formatInspectedReferenceUrlBlocks,
+  inspectReferenceUrls,
+  type InspectReferenceUrlsOptions,
+  type UrlReferenceSummary
+} from './urlReference.service.js';
 
 export const draftPatchOutputSchema = z.object({
   classification: z.enum([
@@ -318,12 +326,20 @@ function findMatchingOpenItem(
 function enforceReferenceBoundariesAndDeduplicate(
   project: WorkspaceProject,
   nfcContent: string,
-  rawPatch: DraftPatchOutput
+  rawPatch: DraftPatchOutput,
+  urlSummaries: UrlReferenceSummary[] = []
 ): DraftPatchOutput {
   const blocks = parseVisionReferenceBlocks(nfcContent);
   const clientInstruction = extractClientInstructionText(nfcContent);
-  const clientTokens = new Set(tokenizeSignificant(clientInstruction));
-  const observedTokens = new Set(tokenizeSignificant(blocks.observedUiAndActions));
+  const clientInstructionWithoutUrls = clientInstruction.replace(/\bhttps?:\/\/[^\s<>"'`]+/gi, '').trim();
+  const clientTokens = new Set(tokenizeSignificant(clientInstructionWithoutUrls));
+  const urlObservedText = urlSummaries
+    .filter((s) => !s.error)
+    .flatMap((s) => [...s.observedFeatures, ...s.observedSections])
+    .join(', ');
+  const combinedObservedText = [blocks.observedUiAndActions, urlObservedText].filter(Boolean).join(', ');
+  const observedTokens = new Set(tokenizeSignificant(combinedObservedText));
+  const urlPills = buildUrlReferenceOptionPills(urlSummaries);
   const openItems = project.briefData.items.filter((i) => i.tier !== 'CONFIRMED' && !i.superseded);
 
   let addItems = [...rawPatch.add_items];
@@ -349,7 +365,7 @@ function enforceReferenceBoundariesAndDeduplicate(
   addItems = dedupedAddItems;
 
   const isUnrequestedObservedFeature = (item: { category: string; label: string; value: string }): boolean => {
-    if (!blocks.observedUiAndActions || item.category !== 'FEATURE') return false;
+    if (!combinedObservedText || (item.category !== 'FEATURE' && item.category !== 'DELIVERABLE')) return false;
     const itemTokens = tokenizeSignificant(item.label);
     if (itemTokens.length === 0) return false;
     const appearsInObserved = itemTokens.some((t) => observedTokens.has(t));
@@ -376,6 +392,19 @@ function enforceReferenceBoundariesAndDeduplicate(
   } else if (rawPatch.reference_intent === 'specific_feature_or_action') {
     addItems = addItems.filter((a) => !(a.tier === 'CONFIRMED' && isUnrequestedObservedFeature(a)));
   } else if (rawPatch.reference_intent === 'vague_reference') {
+    const urlObservedSummary = urlSummaries
+      .filter((s) => !s.error)
+      .map((s) =>
+        [
+          s.title ? `${s.title} (${s.url})` : s.url,
+          s.observedSections.length > 0 ? `Sections: ${s.observedSections.slice(0, 5).join(', ')}` : '',
+          s.observedFeatures.length > 0 ? `Features: ${s.observedFeatures.join(', ')}` : ''
+        ]
+          .filter(Boolean)
+          .join(' — ')
+      )
+      .filter(Boolean)
+      .join('; ');
     const observedSummary =
       [
         blocks.visualStyleSummary && !/not applicable/i.test(blocks.visualStyleSummary)
@@ -383,7 +412,8 @@ function enforceReferenceBoundariesAndDeduplicate(
           : '',
         blocks.observedUiAndActions && !/none visible/i.test(blocks.observedUiAndActions)
           ? `Observed: ${blocks.observedUiAndActions}`
-          : ''
+          : '',
+        urlObservedSummary
       ]
         .filter(Boolean)
         .join(' ')
@@ -414,7 +444,18 @@ function enforceReferenceBoundariesAndDeduplicate(
       });
     }
 
-    if (addQuestions.length === 0) {
+    if (urlPills.length > 0) {
+      addQuestions = [
+        {
+          item_id: '__pending_unclear_ref__',
+          priority: 'HIGH',
+          question: 'Is this what you want from this reference? Select the sections or features to include:',
+          quoted_context: clientInstruction || null,
+          input_type: 'option_pills',
+          options: urlPills
+        }
+      ];
+    } else if (addQuestions.length === 0) {
       addQuestions.push({
         item_id: '__pending_unclear_ref__',
         priority: 'HIGH',
@@ -437,7 +478,18 @@ function enforceReferenceBoundariesAndDeduplicate(
         verbatim_quote: clientInstruction || null
       });
     }
-    if (addQuestions.length === 0) {
+    if (urlPills.length > 0) {
+      addQuestions = [
+        {
+          item_id: '__pending_unclear_etc__',
+          priority: 'MEDIUM',
+          question: 'Is this what you want from this reference? Select any additional sections or features to include:',
+          quoted_context: clientInstruction || null,
+          input_type: 'option_pills',
+          options: urlPills
+        }
+      ];
+    } else if (addQuestions.length === 0) {
       const observedItems = blocks.observedUiAndActions
         ? blocks.observedUiAndActions
             .split(/[,;\n]+/)
@@ -454,6 +506,9 @@ function enforceReferenceBoundariesAndDeduplicate(
         options: [...observedItems.slice(0, 5), 'Only the items I already named']
       });
     }
+  } else if (urlSummaries.length > 0) {
+    // Even if reference_intent is 'none', never auto-confirm scraped URL features not named by client
+    addItems = addItems.filter((a) => !(a.tier === 'CONFIRMED' && isUnrequestedObservedFeature(a)));
   }
 
   return {
@@ -720,6 +775,7 @@ export async function processWorkspaceChatMessage(input: {
   tone?: ScopeReplyTone;
   applyChangeOrder?: boolean;
   llmRunner?: StreamingTextRunner;
+  urlReferenceOptions?: InspectReferenceUrlsOptions;
 }): Promise<ContinuousChatResult> {
   const { project, recentMessages, content, sourceType } = input;
   const runner = input.llmRunner ?? defaultAdaptionClient;
@@ -910,7 +966,8 @@ export async function processWorkspaceChatMessage(input: {
         inputMethod: sourceType === 'dictate' ? 'voice' : sourceType === 'ocr' ? 'attachment' : 'paste'
       },
       () => undefined,
-      runner
+      runner,
+      { urlReferenceOptions: input.urlReferenceOptions }
     );
 
     const nextBriefData = auditPayloadSchema.parse({
@@ -966,6 +1023,13 @@ export async function processWorkspaceChatMessage(input: {
   }
 
   // MODE B: Continuous Draft Patch (brief exists and status === 'draft')
+  const hasUrls = extractReferenceUrls(nfcContent).length > 0;
+  const urlSummaries: UrlReferenceSummary[] = hasUrls
+    ? await inspectReferenceUrls(nfcContent, input.urlReferenceOptions)
+    : [];
+  const urlContextBlock = formatInspectedReferenceUrlBlocks(urlSummaries);
+  const llmNewMessage = urlContextBlock ? `${nfcContent}\n\n${urlContextBlock}` : nfcContent;
+
   let patch: DraftPatchOutput | null = null;
   if (useLlm) {
     try {
@@ -1039,7 +1103,7 @@ RULES:
         input: JSON.stringify({
           currentBrief: compactBrief,
           recentChatTurns: recentHistory,
-          newMessage: nfcContent
+          newMessage: llmNewMessage
         }),
         textFormat: { type: 'json_object' }
       });
@@ -1091,7 +1155,7 @@ RULES:
     }
   }
 
-  patch = enforceReferenceBoundariesAndDeduplicate(project, nfcContent, patch);
+  patch = enforceReferenceBoundariesAndDeduplicate(project, nfcContent, patch, urlSummaries);
 
   const combinedRawMessage = project.rawMessage
     ? `${project.rawMessage}\n\n---\n${nfcContent}`
