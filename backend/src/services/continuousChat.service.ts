@@ -553,6 +553,7 @@ export async function classifyMessageIntent(input: {
   applyChangeOrder?: boolean;
   runner: StreamingTextRunner;
   useLlm?: boolean;
+  recentMessages?: WorkspaceMessage[];
 }): Promise<ChatIntent> {
   const { content, project, sourceType, applyChangeOrder, runner, useLlm } = input;
   const isLocked = project.status === 'locked' || Boolean(project.briefData.isLocked);
@@ -622,12 +623,23 @@ export async function classifyMessageIntent(input: {
     QA_QUESTION_START_REGEX.test(trimmed) ||
     (trimmed.endsWith('?') && trimmed.length < 180 && !/\b(?:can you also|please add|we also need)\b/i.test(trimmed));
 
+  if (
+    /^(?:from\s+)?v\d+\s+(?:to|->|-|and)\s+v\d+\b[?.!\s]*$/i.test(trimmed) ||
+    /\b(?:show|compare|check|see)\s+(?:the\s+)?(?:diff|changes|versions?)\b/i.test(trimmed)
+  ) {
+    return 'chat_qa';
+  }
+
   if (looksLikeQuestion) {
     return 'chat_qa';
   }
 
   if ((useLlm ?? Boolean(env.ADAPTION_API_KEY)) && trimmed.length < 240) {
     try {
+      const recentContext = (input.recentMessages ?? [])
+        .slice(-2)
+        .map((m) => `${m.role}: ${m.content.slice(0, 200)}`)
+        .join('\n');
       const raw = await runner.generateText({
         model: env.ADAPTION_MODEL,
         temperature: 0,
@@ -636,10 +648,10 @@ export async function classifyMessageIntent(input: {
           isLocked ? 'locked' : 'draft'
         }).
 Return JSON ONLY: {"intent":"chat_qa"|"brief_update"|"scope_guard"}.
-- "chat_qa": greetings, small talk, or questions/advice about the brief (e.g. "what's missing?", "summarize risks", "what did we exclude?", "how should I reply?").
+- "chat_qa": greetings, small talk, questions/advice about the brief (e.g. "what's missing?", "summarize risks", "what did we exclude?", "how should I reply?"), version diff/history queries ("show diff", "from v1 to v9"), or short follow-ups to the previous assistant reply.
 - "brief_update": pasted client requirements/emails/WhatsApp messages or instructions to edit the draft brief.
-- "scope_guard": ONLY when project status is locked AND the message is a pasted client request/change ask.`,
-        input: trimmed,
+- "scope_guard": ONLY when project status is locked AND the message is a pasted client request/change ask or new feature/scope addition.`,
+        input: recentContext ? `Recent context:\n${recentContext}\n\nNew message: ${trimmed}` : trimmed,
         textFormat: { type: 'json_object' }
       });
       const cleaned = raw
@@ -1017,7 +1029,8 @@ export async function processWorkspaceChatMessage(input: {
     sourceType,
     applyChangeOrder: input.applyChangeOrder,
     runner,
-    useLlm
+    useLlm,
+    recentMessages
   });
 
   if (intent === 'chat_qa') {
