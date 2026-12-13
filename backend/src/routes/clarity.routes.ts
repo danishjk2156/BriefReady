@@ -1,5 +1,6 @@
 import { Router, type RequestHandler } from 'express';
 import { createClarityController } from '../controllers/clarity.controller.js';
+import { createIdempotencyMiddleware } from '../middleware/idempotency.js';
 import { createClaritySubmitRateLimiter } from '../middleware/rateLimiter.js';
 import { createTurnstileGuard } from '../middleware/securityGuard.js';
 import { type StreamingTextRunner } from '../services/adaptionClient.js';
@@ -14,10 +15,17 @@ export function createClarityRouter(deps: {
   const router = Router();
   const controller = createClarityController(deps.projectRepo, deps.llmRunner);
   const submitLimiter = deps.submitRateLimiter ?? createClaritySubmitRateLimiter();
+  const idempotencyGuard = createIdempotencyMiddleware();
   const turnstileGuard = createTurnstileGuard();
 
   router.get('/:token', asyncHandler(controller.getByToken));
-  router.post('/:token/submit', submitLimiter, turnstileGuard, asyncHandler(controller.submitByToken));
+  router.post(
+    '/:token/submit',
+    submitLimiter,
+    turnstileGuard,
+    idempotencyGuard,
+    asyncHandler(controller.submitByToken)
+  );
 
   return router;
 }

@@ -185,9 +185,9 @@ describe('Phase 15: Round 3 backend features (versions, change orders, auth + mi
     const authToken = regRes.headers['x-briefready-auth'] as string;
     expect(authToken).toBeTruthy();
 
-    // Fresh Device B (no guest cookie from Device A) cannot access without auth
+    // Fresh Device B (no auth cookie/header) gets 401 AUTH_REQUIRED on an owned project
     const unauthDeviceB = await request(app).get(`/api/projects/${projectId}`);
-    expect(unauthDeviceB.status).toBe(403);
+    expect(unauthDeviceB.status).toBe(401);
 
     // Device B with X-BriefReady-Auth header CAN access the migrated project
     const authedDeviceB = await request(app)

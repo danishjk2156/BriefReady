@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { createAuthRateLimiter } from '../middleware/rateLimiter.js';
 import {
   createAuthController,
   type UserRepository
@@ -12,9 +13,10 @@ export function createAuthRouter(deps?: {
 }): Router {
   const router = Router();
   const controller = createAuthController(deps);
+  const authLimiter = createAuthRateLimiter();
 
-  router.post('/register', asyncHandler(controller.register));
-  router.post('/login', asyncHandler(controller.login));
+  router.post('/register', authLimiter, asyncHandler(controller.register));
+  router.post('/login', authLimiter, asyncHandler(controller.login));
   router.post('/logout', asyncHandler(controller.logout));
   router.get('/me', asyncHandler(controller.me));
 

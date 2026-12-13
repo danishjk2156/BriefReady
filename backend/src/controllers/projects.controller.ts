@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { env } from '../config/env.js';
@@ -17,6 +18,7 @@ import {
   sendProjectMessageBodySchema
 } from '../schemas/project.schema.js';
 import { type StreamingTextRunner } from '../services/adaptionClient.js';
+import { defaultUserRepository, type UserRepository } from '../services/auth.service.js';
 import { prepareClarityQuestionList } from '../services/clarityLink.service.js';
 import { translateQuestionsToThreeLanguages } from '../services/clarityTranslation.service.js';
 import { processWorkspaceChatMessage } from '../services/continuousChat.service.js';
@@ -34,6 +36,7 @@ const lockBodySchema = z
 
 export interface ProjectsControllerDeps {
   projectRepo: ProjectRepository;
+  userRepo?: UserRepository;
   streamingRunner: StreamingTextRunner;
 }
 
@@ -42,6 +45,14 @@ export function createProjectsController(deps: ProjectsControllerDeps) {
     sessionId: sessionId ?? getSessionIdFromRequest(req) ?? '',
     userId: getAuthUserIdFromRequest(req)
   });
+
+  const resolveActor = async (req: Request): Promise<{ userId: string | null; name: string }> => {
+    const userId = getAuthUserIdFromRequest(req);
+    if (!userId) return { userId: null, name: 'Guest' };
+    const uRepo = deps.userRepo ?? defaultUserRepository;
+    const user = await uRepo.findById(userId).catch(() => null);
+    return { userId, name: user?.name ?? 'Teammate' };
+  };
 
   return {
     listProjects: async (req: Request, res: Response): Promise<void> => {
@@ -73,15 +84,24 @@ export function createProjectsController(deps: ProjectsControllerDeps) {
       if (!record) {
         throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
       }
-      assertSessionOwner(req, record.sessionId, record.userId);
+      assertSessionOwner(req, record.sessionId, record.userId, record.collaboratorUserIds);
       res.status(200).json(record.project);
     },
 
     patchProject: async (req: Request, res: Response): Promise<void> => {
       const projectId = String(req.params.projectId ?? '');
       const owner = getOwner(req);
+      const actor = await resolveActor(req);
       const patch = patchProjectBodySchema.parse(req.body ?? {});
       const updated = await deps.projectRepo.patchProject(projectId, owner, patch);
+      projectSseHub.emitProjectUpdated({
+        event: 'brief_updated',
+        projectId,
+        version: updated.version,
+        actorName: actor.name,
+        source: 'manual_edit',
+        updatedAt: updated.updatedAt
+      });
       res.status(200).json(updated);
     },
 
@@ -95,8 +115,17 @@ export function createProjectsController(deps: ProjectsControllerDeps) {
     createChat: async (req: Request, res: Response): Promise<void> => {
       const projectId = String(req.params.projectId ?? '');
       const owner = getOwner(req);
+      const actor = await resolveActor(req);
       const body = createChatBodySchema.parse(req.body ?? {});
       const chat = await deps.projectRepo.createChat(projectId, owner, body.title);
+      projectSseHub.emitProjectUpdated({
+        event: 'chat_created',
+        projectId,
+        chatId: chat.id,
+        title: chat.title,
+        actorName: actor.name,
+        updatedAt: chat.updatedAt
+      });
       res.status(201).json(chat);
     },
 
@@ -118,7 +147,7 @@ export function createProjectsController(deps: ProjectsControllerDeps) {
       if (!record) {
         throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
       }
-      assertSessionOwner(req, record.sessionId, record.userId);
+      assertSessionOwner(req, record.sessionId, record.userId, record.collaboratorUserIds);
 
       const chat = record.project.chats.find((c) => c.id === chatId);
       if (!chat) {
@@ -140,6 +169,7 @@ export function createProjectsController(deps: ProjectsControllerDeps) {
         llmRunner: deps.streamingRunner
       });
 
+      const actor = await resolveActor(req);
       const saved = await deps.projectRepo.appendMessagesAndUpdateBrief(owner, {
         projectId,
         chatId,
@@ -147,6 +177,8 @@ export function createProjectsController(deps: ProjectsControllerDeps) {
           role: 'user',
           content: body.content,
           sourceType: body.sourceType,
+          senderUserId: actor.userId,
+          senderName: actor.name,
           artifactMeta: body.attachments?.length ? { attachments: body.attachments } : null
         },
         assistantMessage: {
@@ -157,6 +189,8 @@ export function createProjectsController(deps: ProjectsControllerDeps) {
             version: result.incrementVersion ? record.project.version + 1 : record.project.version,
             changedIds: result.changedIds,
             mode: result.mode,
+            type: result.artifactType,
+            questionIds: result.questionIds,
             intent: result.intent,
             didUpdateBrief: result.didUpdateBrief,
             classification: result.classification,
@@ -169,8 +203,44 @@ export function createProjectsController(deps: ProjectsControllerDeps) {
         nextOutputLanguage: result.nextOutputLanguage,
         nextBriefData: result.nextBriefData,
         incrementVersion: result.incrementVersion,
-        newProvenance: result.newProvenance
+        newProvenance: result.newProvenance,
+        baseVersion: record.project.version,
+        expectedMode: result.mode,
+        changedIds: result.changedIds
       });
+
+      if (saved.userMessage) {
+        projectSseHub.emitProjectUpdated({
+          event: 'message_created',
+          projectId,
+          chatId,
+          messageId: saved.userMessage.id,
+          role: 'user',
+          actorName: actor.name,
+          updatedAt: saved.userMessage.createdAt
+        });
+      }
+      if (saved.assistantMessage) {
+        projectSseHub.emitProjectUpdated({
+          event: 'message_created',
+          projectId,
+          chatId,
+          messageId: saved.assistantMessage.id,
+          role: 'assistant',
+          actorName: 'BriefReady',
+          updatedAt: saved.assistantMessage.createdAt
+        });
+      }
+      if (result.didUpdateBrief) {
+        projectSseHub.emitProjectUpdated({
+          event: 'brief_updated',
+          projectId,
+          version: saved.project.version,
+          actorName: actor.name,
+          source: result.mode,
+          updatedAt: saved.project.updatedAt
+        });
+      }
 
       res.status(200).json({
         userMessage: saved.userMessage,
@@ -187,10 +257,19 @@ export function createProjectsController(deps: ProjectsControllerDeps) {
     lockProject: async (req: Request, res: Response): Promise<void> => {
       const projectId = String(req.params.projectId ?? '');
       const owner = getOwner(req);
+      const actor = await resolveActor(req);
       const parsed = lockBodySchema.parse(req.body ?? {});
       const locked = await deps.projectRepo.lockProject(projectId, owner, {
         waiveCritical: parsed?.waiveCritical,
         waiverReason: parsed?.waiverReason
+      });
+      projectSseHub.emitProjectUpdated({
+        event: 'brief_updated',
+        projectId,
+        version: locked.version,
+        actorName: actor.name,
+        source: 'lock',
+        updatedAt: locked.updatedAt
       });
       res.status(200).json(locked);
     },
@@ -202,7 +281,7 @@ export function createProjectsController(deps: ProjectsControllerDeps) {
       if (!record) {
         throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
       }
-      assertSessionOwner(req, record.sessionId, record.userId);
+      assertSessionOwner(req, record.sessionId, record.userId, record.collaboratorUserIds);
       if (record.project.status === 'locked') {
         throw new AppError(409, 'BASELINE_LOCKED', 'Cannot publish a Clarity Link on a locked project.');
       }
@@ -230,6 +309,10 @@ export function createProjectsController(deps: ProjectsControllerDeps) {
           questions,
           translations,
           reviewedByFreelancer: true
+        },
+        {
+          revokePreviousActive: body.revokePreviousActive,
+          label: body.label
         }
       );
 
@@ -243,13 +326,28 @@ export function createProjectsController(deps: ProjectsControllerDeps) {
       res.status(201).json({ ...link, whatsAppInviteText });
     },
 
+    listClarityLinks: async (req: Request, res: Response): Promise<void> => {
+      const projectId = String(req.params.projectId ?? '');
+      const owner = getOwner(req);
+      const links = await deps.projectRepo.listClarityLinksByProject(projectId, owner);
+      res.status(200).json({ links });
+    },
+
+    revokeClarityLink: async (req: Request, res: Response): Promise<void> => {
+      const projectId = String(req.params.projectId ?? '');
+      const linkId = String(req.params.linkId ?? '');
+      const owner = getOwner(req);
+      const link = await deps.projectRepo.revokeClarityLink(projectId, linkId, owner);
+      res.status(200).json({ link });
+    },
+
     exportDocx: async (req: Request, res: Response): Promise<void> => {
       const projectId = String(req.params.projectId ?? '');
       const record = await deps.projectRepo.getProjectWithOwner(projectId);
       if (!record) {
         throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
       }
-      assertSessionOwner(req, record.sessionId, record.userId);
+      assertSessionOwner(req, record.sessionId, record.userId, record.collaboratorUserIds);
 
       const buffer = await buildProjectBriefDocxBuffer(record.project);
       const slug =
@@ -323,7 +421,7 @@ export function createProjectsController(deps: ProjectsControllerDeps) {
       if (!record) {
         throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
       }
-      assertSessionOwner(req, record.sessionId, record.userId);
+      assertSessionOwner(req, record.sessionId, record.userId, record.collaboratorUserIds);
       const body = publishChangeOrderBodySchema.parse(req.body ?? {});
       if (!deps.projectRepo.publishProjectChangeOrderLink) {
         throw new AppError(501, 'NOT_IMPLEMENTED', 'Change-Order links not supported.');
@@ -367,14 +465,107 @@ export function createProjectsController(deps: ProjectsControllerDeps) {
       res.status(201).json({ ...link, whatsAppInviteText });
     },
 
+    getSyncCursor: async (req: Request, res: Response): Promise<void> => {
+      const projectId = String(req.params.projectId ?? '');
+      const record = await deps.projectRepo.getProjectWithOwner(projectId);
+      if (!record) {
+        throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+      }
+      assertSessionOwner(req, record.sessionId, record.userId, record.collaboratorUserIds);
+
+      if (!deps.projectRepo.getSyncCursor) {
+        throw new AppError(501, 'NOT_IMPLEMENTED', 'Sync cursor not supported.');
+      }
+      const cursor = await deps.projectRepo.getSyncCursor(projectId);
+      if (!cursor) {
+        throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+      }
+
+      const etag = `"${crypto
+        .createHash('sha256')
+        .update(JSON.stringify(cursor))
+        .digest('base64url')}"`;
+
+      res.setHeader('ETag', etag);
+      res.setHeader('Cache-Control', 'no-cache');
+
+      const ifNoneMatch = req.header('if-none-match');
+      if (ifNoneMatch) {
+        const candidates = ifNoneMatch.split(',').map((s) => s.trim().replace(/^W\//, ''));
+        if (candidates.includes(etag) || candidates.includes('*')) {
+          res.status(304).end();
+          return;
+        }
+      }
+
+      res.status(200).json(cursor);
+    },
+
     streamEvents: async (req: Request, res: Response): Promise<void> => {
       const projectId = String(req.params.projectId ?? '');
       const record = await deps.projectRepo.getProjectWithOwner(projectId);
       if (!record) {
         throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
       }
-      assertSessionOwner(req, record.sessionId, record.userId);
+      assertSessionOwner(req, record.sessionId, record.userId, record.collaboratorUserIds);
       projectSseHub.subscribe(projectId, res);
+    },
+
+    createCollaboratorInvite: async (req: Request, res: Response): Promise<void> => {
+      const projectId = String(req.params.projectId ?? '');
+      const owner = getOwner(req);
+      if (!deps.projectRepo.createCollaboratorInvite) {
+        throw new AppError(501, 'NOT_IMPLEMENTED', 'Collaborator invites not supported.');
+      }
+      const invite = await deps.projectRepo.createCollaboratorInvite(projectId, owner, 7);
+      res.status(201).json(invite);
+    },
+
+    joinByInviteToken: async (req: Request, res: Response): Promise<void> => {
+      const token = String(req.params.token ?? '');
+      const userId = getAuthUserIdFromRequest(req);
+      if (!userId) {
+        throw new AppError(
+          401,
+          'AUTH_REQUIRED',
+          'Please sign in or create an account before joining a shared project.'
+        );
+      }
+      if (!deps.projectRepo.joinProjectByInviteToken) {
+        throw new AppError(501, 'NOT_IMPLEMENTED', 'Collaborator invites not supported.');
+      }
+      const project = await deps.projectRepo.joinProjectByInviteToken(token, userId);
+      res.status(200).json({ project, projectId: project.id });
+    },
+
+    listCollaborators: async (req: Request, res: Response): Promise<void> => {
+      const projectId = String(req.params.projectId ?? '');
+      const owner = getOwner(req);
+      if (!deps.projectRepo.listProjectCollaborators) {
+        res.status(200).json({ collaborators: [], canManage: false, isGuestProject: true });
+        return;
+      }
+      const uRepo = deps.userRepo ?? defaultUserRepository;
+      const result = await deps.projectRepo.listProjectCollaborators(
+        projectId,
+        owner,
+        async (uid) => {
+          const u = await uRepo.findById(uid);
+          return u ? { name: u.name, email: u.email } : null;
+        }
+      );
+      res.status(200).json(result);
+    },
+
+    removeCollaborator: async (req: Request, res: Response): Promise<void> => {
+      const projectId = String(req.params.projectId ?? '');
+      const targetUserId = String(req.params.userId ?? '');
+      const owner = getOwner(req);
+      if (!deps.projectRepo.removeProjectCollaborator) {
+        throw new AppError(501, 'NOT_IMPLEMENTED', 'Collaborator removal not supported.');
+      }
+      await deps.projectRepo.removeProjectCollaborator(projectId, targetUserId, owner);
+      res.status(204).send();
     }
   };
 }

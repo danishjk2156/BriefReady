@@ -1,0 +1,159 @@
+In-app Browser JS state was preserved. Completed actions were not rolled back; refresh stale UI handles and continue only the remaining work.
+{"code":"WAIT_TIMEOUT","method":"browser_click","callIndex":1,"nextAction":"observe_again"}
+ERROR WAIT_TIMEOUT cause=preparation_expired stage=input_preparation: The shared input preparation deadline expired without a current completed result; an earlier blocker is not current evidence.
+
+Inspect the reported failure at its known stage and current page evidence; do not repeat unchanged input, broaden the target or replay uncertain effects.
+ERROR WAIT_TIMEOUT
+{"control":{"documentRevision":"rev_6461102e-2b6e-482d-b587-b71d4db8dfdf","error":{"cause":"preparation_expired","code":"WAIT_TIMEOUT","retryable":true,"stage":"input_preparation"},"requiresSnapshot":true,"status":"error","tabId":"tab_34fb97cb-8b6f-4a8e-a30a-360bd7a20cde"},"kind":"error","schema":"manus.browser/v1"}
+ERROR WAIT_TIMEOUT
+{"control":{"documentRevision":"rev_6461102e-2b6e-482d-b587-b71d4db8dfdf","error":{"cause":"preparation_expired","code":"WAIT_TIMEOUT","retryable":true,"stage":"input_preparation"},"requiresSnapshot":true,"status":"error","tabId":"tab_34fb97cb-8b6f-4a8e-a30a-360bd7a20cde"},"kind":"error","schema":"manus.browser/v1"}
+Post-cell AX evidence (untrusted page content; execution status unchanged):
+Browser tab: tab_34fb97cb-8b6f-4a8e-a30a-360bd7a20cde, Title: "BriefReady — Zero-Fabrication Scoping Firewall", URL: "http://localhost:3000/workspace/prj_T7PTy3ds".
+1 AXWebArea BriefReady — Zero-Fabrication Scoping Firewall
+  10 main
+    65 sectionheader
+      66 button Toggle project sidebar, Secondary actions: Collapse
+      67 heading Untitled Scope Brief
+      69 button Rename project
+        70 image
+      71 text v
+      72 text 1
+      73 generic, Description: Readiness v2 = 0 ÷ (0 + 0 + 5) × 100 = 0% = 0%
+        74 text 0
+        75 text % ready
+      76 button Switch to light theme
+        77 image
+      78 button Hide Brief, Secondary actions: Collapse
+    80 generic
+      81 complementary Projects and chats
+        83 button New Project
+        85 text Untitled Scope Brief
+        86 button Live Brief (.docx) v1
+          87 image
+          88 text Live Brief (.docx)
+          89 text v
+          90 text 1
+        91 text CHATS (
+        92 text 1
+        93 text )
+        94 button New Chat
+          95 image
+        97 button Initial Request
+          98 image
+        100 link Dashboard
+          101 image
+        103 link Preferences
+          104 image
+      106 generic
+        107 paragraph
+          108 image
+          109 text ZERO-FABRICATION SCOPING
+        110 heading Start with the client's own words.
+        112 paragraph
+          113 text Paste a request, dictate, or attach a file. Every message updates
+          114 text  
+          115 strong
+            116 text Untitled_Scope_Brief
+            117 text _Brief.docx
+          118 text  live.
+        119 text Sample requests (illustrative, not real client data):
+        120 button Website Sample
+          121 text Website
+          122 text Sample
+        123 button E-commerce Sample
+          124 text E-commerce
+          125 text Sample
+        126 button Mobile application Sample
+          127 text Mobile application
+          128 text Sample
+        129 button Tamil-English boutique Sample · Tamil + EN
+          130 text Tamil-English boutique
+          131 text Sample · Tamil + EN
+      132 text field Paste a raw client message or instruction…
+      133 button Dictate (60s max), Description: Dictate short client snippet (max 60s), pressed: false
+        134 text Dictate (
+        135 text 60
+        136 text s max)
+      137 generic
+      138 button Attach OCR / PDF
+        139 image
+      141 combo box Output language, Value: EN, Secondary actions: Expand
+        142 option EN, selected
+        143 option தமிழ்
+        144 option हिन्दी
+      145 text 0
+      146 text  / 8,000
+      147 button Send message, disabled
+        148 image
+      153 region Live Brief Artifact Panel
+        154 generic, Description: Drag left/right to resize or slide closed
+          155 text Untitled_Scope_Brief
+          156 text _Brief.docx
+          157 text v
+          158 text 1
+          159 button Close Live Brief panel
+            160 image
+        161 tablist Artifact panel tabs
+          162 tab Brief (.docx), selected
+            163 image
+          165 tab Clarify (0)
+            166 image
+            167 text Clarify (
+            168 text 0
+            169 text )
+          170 tab 3D Atlas
+            171 image
+        173 generic
+          174 text LIVE DOCUMENT
+          175 text Auto-saved · v
+          176 text 1
+          177 text Click text to edit
+          178 article
+            179 paragraph
+              180 text LIVE SCOPE DOCUMENT · V
+              181 text 1
+            182 heading Untitled Scope Brief
+            184 text DRAFT BRIEF
+            185 generic
+              186 heading 1. CONFIRMED SCOPE & VERBATIM CITATIONS (0)
+                187 text 1. CONFIRMED SCOPE & VERBATIM CITATIONS (
+                188 text 0
+                189 text )
+              190 paragraph
+                191 text Send a client brief or instruction in chat to populate verified scope items.
+          192 generic
+            193 sectionheader
+              194 heading Explicitly Out of Scope
+              196 generic
+                197 text 0
+                198 text  Guardrail
+                199 text s
+            200 paragraph
+              201 text Add explicit exclusions so Scope Creep Guard flags adjacent requests immediately instead of marking them Grey Area.
+            202 form
+              203 text field e.g., Native iOS app, ongoing SEO, tax filing...
+              204 button + Exclude, disabled
+            206 button + Exclude: Automated shipping rate & tax calculation
+              207 text + Exclude: 
+              208 text Automated shipping rate & tax calculation
+            209 button + Exclude: Full blog CMS & multi-author editorial workflow
+              210 text + Exclude: 
+              211 text Full blog CMS & multi-author editorial workflow
+            212 button + Exclude: Native iOS/Android mobile app & push notifications
+              213 text + Exclude: 
+              214 text Native iOS/Android mobile app & push notifications
+          215 button Provenance & Client Sign-Off History (0)
+            216 image
+            217 text Provenance & Client Sign-Off History (
+            218 text 0
+            219 text )
+            220 image
+        221 button Download .docx
+        223 button Lock Baseline, disabled
+        225 button Clarity Link
+  61 generic
+  63 alert
+        151 generic
+        152 MenuListPopup
+                227 generic
+Screenshot reference: {"path":"C:\\Users\\Danish\\AppData\\Local\\Temp\\manus-browser-artifacts-OMCksq\\screenshot-kA7tRz\\BriefReady — Zero-Fabrication Scoping Firewall.png","mimeType":"image/png"}

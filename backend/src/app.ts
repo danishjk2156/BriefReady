@@ -31,6 +31,7 @@ export interface AppDependencies {
 
 export function createApp(deps: AppDependencies = {}): Express {
   const app = express();
+  app.set('trust proxy', 1);
   const projectRepo = deps.projectRepo ?? defaultProjectRepository;
   const streamingRunner = deps.streamingRunner ?? defaultAdaptionClient;
 
@@ -51,8 +52,15 @@ export function createApp(deps: AppDependencies = {}): Express {
         return callback(null, false);
       },
       credentials: true,
-      allowedHeaders: ['Content-Type', 'Authorization', 'X-BriefReady-Session', 'X-BriefReady-Auth'],
-      exposedHeaders: ['X-BriefReady-Session', 'X-BriefReady-Auth', 'Content-Disposition']
+      allowedHeaders: [
+        'Content-Type',
+        'Authorization',
+        'X-BriefReady-Session',
+        'X-BriefReady-Auth',
+        'Idempotency-Key',
+        'If-None-Match'
+      ],
+      exposedHeaders: ['X-BriefReady-Session', 'X-BriefReady-Auth', 'Content-Disposition', 'ETag']
     })
   );
   app.use(cookieParser());
@@ -78,6 +86,7 @@ export function createApp(deps: AppDependencies = {}): Express {
     '/api/projects',
     createProjectsRouter({
       projectRepo,
+      userRepo: deps.userRepo,
       streamingRunner
     })
   );

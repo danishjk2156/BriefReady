@@ -81,7 +81,15 @@ export default function ProjectWorkspacePage() {
     };
   }, [routeProjectId, router]);
 
-  const { project, error, isLoading, mutate } = useProjectSync(routeProjectId);
+  const {
+    project,
+    error,
+    isLoading,
+    mutate,
+    collaboratorsRevision,
+    messagesRevision,
+    lastSseEvent,
+  } = useProjectSync(routeProjectId);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [activeChatId, setActiveChatId] = useState<string>('');
   const [messages, setMessages] = useState<WorkspaceMessage[]>([]);
@@ -96,6 +104,10 @@ export default function ProjectWorkspacePage() {
   const [isLocking, setIsLocking] = useState(false);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [versionConflict, setVersionConflict] = useState<{
+    latestVersion: number;
+    latestProject?: WorkspaceProject;
+  } | null>(null);
   const lastKnownVersionRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -147,23 +159,41 @@ export default function ProjectWorkspacePage() {
     void refreshProjectsList();
   }, [refreshProjectsList, project?.version, project?.status]);
 
-  // Set default active chat when project loads
+  // Set default active chat when project loads (respecting ?chat=<chatId> deep link)
+  const requestedChatId = searchParams?.get('chat') ?? '';
   useEffect(() => {
     if (!project) return;
+    if (requestedChatId && project.chats.some((c) => c.id === requestedChatId)) {
+      if (activeChatId !== requestedChatId) {
+        setActiveChatId(requestedChatId);
+      }
+      return;
+    }
     if (!activeChatId || !project.chats.some((c) => c.id === activeChatId)) {
       const firstChat = project.chats[0]?.id ?? '';
       setActiveChatId(firstChat);
     }
-  }, [project, activeChatId]);
+  }, [project, activeChatId, requestedChatId]);
 
-  // Load messages for selected chat AND refresh whenever background Clarity sync increments version
+  // Load messages for selected chat AND refresh whenever SSE / Clarity sync increments version or messagesRevision
   useEffect(() => {
     if (!project?.id || !activeChatId) return;
     let cancelled = false;
     apiClient
       .listChatMessages(project.id, activeChatId)
       .then((msgs) => {
-        if (!cancelled) setMessages(msgs);
+        if (!cancelled) {
+          setMessages((prev) => {
+            const seenIds = new Set(msgs.map((m) => m.id));
+            const stillOptimistic = prev.filter(
+              (m) =>
+                m.id.startsWith('optimistic_') &&
+                !seenIds.has(m.id) &&
+                !msgs.some((srv) => srv.role === 'user' && srv.content === m.content)
+            );
+            return [...msgs, ...stillOptimistic];
+          });
+        }
       })
       .catch(() => {
         // ignore transient chat fetch errors
@@ -171,19 +201,38 @@ export default function ProjectWorkspacePage() {
     return () => {
       cancelled = true;
     };
-  }, [project?.id, activeChatId, project?.version]);
+  }, [project?.id, activeChatId, project?.version, messagesRevision]);
 
-  // Notify cleanly when 5s Clarity polling catches client submission
+  // Notify cleanly when teammate SSE update or Clarity Link arrives
+  const lastToastEventRef = useRef<string>('');
+  useEffect(() => {
+    if (!project || !lastSseEvent) return;
+    const key = `${lastSseEvent.event}:${lastSseEvent.version ?? ''}:${lastSseEvent.actorName ?? ''}`;
+    if (lastToastEventRef.current === key) return;
+    lastToastEventRef.current = key;
+    if (
+      lastSseEvent.event === 'brief_updated' &&
+      lastSseEvent.actorName &&
+      lastSseEvent.actorName !== authUser?.name
+    ) {
+      showToast(
+        `Brief updated to v${lastSseEvent.version ?? project.version} by ${lastSseEvent.actorName}`,
+        'info'
+      );
+    }
+  }, [lastSseEvent, project, authUser?.name, showToast]);
+
+  // Notify cleanly when Clarity Link or teammate SSE update arrives
   useEffect(() => {
     if (!project) return;
-    if (
-      lastKnownVersionRef.current !== null &&
-      project.version > lastKnownVersionRef.current &&
-      project.activeClarityLink?.status === 'SUBMITTED'
-    ) {
-      showToast('Client Clarity Link answers synced to Live Brief!', 'success');
-      setIsBriefOpen(true);
-      setPanelTab('brief');
+    if (lastKnownVersionRef.current !== null && project.version > lastKnownVersionRef.current) {
+      if (project.activeClarityLink?.status === 'SUBMITTED') {
+        showToast('Client Clarity Link answers synced to Live Brief!', 'success');
+        setIsBriefOpen(true);
+        setPanelTab('brief');
+      } else {
+        showToast(`Brief updated to v${project.version}.`, 'info');
+      }
     }
     lastKnownVersionRef.current = project.version;
   }, [project, showToast]);
@@ -255,12 +304,16 @@ export default function ProjectWorkspacePage() {
       if (highlightId) flashChanged([highlightId]);
       showToast(successToast, 'success');
     } catch (err) {
-      if (err instanceof ApiError && err.status === 409 && (err.details as { latestProject?: WorkspaceProject })?.latestProject) {
-        const latest = (err.details as { latestProject: WorkspaceProject }).latestProject;
-        await mutate(latest, { revalidate: false });
-        lastKnownVersionRef.current = latest.version;
-        showToast('Brief updated in background — synced latest version.', 'info');
-        return;
+      if (err instanceof ApiError && err.status === 409) {
+        const d = err.details as {
+          latestProject?: WorkspaceProject;
+          error?: { details?: { latestProject?: WorkspaceProject } };
+        };
+        const latest = d?.latestProject ?? d?.error?.details?.latestProject;
+        if (latest) {
+          setVersionConflict({ latestVersion: latest.version, latestProject: latest });
+          return;
+        }
       }
       showToast(err instanceof Error ? err.message : 'Could not save edit.', 'error');
     }
@@ -354,6 +407,35 @@ export default function ProjectWorkspacePage() {
     }
   };
 
+  const handleSelectChat = useCallback(
+    (cid: string) => {
+      setActiveChatId(cid);
+      if (project?.id) {
+        router.replace(`/workspace/${project.id}?chat=${encodeURIComponent(cid)}`);
+      }
+    },
+    [project?.id, router]
+  );
+
+  const handleCopyChatLink = useCallback(
+    async (targetChatId: string) => {
+      if (!project) return;
+      if (!project.userId) {
+        showToast('Sign in first so teammates can access your shared chat link.', 'info');
+        setIsAuthModalOpen(true);
+        return;
+      }
+      const url = `${window.location.origin}/workspace/${project.id}?chat=${encodeURIComponent(targetChatId)}`;
+      try {
+        await navigator.clipboard?.writeText(url);
+        showToast('Chat link copied — teammates must sign in to open.', 'success');
+      } catch {
+        showToast(url, 'info');
+      }
+    },
+    [project, showToast]
+  );
+
   if (routeProjectId === 'new' || isLoading || (!project && !error)) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[var(--bg-canvas)] text-sm text-[var(--text-secondary)]">
@@ -364,35 +446,70 @@ export default function ProjectWorkspacePage() {
   }
 
   if (error || !project) {
+    const isAuthRequired =
+      error instanceof ApiError && (error.status === 401 || error.code === 'AUTH_REQUIRED');
+    const isForbiddenCollab =
+      error instanceof ApiError && error.code === 'FORBIDDEN_COLLABORATOR';
     const isForbiddenSession =
       error instanceof ApiError && (error.status === 403 || error.code === 'FORBIDDEN_SESSION');
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[var(--bg-canvas)] p-6 text-center">
-        <p className="max-w-md text-sm font-semibold text-[var(--danger)]">
-          {isForbiddenSession
-            ? 'This private workspace belongs to another browser session. Sign in to your BriefReady account to access your synced projects across devices, or ask for the Clarity Link.'
-            : error instanceof Error
-              ? error.message
-              : 'Project not found or session expired.'}
-        </p>
-        <div className="flex flex-wrap items-center justify-center gap-2.5">
-          {isForbiddenSession ? (
-            <button
-              type="button"
-              onClick={() => setIsAuthModalOpen(true)}
-              className="rounded-[8px] border border-[var(--brand)] bg-[var(--brand-soft)] px-4 py-2 text-xs font-semibold text-[var(--brand)] transition-colors hover:bg-[var(--brand)] hover:text-[var(--on-brand)]"
-            >
-              Sign in across devices
-            </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => void handleCreateProject()}
-            className="rounded-[8px] bg-[var(--brand)] px-4 py-2 text-xs font-semibold text-[var(--on-brand)]"
-          >
-            Start a New Project
-          </button>
-        </div>
+        {isAuthRequired ? (
+          <div className="max-w-md space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-surface)] p-6">
+            <h1 className="font-serif text-xl font-medium text-[var(--text-primary)]">
+              Sign in to open this shared workspace
+            </h1>
+            <p className="text-xs text-[var(--text-secondary)]">
+              This project is protected. Sign in or create an account to view its shared chat threads and live brief.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIsAuthModalOpen(true)}
+                className="rounded-[8px] bg-[var(--brand)] px-4 py-2 text-xs font-semibold text-[var(--on-brand)] hover:bg-[var(--brand-hover)]"
+              >
+                Sign In / Create Account
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCreateProject()}
+                className="rounded-[8px] border border-[var(--border)] px-4 py-2 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              >
+                Start a New Project
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <p className="max-w-md text-sm font-semibold text-[var(--danger)]">
+              {isForbiddenCollab
+                ? `You're signed in as ${authUser?.email ?? 'your account'}, but you don't have access to this workspace. Ask the project owner for an Invite link.`
+                : isForbiddenSession
+                  ? 'This private workspace belongs to another browser session. Sign in to your BriefReady account to access your synced projects across devices, or ask for the Clarity Link.'
+                  : error instanceof Error
+                    ? error.message
+                    : 'Project not found or session expired.'}
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              {isForbiddenSession && !isForbiddenCollab ? (
+                <button
+                  type="button"
+                  onClick={() => setIsAuthModalOpen(true)}
+                  className="rounded-[8px] border border-[var(--brand)] bg-[var(--brand-soft)] px-4 py-2 text-xs font-semibold text-[var(--brand)] transition-colors hover:bg-[var(--brand)] hover:text-[var(--on-brand)]"
+                >
+                  Sign in across devices
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => void handleCreateProject()}
+                className="rounded-[8px] bg-[var(--brand)] px-4 py-2 text-xs font-semibold text-[var(--on-brand)]"
+              >
+                Start a New Project
+              </button>
+            </div>
+          </>
+        )}
         <AuthModal
           isOpen={isAuthModalOpen}
           onClose={() => setIsAuthModalOpen(false)}
@@ -421,6 +538,33 @@ export default function ProjectWorkspacePage() {
         onRenameProject={(title) => applyInlinePatch({ title }, 'Project renamed.')}
       />
 
+      {versionConflict ? (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-3 border-b border-[var(--warning)]/40 bg-[var(--warning)]/10 px-4 py-2 text-xs text-[var(--text-primary)]"
+        >
+          <span>
+            A teammate updated this brief to <strong>v{versionConflict.latestVersion}</strong>.
+          </span>
+          <button
+            type="button"
+            onClick={async () => {
+              if (versionConflict.latestProject) {
+                await mutate(versionConflict.latestProject, { revalidate: true });
+                lastKnownVersionRef.current = versionConflict.latestProject.version;
+              } else {
+                await mutate();
+              }
+              setVersionConflict(null);
+              showToast(`Loaded v${versionConflict.latestVersion}.`, 'success');
+            }}
+            className="rounded-md bg-[var(--brand)] px-2.5 py-1 text-[11px] font-semibold text-[var(--on-brand)] hover:bg-[var(--brand-hover)]"
+          >
+            Load latest
+          </button>
+        </div>
+      ) : null}
+
       <div className="relative flex h-[calc(100vh-56px)] overflow-hidden sm:h-[calc(100vh-64px)]">
         <ProjectSidebar
           isOpen={isSidebarOpen}
@@ -435,7 +579,8 @@ export default function ProjectWorkspacePage() {
             showToast('Signed out.', 'success');
             await refreshProjectsList();
           }}
-          onSelectChat={(cid) => setActiveChatId(cid)}
+          onSelectChat={handleSelectChat}
+          onCopyChatLink={(cid) => void handleCopyChatLink(cid)}
           onCreateChat={handleCreateChat}
           onCreateProject={handleCreateProject}
           onOpenLiveBrief={() => {
@@ -474,9 +619,12 @@ export default function ProjectWorkspacePage() {
 
         <ChatCanvas
           project={project}
+          activeChatId={activeChatId}
+          currentUserId={authUser?.id ?? null}
           messages={messages}
           isSending={isSending}
           onSendMessage={handleSendMessage}
+          onCopyChatLink={(cid) => void handleCopyChatLink(cid)}
           onOpenArtifactChip={(ids) => {
             setPanelTab('brief');
             setIsBriefOpen(true);
@@ -501,6 +649,9 @@ export default function ProjectWorkspacePage() {
           isPublishingClarity={isPublishingClarity}
           onDownloadDocx={handleDownloadDocx}
           onOpenLockDialog={() => setIsLockDialogOpen(true)}
+          currentUserId={authUser?.id ?? null}
+          collaboratorsRevision={collaboratorsRevision}
+          onOpenAuthModal={() => setIsAuthModalOpen(true)}
           onVersionRestored={async (restored) => {
             await mutate(restored, { revalidate: true });
             lastKnownVersionRef.current = restored.version;

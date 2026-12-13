@@ -516,6 +516,8 @@ export interface MessageArtifactMeta {
   version?: number;
   changedIds?: string[];
   mode?: 'initial_audit' | 'draft_patch' | 'locked_scope_guard' | 'clarity_sync' | 'system' | 'chat_qa';
+  type?: 'clarity_draft_ready';
+  questionIds?: string[];
   intent?: 'chat_qa' | 'brief_update' | 'scope_guard';
   didUpdateBrief?: boolean;
   classification?:
@@ -548,6 +550,8 @@ export interface WorkspaceMessage {
   content: string;
   sourceType: MessageSourceType;
   artifactMeta: MessageArtifactMeta | null;
+  senderUserId?: string | null;
+  senderName?: string | null;
   createdAt: string;
 }
 
@@ -572,6 +576,7 @@ export interface ProjectBriefData {
 
 export interface WorkspaceProject {
   id: string;
+  userId?: string | null;
   title: string;
   status: 'draft' | 'locked';
   version: number;
@@ -627,4 +632,35 @@ export interface AuthResponse {
 
 export interface AuthMeResponse {
   user: AuthUser | null;
+}
+
+export interface ClarityLinkHistoryItem {
+  id: string;
+  token: string;
+  roundNumber: number;
+  label: string | null;
+  status: 'ACTIVE' | 'SUBMITTED' | 'REVOKED' | 'EXPIRED';
+  url: string;
+  questionCount: number;
+  questionLabels: string[];
+  createdAt: string;
+  expiresAt: string;
+  submittedAt: string | null;
+  revokedAt: string | null;
+  signerName: string | null;
+  signerRole: string | null;
+}
+
+export interface ProjectCollaborator {
+  userId: string;
+  name: string;
+  email: string;
+  role: 'owner' | 'editor';
+  joinedAt: string;
+}
+
+export interface ProjectCollaboratorsResponse {
+  collaborators: ProjectCollaborator[];
+  canManage: boolean;
+  isGuestProject: boolean;
 }

@@ -52,6 +52,8 @@ export const messageArtifactMetaSchema = z
     version: z.number().int().positive().optional(),
     changedIds: z.array(z.string()).optional(),
     mode: z.enum(['initial_audit', 'draft_patch', 'locked_scope_guard', 'clarity_sync', 'system', 'chat_qa']).optional(),
+    type: z.enum(['clarity_draft_ready']).optional(),
+    questionIds: z.array(z.string()).optional(),
     intent: z.enum(['chat_qa', 'brief_update', 'scope_guard']).optional(),
     didUpdateBrief: z.boolean().optional(),
     classification: z.enum(['initial_request', 'client_followup', 'freelancer_edit', 'exclusion_note', 'reminder', 'scope_creep', 'chat_qa']).optional(),
@@ -81,6 +83,8 @@ export interface WorkspaceMessage {
   content: string;
   sourceType: MessageSourceType;
   artifactMeta: MessageArtifactMeta;
+  senderUserId?: string | null;
+  senderName?: string | null;
   createdAt: string;
 }
 
@@ -158,8 +162,27 @@ export const sendProjectMessageBodySchema = z.object({
 export type SendProjectMessageBody = z.infer<typeof sendProjectMessageBodySchema>;
 
 export const publishProjectClarityBodySchema = z.object({
-  questions: z.array(clarifyingQuestionSchema).min(1).optional()
+  questions: z.array(clarifyingQuestionSchema).min(1).optional(),
+  revokePreviousActive: z.boolean().optional().default(false),
+  label: z.string().trim().min(1).max(120).optional()
 });
+
+export interface ClarityLinkHistoryItem {
+  id: string;
+  token: string;
+  roundNumber: number;
+  label: string | null;
+  status: 'ACTIVE' | 'SUBMITTED' | 'REVOKED' | 'EXPIRED';
+  url: string;
+  questionCount: number;
+  questionLabels: string[];
+  createdAt: string;
+  expiresAt: string;
+  submittedAt: string | null;
+  revokedAt: string | null;
+  signerName: string | null;
+  signerRole: string | null;
+}
 
 export const publishChangeOrderBodySchema = z.object({
   title: z.string().trim().min(1).max(160),
@@ -199,6 +222,20 @@ export interface BriefVersionDiff {
     toTier: string;
   }>;
   addedExclusions: string[];
+}
+
+export interface ProjectCollaborator {
+  userId: string;
+  name: string;
+  email: string;
+  role: 'owner' | 'editor';
+  joinedAt: string;
+}
+
+export interface ProjectCollaboratorsResponse {
+  collaborators: ProjectCollaborator[];
+  canManage: boolean;
+  isGuestProject: boolean;
 }
 
 export function createEmptyBriefData(): AuditPayload {

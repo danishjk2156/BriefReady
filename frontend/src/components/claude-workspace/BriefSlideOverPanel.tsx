@@ -28,6 +28,7 @@ import type {
 } from '@/types/brief';
 import { BriefDocxView } from './BriefDocxView';
 import { ClarifyEditorTab } from './ClarifyEditorTab';
+import { CollaboratorsPopover } from './CollaboratorsPopover';
 import { VersionDiffDrawer } from './VersionDiffDrawer';
 
 export type SlideOverTab = 'brief' | 'clarify' | 'atlas';
@@ -78,6 +79,9 @@ export interface BriefSlideOverPanelProps {
   ) => Promise<(ActiveClarityLink & { whatsAppInviteText?: string }) | null>;
   onChangeProjectType: (projectType: ProjectType) => Promise<void>;
   onVersionRestored?: (project: WorkspaceProject) => void | Promise<void>;
+  currentUserId?: string | null;
+  collaboratorsRevision?: number;
+  onOpenAuthModal?: () => void;
 }
 
 export function BriefSlideOverPanel({
@@ -100,6 +104,9 @@ export function BriefSlideOverPanel({
   onPublishClarity,
   onChangeProjectType,
   onVersionRestored,
+  currentUserId,
+  collaboratorsRevision = 0,
+  onOpenAuthModal,
 }: BriefSlideOverPanelProps) {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [panelWidthPx, setPanelWidthPx] = useState<number>(DEFAULT_WIDTH_PX);
@@ -404,6 +411,13 @@ export function BriefSlideOverPanel({
               <Link2 className="h-3 w-3" aria-hidden="true" />
               <span className="hidden sm:inline">Clarity Link</span>
             </button>
+
+            <CollaboratorsPopover
+              projectId={project.id}
+              currentUserId={currentUserId}
+              collaboratorsRevision={collaboratorsRevision}
+              onOpenAuthModal={onOpenAuthModal}
+            />
 
             <button
               type="button"

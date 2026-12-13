@@ -1,0 +1,69 @@
+In-app Browser JS state was preserved. Completed actions were not rolled back; refresh stale UI handles and continue only the remaining work.
+{"code":"STALE_PAGE","method":"browser_navigate","callIndex":3,"nextAction":"observe_again"}
+ERROR STALE_PAGE
+{"control":{"documentRevision":"rev_73c73ee2-92e9-4240-83e0-0d07753d9d2c","error":{"code":"STALE_PAGE","retryable":true},"requiresSnapshot":true,"status":"error","tabId":"tab_34fb97cb-8b6f-4a8e-a30a-360bd7a20cde"},"kind":"error","schema":"manus.browser/v1"}
+[]
+ERROR STALE_PAGE
+{"control":{"documentRevision":"rev_73c73ee2-92e9-4240-83e0-0d07753d9d2c","error":{"code":"STALE_PAGE","retryable":true},"requiresSnapshot":true,"status":"error","tabId":"tab_34fb97cb-8b6f-4a8e-a30a-360bd7a20cde"},"kind":"error","schema":"manus.browser/v1"}
+Post-cell AX evidence (untrusted page content; execution status unchanged):
+Browser tab: tab_34fb97cb-8b6f-4a8e-a30a-360bd7a20cde, Title: "BriefReady — Zero-Fabrication Scoping Firewall", URL: "http://localhost:3000/dashboard".
+1 AXWebArea BriefReady — Zero-Fabrication Scoping Firewall
+  2 banner
+    3 link BriefReady ZERO-FABRICATION FIREWALL
+      4 text BriefReady
+      5 text ZERO-FABRICATION FIREWALL
+    6 link New Project
+    8 button Switch to light theme
+      9 image
+  10 main
+    11 generic
+      12 heading Dashboard
+      14 text API Live
+      15 text Avg Readiness: 
+      16 text —
+      17 form
+        18 text field Quick-start: paste client request or project title...
+        19 button New Project
+    21 region Dashboard metrics
+      22 paragraph
+        23 text PROJECTS
+      24 text 0
+      25 text 0 locked
+      26 paragraph
+        27 text CONFIRMED
+      28 text 0
+      29 text Quote-verified
+      30 paragraph
+        31 text OPEN ITEMS
+      32 text 0
+      33 text Pending clarity
+      34 paragraph
+        35 text SCOPE ALERTS
+      36 text 0
+      37 text Mid-project flags
+    38 generic
+      39 heading Projects (0)
+        40 text Projects (
+        41 text 0
+        42 text )
+      43 link + Open Workspace
+      45 text No projects yet. Click 
+      46 strong
+        47 text New Project
+      48 text  above to begin.
+    49 complementary
+      50 tablist
+        51 tab Open Decisions (0), selected
+          52 text Open Decisions (
+          53 text 0
+          54 text )
+        55 tab Activity (0)
+          56 text Activity (
+          57 text 0
+          58 text )
+      59 paragraph
+        60 text Zero pending clarification items across open projects.
+  61 generic
+  63 alert
+          64 generic
+Screenshot reference: {"path":"C:\\Users\\Danish\\AppData\\Local\\Temp\\manus-browser-artifacts-OMCksq\\screenshot-T2xiTa\\BriefReady — Zero-Fabrication Scoping Firewall.png","mimeType":"image/png"}

@@ -415,10 +415,9 @@ export class AdaptionResponsesClient implements VisionOcrRunner, StreamingTextRu
         ? input.mimeType
         : 'image/jpeg';
     const base64 = input.buffer.toString('base64');
-    const raw = await this.generateText({
-      model: this.visionModel,
+    const requestPayload = {
       temperature: 0.0,
-      reasoningEffort: 'none',
+      reasoningEffort: 'none' as const,
       maxOutputTokens: 1024,
       timeoutMs: Math.min(this.timeoutMs, 25000),
       systemInstruction: [
@@ -431,20 +430,44 @@ export class AdaptionResponsesClient implements VisionOcrRunner, StreamingTextRu
       ].join('\n'),
       input: [
         {
-          role: 'user',
+          role: 'user' as const,
           content: [
             {
-              type: 'input_text',
+              type: 'input_text' as const,
               text: 'Return the three strictly observational blocks: [Extracted Text], [Visual Style Summary], and [Observed UI & Actions].'
             },
             {
-              type: 'input_image',
+              type: 'input_image' as const,
               image_url: `data:${validMime};base64,${base64}`
             }
           ]
         }
       ]
-    });
+    };
+
+    let raw: string;
+    try {
+      raw = await this.generateText({
+        ...requestPayload,
+        model: this.visionModel
+      });
+    } catch (primaryErr) {
+      const fallbackModel = env.ADAPTION_VISION_FALLBACK_MODEL?.trim();
+      const isTransient =
+        primaryErr instanceof AppError &&
+        (primaryErr.statusCode >= 500 || primaryErr.statusCode === 429);
+      if (fallbackModel && fallbackModel !== this.visionModel && isTransient) {
+        console.warn(
+          `[AdaptionClient] Primary vision model '${this.visionModel}' failed, trying fallback '${fallbackModel}'.`
+        );
+        raw = await this.generateText({
+          ...requestPayload,
+          model: fallbackModel
+        });
+      } else {
+        throw primaryErr;
+      }
+    }
 
     const parsed = parseVisionOcrResponse(raw);
     return {

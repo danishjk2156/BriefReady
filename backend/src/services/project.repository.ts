@@ -24,8 +24,10 @@ import {
   createEmptyBriefData,
   type BriefVersionSnapshot,
   type BriefVersionSummary,
+  type ClarityLinkHistoryItem,
   type ClarityReceiptEntry,
   type PatchProjectBody,
+  type ProjectCollaborator,
   type ProjectSummary,
   type WorkspaceChat,
   type WorkspaceMessage,
@@ -49,13 +51,38 @@ function normalizeOwner(owner: OwnerInput): { sessionId: string; userId: string 
 }
 
 function isOwnerMatch(
-  record: { sessionId: string; userId?: string | null },
+  record: { sessionId: string; userId?: string | null; collaboratorUserIds?: string[] },
   owner: OwnerInput
 ): boolean {
   const { sessionId, userId } = normalizeOwner(owner);
-  if (userId && record.userId && record.userId === userId) return true;
-  if (sessionId && record.sessionId === sessionId) return true;
-  return false;
+  if (record.userId) {
+    if (!userId) return false;
+    return record.userId === userId || Boolean(record.collaboratorUserIds?.includes(userId));
+  }
+  return Boolean(sessionId && record.sessionId === sessionId);
+}
+
+function assertOwnerAccess(
+  record: { sessionId: string; userId?: string | null; collaboratorUserIds?: string[] },
+  owner: OwnerInput
+): void {
+  const { sessionId, userId } = normalizeOwner(owner);
+  if (record.userId) {
+    if (!userId) {
+      throw new AppError(401, 'AUTH_REQUIRED', 'Please sign in to access this shared workspace.');
+    }
+    if (record.userId === userId || record.collaboratorUserIds?.includes(userId)) {
+      return;
+    }
+    throw new AppError(
+      403,
+      'FORBIDDEN_COLLABORATOR',
+      'You do not have collaborator access to this workspace.'
+    );
+  }
+  if (!sessionId || record.sessionId !== sessionId) {
+    throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+  }
 }
 
 export interface ChangeOrderTranslatedVariant {
@@ -169,6 +196,110 @@ export interface AppendChatMessagesInput {
   nextBriefData?: AuditPayload;
   incrementVersion?: boolean;
   newProvenance?: Array<Omit<ProvenanceEntry, 'id' | 'createdAt'>>;
+  baseVersion?: number;
+  expectedMode?: 'initial_audit' | 'draft_patch' | 'locked_scope_guard' | 'chat_qa';
+  changedIds?: string[];
+}
+
+function mergeConcurrentBriefData(
+  fresh: AuditPayload,
+  proposed: AuditPayload,
+  changedIds: string[]
+): AuditPayload {
+  const changedSet = new Set(changedIds);
+  const freshById = new Map(fresh.items.map((item) => [item.id, item]));
+  const mergedMap = new Map(fresh.items.map((item) => [item.id, item]));
+
+  for (const item of proposed.items) {
+    const existing = freshById.get(item.id);
+    if (!existing) {
+      mergedMap.set(item.id, item);
+      continue;
+    }
+    if (changedSet.has(item.id)) {
+      // Never downgrade an item that was concurrently confirmed (e.g. via Clarity Link)
+      if (existing.tier === 'CONFIRMED' && item.tier !== 'CONFIRMED') {
+        continue;
+      }
+      mergedMap.set(item.id, item);
+    }
+  }
+
+  const mergedItems = Array.from(mergedMap.values());
+  const confirmedIds = new Set(
+    mergedItems.filter((i) => i.tier === 'CONFIRMED').map((i) => i.id)
+  );
+
+  const questionMap = new Map<string, ClarifyingQuestion>();
+  for (const q of fresh.questions) {
+    if (!confirmedIds.has(q.itemId)) {
+      questionMap.set(q.itemId, q);
+    }
+  }
+  for (const q of proposed.questions) {
+    if (!confirmedIds.has(q.itemId) && !questionMap.has(q.itemId)) {
+      questionMap.set(q.itemId, q);
+    }
+  }
+
+  const mergedExclusions = Array.from(
+    new Set([...(fresh.explicitExclusions ?? []), ...(proposed.explicitExclusions ?? [])])
+  );
+  const mergedVague = Array.from(
+    new Set([...(fresh.vagueTerms ?? []), ...(proposed.vagueTerms ?? [])])
+  );
+  const mergedUnsettled = Array.from(
+    new Set([...(fresh.unsettledDecisions ?? []), ...(proposed.unsettledDecisions ?? [])])
+  );
+
+  const scopeCheckMap = new Map((fresh.scopeChecks ?? []).map((sc) => [sc.checkedAt, sc]));
+  for (const sc of proposed.scopeChecks ?? []) {
+    if (!scopeCheckMap.has(sc.checkedAt)) scopeCheckMap.set(sc.checkedAt, sc);
+  }
+
+  const collisionMap = new Map((fresh.collisions ?? []).map((c) => [c.id, c]));
+  for (const c of proposed.collisions ?? []) {
+    if (!collisionMap.has(c.id)) collisionMap.set(c.id, c);
+  }
+
+  const projectType = proposed.projectType ?? fresh.projectType ?? 'GENERAL';
+  const evalResult = evaluateRubricAndLint({
+    items: mergedItems,
+    acceptanceCriteria: fresh.acceptanceCriteria ?? [],
+    existingCollisions: Array.from(collisionMap.values()),
+    projectType
+  });
+
+  const mergedQuestions = selectOpenQuestionsForBrief(
+    mergedItems,
+    Array.from(questionMap.values())
+  );
+
+  return {
+    ...fresh,
+    ...proposed,
+    projectType,
+    items: mergedItems,
+    questions: mergedQuestions,
+    explicitExclusions: mergedExclusions,
+    vagueTerms: mergedVague,
+    unsettledDecisions: mergedUnsettled,
+    scopeChecks: Array.from(scopeCheckMap.values()),
+    changeOrders: fresh.changeOrders ?? proposed.changeOrders,
+    formattedDocument: fresh.formattedDocument ?? proposed.formattedDocument,
+    rubricCoverage: evalResult.rubricCoverage,
+    collisions: evalResult.collisions,
+    readinessBreakdown: evalResult.readinessBreakdown
+  };
+}
+
+export interface ProjectSyncCursor {
+  version: number;
+  status: 'draft' | 'locked';
+  updatedAt: string;
+  latestMessageId: string | null;
+  collaboratorCount: number;
+  activeClarityCount: number;
 }
 
 export interface ProjectRepository {
@@ -184,7 +315,28 @@ export interface ProjectRepository {
   }): Promise<WorkspaceProject>;
   getProjectWithOwner(
     projectId: string
-  ): Promise<{ sessionId: string; userId?: string | null; project: WorkspaceProject } | null>;
+  ): Promise<{
+    sessionId: string;
+    userId?: string | null;
+    collaboratorUserIds?: string[];
+    project: WorkspaceProject;
+  } | null>;
+  createCollaboratorInvite?(
+    projectId: string,
+    owner: OwnerInput,
+    ttlDays?: number
+  ): Promise<{ token: string; url: string; expiresAt: string }>;
+  joinProjectByInviteToken?(token: string, userId: string): Promise<WorkspaceProject>;
+  listProjectCollaborators?(
+    projectId: string,
+    owner: OwnerInput,
+    resolveUser?: (userId: string) => Promise<{ name: string; email: string } | null>
+  ): Promise<{ collaborators: ProjectCollaborator[]; canManage: boolean; isGuestProject: boolean }>;
+  removeProjectCollaborator?(
+    projectId: string,
+    targetUserId: string,
+    owner: OwnerInput
+  ): Promise<void>;
   patchProject(
     projectId: string,
     sessionId: OwnerInput,
@@ -230,8 +382,18 @@ export interface ProjectRepository {
     projectId: string,
     sessionId: OwnerInput,
     ttlDays: number,
-    scopedPayload: ScopedClarityPayload
+    scopedPayload: ScopedClarityPayload,
+    options?: { revokePreviousActive?: boolean; label?: string }
   ): Promise<ActiveClarityLinkSummary>;
+  listClarityLinksByProject(
+    projectId: string,
+    owner: OwnerInput
+  ): Promise<ClarityLinkHistoryItem[]>;
+  revokeClarityLink(
+    projectId: string,
+    linkId: string,
+    owner: OwnerInput
+  ): Promise<ClarityLinkHistoryItem>;
   publishProjectChangeOrderLink(
     projectId: string,
     owner: OwnerInput,
@@ -245,6 +407,7 @@ export interface ProjectRepository {
     answers: NormalizedClarityAnswer[],
     meta?: ClaritySubmitMeta
   ): Promise<ClaritySubmitResult>;
+  getSyncCursor?(projectId: string): Promise<ProjectSyncCursor | null>;
   updateFormattedDocument?(
     projectId: string,
     buildFn: (project: WorkspaceProject) => Promise<FormattedDocument>
@@ -587,6 +750,7 @@ interface StoredProjectRecord {
   id: string;
   sessionId: string;
   userId?: string | null;
+  collaboratorUserIds?: string[];
   title: string;
   status: 'draft' | 'locked';
   version: number;
@@ -609,7 +773,16 @@ interface StoredProjectClarityLink {
   clientAnswers: StoredClientAnswersEnvelope | NormalizedClarityAnswer[] | null;
   expiresAt: string;
   submittedAt: string | null;
+  revokedAt?: string | null;
+  label?: string | null;
   createdAt: string;
+}
+
+interface StoredCollaboratorInvite {
+  token: string;
+  projectId: string;
+  createdBy: string | null;
+  expiresAt: string;
 }
 
 interface ProjectDiskStore {
@@ -619,6 +792,8 @@ interface ProjectDiskStore {
   links: Record<string, StoredProjectClarityLink>;
   provenance: Record<string, ProvenanceEntry[]>;
   versions?: Record<string, BriefVersionSnapshot[]>;
+  collaborators?: Record<string, string[]>;
+  invites?: Record<string, StoredCollaboratorInvite>;
   provCounter: number;
 }
 
@@ -775,14 +950,142 @@ export class InMemoryProjectRepository implements ProjectRepository {
 
   public async getProjectWithOwner(
     projectId: string
-  ): Promise<{ sessionId: string; userId?: string | null; project: WorkspaceProject } | null> {
+  ): Promise<{
+    sessionId: string;
+    userId?: string | null;
+    collaboratorUserIds?: string[];
+    project: WorkspaceProject;
+  } | null> {
     const record = this.store.projects[projectId];
     if (!record) return null;
     return {
       sessionId: record.sessionId,
       userId: record.userId ?? null,
+      collaboratorUserIds: record.collaboratorUserIds ?? [],
       project: this.assemble(record)
     };
+  }
+
+  public async createCollaboratorInvite(
+    projectId: string,
+    owner: OwnerInput,
+    ttlDays = 7
+  ): Promise<{ token: string; url: string; expiresAt: string }> {
+    const existing = this.store.projects[projectId];
+    if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+    if (!isOwnerMatch(existing, owner)) {
+      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+    }
+    const token = crypto.randomBytes(24).toString('base64url');
+    const expiresAt = new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000).toISOString();
+    const { userId } = normalizeOwner(owner);
+    this.store.invites = this.store.invites ?? {};
+    this.store.invites[token] = {
+      token,
+      projectId,
+      createdBy: userId,
+      expiresAt
+    };
+    this.persist();
+    return {
+      token,
+      url: `${env.PUBLIC_APP_URL.replace(/\/$/, '')}/workspace/join/${token}`,
+      expiresAt
+    };
+  }
+
+  public async joinProjectByInviteToken(token: string, userId: string): Promise<WorkspaceProject> {
+    const invite = this.store.invites?.[token];
+    if (!invite) {
+      throw new AppError(404, 'INVITE_NOT_FOUND', 'Collaborator invite link was not found.');
+    }
+    if (Date.now() >= new Date(invite.expiresAt).getTime()) {
+      throw new AppError(410, 'INVITE_EXPIRED', 'This collaborator invite link has expired.');
+    }
+    const project = this.store.projects[invite.projectId];
+    if (!project) {
+      throw new AppError(404, 'PROJECT_NOT_FOUND', 'Target project no longer exists.');
+    }
+    project.collaboratorUserIds = project.collaboratorUserIds ?? [];
+    if (!project.collaboratorUserIds.includes(userId) && project.userId !== userId) {
+      project.collaboratorUserIds.push(userId);
+      this.persist();
+      projectSseHub.emitProjectUpdated({
+        event: 'collaborators_updated',
+        projectId: project.id,
+        version: project.version,
+        updatedAt: new Date().toISOString()
+      });
+    }
+    return this.assemble(project);
+  }
+
+  public async listProjectCollaborators(
+    projectId: string,
+    owner: OwnerInput,
+    resolveUser?: (userId: string) => Promise<{ name: string; email: string } | null>
+  ): Promise<{ collaborators: ProjectCollaborator[]; canManage: boolean; isGuestProject: boolean }> {
+    const existing = this.store.projects[projectId];
+    if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+    if (!isOwnerMatch(existing, owner)) {
+      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+    }
+    if (!existing.userId) {
+      return { collaborators: [], canManage: false, isGuestProject: true };
+    }
+
+    const { userId: callerUserId } = normalizeOwner(owner);
+    const canManage = Boolean(callerUserId && existing.userId === callerUserId);
+
+    const collaborators: ProjectCollaborator[] = [];
+    const ownerInfo = resolveUser ? await resolveUser(existing.userId) : null;
+    collaborators.push({
+      userId: existing.userId,
+      name: ownerInfo?.name ?? 'Project Owner',
+      email: ownerInfo?.email ?? '',
+      role: 'owner',
+      joinedAt: existing.createdAt
+    });
+
+    for (const collabId of existing.collaboratorUserIds ?? []) {
+      if (collabId === existing.userId) continue;
+      const info = resolveUser ? await resolveUser(collabId) : null;
+      collaborators.push({
+        userId: collabId,
+        name: info?.name ?? 'Collaborator',
+        email: info?.email ?? '',
+        role: 'editor',
+        joinedAt: existing.updatedAt
+      });
+    }
+
+    return { collaborators, canManage, isGuestProject: false };
+  }
+
+  public async removeProjectCollaborator(
+    projectId: string,
+    targetUserId: string,
+    owner: OwnerInput
+  ): Promise<void> {
+    const existing = this.store.projects[projectId];
+    if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+    const { userId: callerUserId } = normalizeOwner(owner);
+    if (!callerUserId || existing.userId !== callerUserId) {
+      throw new AppError(403, 'FORBIDDEN_OWNER_ONLY', 'Only the project owner can remove collaborators.');
+    }
+    if (targetUserId === existing.userId) {
+      throw new AppError(400, 'CANNOT_REMOVE_OWNER', 'The project owner cannot remove themselves.');
+    }
+    existing.collaboratorUserIds = (existing.collaboratorUserIds ?? []).filter(
+      (id) => id !== targetUserId
+    );
+    this.persist();
+    projectSseHub.emitProjectUpdated({
+      event: 'collaborators_updated',
+      projectId,
+      version: existing.version,
+      updatedAt: new Date().toISOString()
+    });
   }
 
   public async patchProject(
@@ -792,9 +1095,7 @@ export class InMemoryProjectRepository implements ProjectRepository {
   ): Promise<WorkspaceProject> {
     const existing = this.store.projects[projectId];
     if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
-    if (!isOwnerMatch(existing, sessionId)) {
-      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
-    }
+    assertOwnerAccess(existing, sessionId);
     if (existing.status === 'locked' || existing.briefData.isLocked) {
       throw new AppError(
         409,
@@ -837,9 +1138,7 @@ export class InMemoryProjectRepository implements ProjectRepository {
   public async deleteProject(projectId: string, sessionId: OwnerInput): Promise<void> {
     const existing = this.store.projects[projectId];
     if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
-    if (!isOwnerMatch(existing, sessionId)) {
-      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
-    }
+    assertOwnerAccess(existing, sessionId);
     delete this.store.projects[projectId];
     delete this.store.provenance[projectId];
     if (this.store.versions) delete this.store.versions[projectId];
@@ -862,9 +1161,7 @@ export class InMemoryProjectRepository implements ProjectRepository {
   ): Promise<WorkspaceChat> {
     const existing = this.store.projects[projectId];
     if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
-    if (!isOwnerMatch(existing, sessionId)) {
-      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
-    }
+    assertOwnerAccess(existing, sessionId);
     const now = new Date().toISOString();
     const chat: WorkspaceChat = {
       id: `cht_${crypto.randomBytes(6).toString('base64url')}`,
@@ -887,9 +1184,7 @@ export class InMemoryProjectRepository implements ProjectRepository {
   ): Promise<WorkspaceMessage[]> {
     const existing = this.store.projects[projectId];
     if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
-    if (!isOwnerMatch(existing, sessionId)) {
-      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
-    }
+    assertOwnerAccess(existing, sessionId);
     const chat = this.store.chats[chatId];
     if (!chat || chat.projectId !== projectId) {
       throw new AppError(404, 'CHAT_NOT_FOUND', `Chat '${chatId}' not found in project '${projectId}'.`);
@@ -903,8 +1198,16 @@ export class InMemoryProjectRepository implements ProjectRepository {
   ) {
     const existing = this.store.projects[input.projectId];
     if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${input.projectId}' not found.`);
-    if (!isOwnerMatch(existing, sessionId)) {
-      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+    assertOwnerAccess(existing, sessionId);
+    if (
+      (input.expectedMode === 'initial_audit' || input.expectedMode === 'draft_patch') &&
+      existing.status === 'locked'
+    ) {
+      throw new AppError(
+        409,
+        'BASELINE_LOCKED',
+        'Baseline was locked while this request was being processed.'
+      );
     }
     const chat = this.store.chats[input.chatId];
     if (!chat || chat.projectId !== input.projectId) {
@@ -924,6 +1227,8 @@ export class InMemoryProjectRepository implements ProjectRepository {
         content: m.content,
         sourceType: m.sourceType,
         artifactMeta: m.artifactMeta ?? null,
+        senderUserId: m.senderUserId ?? null,
+        senderName: m.senderName ?? null,
         createdAt: m.createdAt ?? new Date().toISOString()
       };
       list.push(created);
@@ -939,7 +1244,12 @@ export class InMemoryProjectRepository implements ProjectRepository {
     if (input.nextTitle) existing.title = input.nextTitle;
     if (input.nextRawMessage !== undefined) existing.rawMessage = input.nextRawMessage;
     if (input.nextOutputLanguage) existing.outputLanguage = input.nextOutputLanguage;
-    if (input.nextBriefData) existing.briefData = input.nextBriefData;
+    if (input.nextBriefData) {
+      existing.briefData =
+        input.baseVersion !== undefined && existing.version !== input.baseVersion
+          ? mergeConcurrentBriefData(existing.briefData, input.nextBriefData, input.changedIds ?? [])
+          : input.nextBriefData;
+    }
     if (input.incrementVersion) existing.version += 1;
     if (input.newProvenance && input.newProvenance.length > 0) {
       const logs = this.store.provenance[input.projectId] ?? [];
@@ -972,9 +1282,7 @@ export class InMemoryProjectRepository implements ProjectRepository {
   ): Promise<WorkspaceProject> {
     const existing = this.store.projects[projectId];
     if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
-    if (!isOwnerMatch(existing, sessionId)) {
-      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
-    }
+    assertOwnerAccess(existing, sessionId);
 
     const now = new Date().toISOString();
     const logs = this.store.provenance[projectId] ?? [];
@@ -992,6 +1300,7 @@ export class InMemoryProjectRepository implements ProjectRepository {
     for (const link of Object.values(this.store.links)) {
       if (link.projectId === projectId && link.status === 'ACTIVE') {
         link.status = 'REVOKED';
+        link.revokedAt = now;
       }
     }
 
@@ -1108,17 +1417,20 @@ export class InMemoryProjectRepository implements ProjectRepository {
     projectId: string,
     sessionId: OwnerInput,
     ttlDays: number,
-    scopedPayload: ScopedClarityPayload
+    scopedPayload: ScopedClarityPayload,
+    options?: { revokePreviousActive?: boolean; label?: string }
   ): Promise<ActiveClarityLinkSummary> {
     const existing = this.store.projects[projectId];
     if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
-    if (!isOwnerMatch(existing, sessionId)) {
-      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
-    }
+    assertOwnerAccess(existing, sessionId);
 
-    for (const link of Object.values(this.store.links)) {
-      if (link.projectId === projectId && link.status === 'ACTIVE') {
-        link.status = 'REVOKED';
+    const now = new Date().toISOString();
+    if (options?.revokePreviousActive) {
+      for (const link of Object.values(this.store.links)) {
+        if (link.projectId === projectId && (link.linkType ?? 'clarity') === 'clarity' && link.status === 'ACTIVE') {
+          link.status = 'REVOKED';
+          link.revokedAt = now;
+        }
       }
     }
 
@@ -1127,12 +1439,15 @@ export class InMemoryProjectRepository implements ProjectRepository {
     this.store.links[token] = {
       token,
       projectId,
+      linkType: 'clarity',
       status: 'ACTIVE',
       scopedQuestions: structuredClone(scopedPayload),
       clientAnswers: null,
       expiresAt,
       submittedAt: null,
-      createdAt: new Date().toISOString()
+      revokedAt: null,
+      label: options?.label ?? null,
+      createdAt: now
     };
     this.persist();
 
@@ -1146,6 +1461,82 @@ export class InMemoryProjectRepository implements ProjectRepository {
       submittedAt: null,
       questionCount: scopedPayload.questions.length
     };
+  }
+
+  private toHistoryItem(link: StoredProjectClarityLink, roundNumber: number): ClarityLinkHistoryItem {
+    const effectiveStatus: ClarityLinkHistoryItem['status'] =
+      link.status === 'ACTIVE' && Date.now() >= new Date(link.expiresAt).getTime()
+        ? 'EXPIRED'
+        : link.status;
+    const envAns = link.clientAnswers ? unwrapClientAnswersEnvelope(link.clientAnswers) : null;
+    const qs = link.scopedQuestions?.questions ?? [];
+    return {
+      id: link.token,
+      token: link.token,
+      roundNumber,
+      label: link.label ?? null,
+      status: effectiveStatus,
+      url: buildClarityUrl(link.token),
+      questionCount: qs.length,
+      questionLabels: qs.slice(0, 4).map((q) => q.question),
+      createdAt: link.createdAt,
+      expiresAt: link.expiresAt,
+      submittedAt: link.submittedAt,
+      revokedAt: link.revokedAt ?? null,
+      signerName: envAns?.signerName ?? null,
+      signerRole: envAns?.signerRole ?? null
+    };
+  }
+
+  public async listClarityLinksByProject(
+    projectId: string,
+    owner: OwnerInput
+  ): Promise<ClarityLinkHistoryItem[]> {
+    const existing = this.store.projects[projectId];
+    if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+    if (!isOwnerMatch(existing, owner)) {
+      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+    }
+    const chronological = Object.values(this.store.links)
+      .filter((l) => l.projectId === projectId && (l.linkType ?? 'clarity') === 'clarity')
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
+    return chronological
+      .map((link, idx) => this.toHistoryItem(link, idx + 1))
+      .reverse();
+  }
+
+  public async revokeClarityLink(
+    projectId: string,
+    linkId: string,
+    owner: OwnerInput
+  ): Promise<ClarityLinkHistoryItem> {
+    const existing = this.store.projects[projectId];
+    if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+    if (!isOwnerMatch(existing, owner)) {
+      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+    }
+    const link = this.store.links[linkId];
+    if (!link || link.projectId !== projectId) {
+      throw new AppError(404, 'CLARITY_LINK_NOT_FOUND', 'Clarity Link was not found.');
+    }
+    if (link.status === 'SUBMITTED') {
+      throw new AppError(
+        409,
+        'LINK_ALREADY_SUBMITTED',
+        'Cannot revoke a Clarity Link that has already been submitted.'
+      );
+    }
+    if (link.status === 'ACTIVE') {
+      link.status = 'REVOKED';
+      link.revokedAt = new Date().toISOString();
+      this.persist();
+    }
+    const chronological = Object.values(this.store.links)
+      .filter((l) => l.projectId === projectId && (l.linkType ?? 'clarity') === 'clarity')
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const roundNumber = Math.max(1, chronological.findIndex((l) => l.token === link.token) + 1);
+    return this.toHistoryItem(link, roundNumber);
   }
 
   public async publishProjectChangeOrderLink(
@@ -1281,9 +1672,16 @@ export class InMemoryProjectRepository implements ProjectRepository {
     if (link.status === 'SUBMITTED') {
       throw new AppError(409, 'LINK_ALREADY_SUBMITTED', 'This Clarity Link has already been submitted.');
     }
+    if (new Date(link.expiresAt).getTime() <= Date.now()) {
+      link.status = 'EXPIRED';
+      this.persist();
+      throw new AppError(410, 'CLARITY_EXPIRED', 'This Clarity Link has expired.');
+    }
     const project = this.store.projects[link.projectId];
     if (!project) throw new AppError(404, 'PROJECT_NOT_FOUND', 'Parent project no longer exists.');
 
+    // Claim link atomically before running side effects
+    link.status = 'SUBMITTED';
     const linkType = link.linkType ?? 'clarity';
     const submittedAt = new Date().toISOString();
     const logs = this.store.provenance[project.id] ?? [];
@@ -1402,6 +1800,7 @@ export class InMemoryProjectRepository implements ProjectRepository {
       if (q) matched.push({ ...ans, questionId: q.id, itemId: q.itemId, resolvedItemId: q.itemId });
     }
     if (matched.length === 0) {
+      link.status = 'ACTIVE';
       throw new AppError(400, 'INVALID_CLARITY_ANSWERS', 'No matching questions found.');
     }
 
@@ -1496,6 +1895,43 @@ export class InMemoryProjectRepository implements ProjectRepository {
     };
     this.persist();
   }
+
+  public async getSyncCursor(projectId: string): Promise<ProjectSyncCursor | null> {
+    const project = this.store.projects[projectId];
+    if (!project) return null;
+
+    const chatIds = Object.values(this.store.chats)
+      .filter((c) => c.projectId === projectId)
+      .map((c) => c.id);
+    let latestMessage: WorkspaceMessage | null = null;
+    for (const cid of chatIds) {
+      for (const m of this.store.messages[cid] ?? []) {
+        if (!latestMessage || m.createdAt > latestMessage.createdAt) {
+          latestMessage = m;
+        }
+      }
+    }
+
+    const collabs = this.store.collaborators?.[projectId] ?? [];
+    const collaboratorCount = collabs.length + (project.userId ? 1 : 0);
+    const nowMs = Date.now();
+    const activeClarityCount = Object.values(this.store.links).filter(
+      (l) =>
+        l.projectId === projectId &&
+        l.status === 'ACTIVE' &&
+        !l.revokedAt &&
+        new Date(l.expiresAt).getTime() > nowMs
+    ).length;
+
+    return {
+      version: project.version,
+      status: project.status,
+      updatedAt: project.updatedAt,
+      latestMessageId: latestMessage?.id ?? null,
+      collaboratorCount,
+      activeClarityCount
+    };
+  }
 }
 
 export class FileProjectRepository extends InMemoryProjectRepository {
@@ -1518,13 +1954,25 @@ export class FileProjectRepository extends InMemoryProjectRepository {
           links: parsed.links ?? {},
           provenance: parsed.provenance ?? {},
           versions: parsed.versions ?? {},
+          collaborators: parsed.collaborators ?? {},
+          invites: parsed.invites ?? {},
           provCounter: parsed.provCounter ?? 1
         };
       }
     } catch {
       // ignore corrupted store and start fresh
     }
-    return { projects: {}, chats: {}, messages: {}, links: {}, provenance: {}, versions: {}, provCounter: 1 };
+    return {
+      projects: {},
+      chats: {},
+      messages: {},
+      links: {},
+      provenance: {},
+      versions: {},
+      collaborators: {},
+      invites: {},
+      provCounter: 1
+    };
   }
 
   protected override persist(): void {
@@ -1564,6 +2012,8 @@ interface PgMessageRow {
   content: string;
   source_type: WorkspaceMessage['sourceType'];
   artifact_meta: WorkspaceMessage['artifactMeta'];
+  sender_user_id?: string | null;
+  sender_name?: string | null;
   created_at: Date | string;
 }
 
@@ -1663,6 +2113,24 @@ CREATE INDEX IF NOT EXISTS idx_brief_versions_project_id ON brief_versions(proje
 
 ALTER TABLE clarity_links ADD COLUMN IF NOT EXISTS link_type TEXT NOT NULL DEFAULT 'clarity' CHECK (link_type IN ('clarity', 'change_order'));
 ALTER TABLE clarity_links ADD COLUMN IF NOT EXISTS change_order_payload JSONB;
+
+CREATE TABLE IF NOT EXISTS project_collaborators (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role       TEXT NOT NULL DEFAULT 'editor' CHECK (role IN ('owner', 'editor')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (project_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_project_collaborators_user ON project_collaborators(user_id);
+
+CREATE TABLE IF NOT EXISTS project_invites (
+  token      TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_project_invites_project ON project_invites(project_id);
 `;
 
 export class PostgresProjectRepository implements ProjectRepository {
@@ -1672,10 +2140,30 @@ export class PostgresProjectRepository implements ProjectRepository {
     if (!this.schemaReadyPromise) {
       const pool = getPool();
       this.schemaReadyPromise = pool
-        .query<{ tbl: string | null }>("SELECT to_regclass('public.brief_versions') AS tbl")
+        .query<{ tbl: string | null }>("SELECT to_regclass('public.project_invites') AS tbl")
         .then(async (res) => {
-          if (res.rows[0]?.tbl) return;
-          await pool.query(WORKSPACE_SCHEMA_BOOTSTRAP_SQL);
+          if (!res.rows[0]?.tbl) {
+            await pool.query(WORKSPACE_SCHEMA_BOOTSTRAP_SQL);
+          }
+          await pool.query(`
+            ALTER TABLE clarity_links ADD COLUMN IF NOT EXISTS label TEXT;
+            ALTER TABLE clarity_links ADD COLUMN IF NOT EXISTS revoked_at TIMESTAMPTZ;
+            ALTER TABLE messages ADD COLUMN IF NOT EXISTS sender_user_id TEXT REFERENCES users(id) ON DELETE SET NULL;
+            ALTER TABLE messages ADD COLUMN IF NOT EXISTS sender_name TEXT;
+            ALTER TABLE provenance_logs DROP CONSTRAINT IF EXISTS provenance_logs_source_tag_check;
+            ALTER TABLE provenance_logs ADD CONSTRAINT provenance_logs_source_tag_check
+              CHECK (source_tag IN (
+                'Original Request',
+                'Clarity Link',
+                'Manual Edit',
+                'Freelancer Draft',
+                'Change Order',
+                'Manual Waiver',
+                'Superseded via Clarity Link',
+                'Chat Reply Sync',
+                'References Mentioned'
+              ));
+          `);
         })
         .catch((err) => {
           this.schemaReadyPromise = null;
@@ -1683,6 +2171,52 @@ export class PostgresProjectRepository implements ProjectRepository {
         });
     }
     return this.schemaReadyPromise;
+  }
+
+  private async assertPgOwnerOrCollaborator(
+    client: { query: <T>(text: string, params?: unknown[]) => Promise<{ rows: T[] }> },
+    projectId: string,
+    projectSessionId: string,
+    projectUserId: string | null | undefined,
+    owner: OwnerInput
+  ): Promise<void> {
+    const { sessionId, userId } = normalizeOwner(owner);
+    if (projectUserId) {
+      if (!userId) {
+        throw new AppError(401, 'AUTH_REQUIRED', 'Please sign in to access this shared workspace.');
+      }
+      if (projectUserId === userId) return;
+      const collab = await client.query<{ user_id: string }>(
+        'SELECT user_id FROM project_collaborators WHERE project_id = $1 AND user_id = $2 LIMIT 1',
+        [projectId, userId]
+      );
+      if (collab.rows.length > 0) return;
+      throw new AppError(
+        403,
+        'FORBIDDEN_COLLABORATOR',
+        'You do not have collaborator access to this workspace.'
+      );
+    }
+    if (!sessionId || projectSessionId !== sessionId) {
+      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+    }
+  }
+
+  private async isPgOwnerOrCollaborator(
+    client: { query: <T>(text: string, params?: unknown[]) => Promise<{ rows: T[] }> },
+    projectId: string,
+    projectSessionId: string,
+    projectUserId: string | null | undefined,
+    owner: OwnerInput
+  ): Promise<boolean> {
+    if (isOwnerMatch({ sessionId: projectSessionId, userId: projectUserId }, owner)) return true;
+    const { userId } = normalizeOwner(owner);
+    if (!userId) return false;
+    const collab = await client.query<{ user_id: string }>(
+      'SELECT user_id FROM project_collaborators WHERE project_id = $1 AND user_id = $2 LIMIT 1',
+      [projectId, userId]
+    );
+    return collab.rows.length > 0;
   }
 
   private async recordPgVersionSnapshot(
@@ -1806,7 +2340,11 @@ export class PostgresProjectRepository implements ProjectRepository {
     const pool = getPool();
     const res = userId
       ? await pool.query<PgProjectRow>(
-          'SELECT * FROM projects WHERE user_id = $1 OR session_id = $2 ORDER BY updated_at DESC',
+          `SELECT DISTINCT p.*
+           FROM projects p
+           LEFT JOIN project_collaborators pc ON pc.project_id = p.id
+           WHERE p.user_id = $1 OR p.session_id = $2 OR pc.user_id = $1
+           ORDER BY p.updated_at DESC`,
           [userId, sessionId]
         )
       : await pool.query<PgProjectRow>(
@@ -1869,11 +2407,182 @@ export class PostgresProjectRepository implements ProjectRepository {
     const res = await pool.query<PgProjectRow>('SELECT * FROM projects WHERE id = $1', [projectId]);
     const row = res.rows[0];
     if (!row) return null;
+    const collabRes = await pool.query<{ user_id: string }>(
+      'SELECT user_id FROM project_collaborators WHERE project_id = $1',
+      [projectId]
+    );
     return {
       sessionId: row.session_id,
       userId: row.user_id ?? null,
+      collaboratorUserIds: collabRes.rows.map((c) => c.user_id),
       project: await this.assembleProject(row)
     };
+  }
+
+  public async createCollaboratorInvite(
+    projectId: string,
+    owner: OwnerInput,
+    ttlDays = 7
+  ): Promise<{ token: string; url: string; expiresAt: string }> {
+    await this.ensureSchema();
+    const pool = getPool();
+    const pRes = await pool.query<{ session_id: string; user_id: string | null }>(
+      'SELECT session_id, user_id FROM projects WHERE id = $1',
+      [projectId]
+    );
+    const existing = pRes.rows[0];
+    if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+    if (!(await this.isPgOwnerOrCollaborator(pool, projectId, existing.session_id, existing.user_id, owner))) {
+      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+    }
+    const token = crypto.randomBytes(24).toString('base64url');
+    const expiresAt = new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000);
+    const { userId } = normalizeOwner(owner);
+    await pool.query(
+      'INSERT INTO project_invites (token, project_id, created_by, expires_at) VALUES ($1, $2, $3, $4)',
+      [token, projectId, userId, expiresAt.toISOString()]
+    );
+    return {
+      token,
+      url: `${env.PUBLIC_APP_URL.replace(/\/$/, '')}/workspace/join/${token}`,
+      expiresAt: expiresAt.toISOString()
+    };
+  }
+
+  public async joinProjectByInviteToken(token: string, userId: string): Promise<WorkspaceProject> {
+    await this.ensureSchema();
+    const pool = getPool();
+    const invRes = await pool.query<{ project_id: string; expires_at: Date | string }>(
+      'SELECT project_id, expires_at FROM project_invites WHERE token = $1',
+      [token]
+    );
+    const invite = invRes.rows[0];
+    if (!invite) {
+      throw new AppError(404, 'INVITE_NOT_FOUND', 'Collaborator invite link was not found.');
+    }
+    if (Date.now() >= new Date(invite.expires_at).getTime()) {
+      throw new AppError(410, 'INVITE_EXPIRED', 'This collaborator invite link has expired.');
+    }
+    const pRes = await pool.query<PgProjectRow>('SELECT * FROM projects WHERE id = $1', [invite.project_id]);
+    const row = pRes.rows[0];
+    if (!row) {
+      throw new AppError(404, 'PROJECT_NOT_FOUND', 'Target project no longer exists.');
+    }
+    if (row.user_id !== userId) {
+      const ins = await pool.query(
+        `INSERT INTO project_collaborators (project_id, user_id, role)
+         VALUES ($1, $2, 'editor')
+         ON CONFLICT (project_id, user_id) DO NOTHING
+         RETURNING user_id`,
+        [invite.project_id, userId]
+      );
+      if ((ins.rowCount ?? ins.rows.length) > 0) {
+        projectSseHub.emitProjectUpdated({
+          event: 'collaborators_updated',
+          projectId: invite.project_id,
+          version: row.version,
+          updatedAt: new Date().toISOString()
+        });
+      }
+    }
+    return this.assembleProject(row);
+  }
+
+  public async listProjectCollaborators(
+    projectId: string,
+    owner: OwnerInput
+  ): Promise<{ collaborators: ProjectCollaborator[]; canManage: boolean; isGuestProject: boolean }> {
+    await this.ensureSchema();
+    const pool = getPool();
+    const pRes = await pool.query<{
+      session_id: string;
+      user_id: string | null;
+      created_at: Date | string;
+    }>('SELECT session_id, user_id, created_at FROM projects WHERE id = $1', [projectId]);
+    const proj = pRes.rows[0];
+    if (!proj) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+    if (!(await this.isPgOwnerOrCollaborator(pool, projectId, proj.session_id, proj.user_id, owner))) {
+      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+    }
+    if (!proj.user_id) {
+      return { collaborators: [], canManage: false, isGuestProject: true };
+    }
+
+    const { userId: callerUserId } = normalizeOwner(owner);
+    const canManage = Boolean(callerUserId && proj.user_id === callerUserId);
+
+    const [ownerRes, collabRes] = await Promise.all([
+      pool.query<{ id: string; name: string; email: string }>(
+        'SELECT id, name, email FROM users WHERE id = $1 LIMIT 1',
+        [proj.user_id]
+      ),
+      pool.query<{
+        user_id: string;
+        name: string;
+        email: string;
+        role: 'owner' | 'editor';
+        created_at: Date | string;
+      }>(
+        `SELECT pc.user_id, u.name, u.email, pc.role, pc.created_at
+         FROM project_collaborators pc
+         JOIN users u ON u.id = pc.user_id
+         WHERE pc.project_id = $1 AND pc.user_id <> $2
+         ORDER BY pc.created_at ASC`,
+        [projectId, proj.user_id]
+      )
+    ]);
+
+    const ownerRow = ownerRes.rows[0];
+    const collaborators: ProjectCollaborator[] = [
+      {
+        userId: proj.user_id,
+        name: ownerRow?.name ?? 'Project Owner',
+        email: ownerRow?.email ?? '',
+        role: 'owner',
+        joinedAt: toIsoString(proj.created_at)
+      },
+      ...collabRes.rows.map((r) => ({
+        userId: r.user_id,
+        name: r.name,
+        email: r.email,
+        role: (r.role === 'owner' ? 'owner' : 'editor') as 'owner' | 'editor',
+        joinedAt: toIsoString(r.created_at)
+      }))
+    ];
+
+    return { collaborators, canManage, isGuestProject: false };
+  }
+
+  public async removeProjectCollaborator(
+    projectId: string,
+    targetUserId: string,
+    owner: OwnerInput
+  ): Promise<void> {
+    await this.ensureSchema();
+    const pool = getPool();
+    const pRes = await pool.query<{ user_id: string | null; version: number }>(
+      'SELECT user_id, version FROM projects WHERE id = $1',
+      [projectId]
+    );
+    const proj = pRes.rows[0];
+    if (!proj) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+    const { userId: callerUserId } = normalizeOwner(owner);
+    if (!callerUserId || proj.user_id !== callerUserId) {
+      throw new AppError(403, 'FORBIDDEN_OWNER_ONLY', 'Only the project owner can remove collaborators.');
+    }
+    if (targetUserId === proj.user_id) {
+      throw new AppError(400, 'CANNOT_REMOVE_OWNER', 'The project owner cannot remove themselves.');
+    }
+    await pool.query(
+      'DELETE FROM project_collaborators WHERE project_id = $1 AND user_id = $2',
+      [projectId, targetUserId]
+    );
+    projectSseHub.emitProjectUpdated({
+      event: 'collaborators_updated',
+      projectId,
+      version: proj.version,
+      updatedAt: new Date().toISOString()
+    });
   }
 
   public async patchProject(
@@ -1888,9 +2597,7 @@ export class PostgresProjectRepository implements ProjectRepository {
       );
       const existing = res.rows[0];
       if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
-      if (!isOwnerMatch({ sessionId: existing.session_id, userId: existing.user_id }, sessionId)) {
-        throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
-      }
+      await this.assertPgOwnerOrCollaborator(client, projectId, existing.session_id, existing.user_id, sessionId);
       if (existing.status === 'locked') {
         throw new AppError(409, 'BASELINE_LOCKED', 'Baseline is locked.');
       }
@@ -2005,6 +2712,8 @@ export class PostgresProjectRepository implements ProjectRepository {
       content: m.content,
       sourceType: m.source_type,
       artifactMeta: m.artifact_meta ?? null,
+      senderUserId: m.sender_user_id ?? null,
+      senderName: m.sender_name ?? null,
       createdAt: toIsoString(m.created_at)
     }));
   }
@@ -2023,6 +2732,16 @@ export class PostgresProjectRepository implements ProjectRepository {
       if (!isOwnerMatch({ sessionId: existing.session_id, userId: existing.user_id }, sessionId)) {
         throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
       }
+      if (
+        (input.expectedMode === 'initial_audit' || input.expectedMode === 'draft_patch') &&
+        existing.status === 'locked'
+      ) {
+        throw new AppError(
+          409,
+          'BASELINE_LOCKED',
+          'Baseline was locked while this request was being processed.'
+        );
+      }
 
       const insertMsg = async (
         m?: AppendChatMessagesInput['userMessage']
@@ -2030,9 +2749,18 @@ export class PostgresProjectRepository implements ProjectRepository {
         if (!m) return null;
         const id = m.id ?? `msg_${crypto.randomBytes(6).toString('base64url')}`;
         const res = await client.query<PgMessageRow>(
-          `INSERT INTO messages (id, chat_id, role, content, source_type, artifact_meta)
-           VALUES ($1, $2, $3, $4, $5, $6::jsonb) RETURNING *`,
-          [id, input.chatId, m.role, m.content, m.sourceType, JSON.stringify(m.artifactMeta ?? null)]
+          `INSERT INTO messages (id, chat_id, role, content, source_type, artifact_meta, sender_user_id, sender_name)
+           VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8) RETURNING *`,
+          [
+            id,
+            input.chatId,
+            m.role,
+            m.content,
+            m.sourceType,
+            JSON.stringify(m.artifactMeta ?? null),
+            m.senderUserId ?? null,
+            m.senderName ?? null
+          ]
         );
         const r = res.rows[0]!;
         return {
@@ -2042,6 +2770,8 @@ export class PostgresProjectRepository implements ProjectRepository {
           content: r.content,
           sourceType: r.source_type,
           artifactMeta: r.artifact_meta ?? null,
+          senderUserId: r.sender_user_id ?? null,
+          senderName: r.sender_name ?? null,
           createdAt: toIsoString(r.created_at)
         };
       };
@@ -2061,6 +2791,13 @@ export class PostgresProjectRepository implements ProjectRepository {
         }
       }
 
+      const freshBriefData = auditPayloadSchema.parse(existing.brief_data);
+      const finalBriefData = input.nextBriefData
+        ? input.baseVersion !== undefined && existing.version !== input.baseVersion
+          ? mergeConcurrentBriefData(freshBriefData, input.nextBriefData, input.changedIds ?? [])
+          : input.nextBriefData
+        : freshBriefData;
+
       const upd = await client.query<PgProjectRow>(
         `UPDATE projects
          SET title = $2,
@@ -2075,7 +2812,7 @@ export class PostgresProjectRepository implements ProjectRepository {
           input.nextTitle ?? existing.title,
           input.nextRawMessage ?? existing.raw_message,
           input.nextOutputLanguage ?? existing.output_language,
-          JSON.stringify(input.nextBriefData ?? existing.brief_data),
+          JSON.stringify(finalBriefData),
           input.incrementVersion ? 1 : 0
         ]
       );
@@ -2085,7 +2822,7 @@ export class PostgresProjectRepository implements ProjectRepository {
           client,
           input.projectId,
           updated.version,
-          input.nextBriefData,
+          finalBriefData,
           'Chat brief update'
         );
       }
@@ -2111,9 +2848,7 @@ export class PostgresProjectRepository implements ProjectRepository {
       ]);
       const existing = pRes.rows[0];
       if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
-      if (!isOwnerMatch({ sessionId: existing.session_id, userId: existing.user_id }, sessionId)) {
-        throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
-      }
+      await this.assertPgOwnerOrCollaborator(client, projectId, existing.session_id, existing.user_id, sessionId);
 
       const now = new Date().toISOString();
       const pendingProv: Array<Omit<ProvenanceEntry, 'id' | 'createdAt'>> = [];
@@ -2133,7 +2868,7 @@ export class PostgresProjectRepository implements ProjectRepository {
       }
 
       await client.query(
-        "UPDATE clarity_links SET status = 'REVOKED' WHERE project_id = $1 AND status = 'ACTIVE'",
+        "UPDATE clarity_links SET status = 'REVOKED', revoked_at = NOW() WHERE project_id = $1 AND status = 'ACTIVE'",
         [projectId]
       );
 
@@ -2300,8 +3035,10 @@ export class PostgresProjectRepository implements ProjectRepository {
     projectId: string,
     sessionId: OwnerInput,
     ttlDays: number,
-    scopedPayload: ScopedClarityPayload
+    scopedPayload: ScopedClarityPayload,
+    options?: { revokePreviousActive?: boolean; label?: string }
   ): Promise<ActiveClarityLinkSummary> {
+    await this.ensureSchema();
     return withTransaction(async (client) => {
       const pRes = await client.query<{ session_id: string; user_id: string | null }>(
         'SELECT session_id, user_id FROM projects WHERE id = $1 FOR UPDATE',
@@ -2309,21 +3046,23 @@ export class PostgresProjectRepository implements ProjectRepository {
       );
       const row = pRes.rows[0];
       if (!row) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
-      if (!isOwnerMatch({ sessionId: row.session_id, userId: row.user_id }, sessionId)) {
+      if (!(await this.isPgOwnerOrCollaborator(client, projectId, row.session_id, row.user_id, sessionId))) {
         throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
       }
 
-      await client.query(
-        "UPDATE clarity_links SET status = 'REVOKED' WHERE project_id = $1 AND status = 'ACTIVE'",
-        [projectId]
-      );
+      if (options?.revokePreviousActive) {
+        await client.query(
+          "UPDATE clarity_links SET status = 'REVOKED', revoked_at = NOW() WHERE project_id = $1 AND COALESCE(link_type, 'clarity') = 'clarity' AND status = 'ACTIVE'",
+          [projectId]
+        );
+      }
 
       const token = crypto.randomBytes(32).toString('base64url');
       const expiresAt = new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000);
       await client.query(
-        `INSERT INTO clarity_links (token, project_id, link_type, status, scoped_questions, expires_at)
-         VALUES ($1, $2, 'clarity', 'ACTIVE', $3::jsonb, $4)`,
-        [token, projectId, JSON.stringify(scopedPayload), expiresAt.toISOString()]
+        `INSERT INTO clarity_links (token, project_id, link_type, status, scoped_questions, label, expires_at)
+         VALUES ($1, $2, 'clarity', 'ACTIVE', $3::jsonb, $4, $5)`,
+        [token, projectId, JSON.stringify(scopedPayload), options?.label ?? null, expiresAt.toISOString()]
       );
 
       return {
@@ -2336,6 +3075,145 @@ export class PostgresProjectRepository implements ProjectRepository {
         submittedAt: null,
         questionCount: scopedPayload.questions.length
       };
+    });
+  }
+
+  private toPgHistoryItem(
+    row: {
+      token: string;
+      status: 'ACTIVE' | 'SUBMITTED' | 'EXPIRED' | 'REVOKED';
+      scoped_questions: ScopedClarityPayload;
+      client_answers: StoredClientAnswersEnvelope | NormalizedClarityAnswer[] | null;
+      label: string | null;
+      created_at: Date | string;
+      expires_at: Date | string;
+      submitted_at: Date | string | null;
+      revoked_at: Date | string | null;
+    },
+    roundNumber: number
+  ): ClarityLinkHistoryItem {
+    const expiresAt = toIsoString(row.expires_at);
+    const effectiveStatus: ClarityLinkHistoryItem['status'] =
+      row.status === 'ACTIVE' && Date.now() >= new Date(expiresAt).getTime()
+        ? 'EXPIRED'
+        : row.status;
+    const envAns = row.client_answers ? unwrapClientAnswersEnvelope(row.client_answers) : null;
+    const qs = row.scoped_questions?.questions ?? [];
+    return {
+      id: row.token,
+      token: row.token,
+      roundNumber,
+      label: row.label ?? null,
+      status: effectiveStatus,
+      url: buildClarityUrl(row.token),
+      questionCount: qs.length,
+      questionLabels: qs.slice(0, 4).map((q) => q.question),
+      createdAt: toIsoString(row.created_at),
+      expiresAt,
+      submittedAt: row.submitted_at ? toIsoString(row.submitted_at) : null,
+      revokedAt: row.revoked_at ? toIsoString(row.revoked_at) : null,
+      signerName: envAns?.signerName ?? null,
+      signerRole: envAns?.signerRole ?? null
+    };
+  }
+
+  public async listClarityLinksByProject(
+    projectId: string,
+    owner: OwnerInput
+  ): Promise<ClarityLinkHistoryItem[]> {
+    await this.ensureSchema();
+    const pool = getPool();
+    const pRes = await pool.query<{ session_id: string; user_id: string | null }>(
+      'SELECT session_id, user_id FROM projects WHERE id = $1',
+      [projectId]
+    );
+    const proj = pRes.rows[0];
+    if (!proj) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+    if (!(await this.isPgOwnerOrCollaborator(pool, projectId, proj.session_id, proj.user_id, owner))) {
+      throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+    }
+
+    const res = await pool.query<{
+      token: string;
+      status: 'ACTIVE' | 'SUBMITTED' | 'EXPIRED' | 'REVOKED';
+      scoped_questions: ScopedClarityPayload;
+      client_answers: StoredClientAnswersEnvelope | NormalizedClarityAnswer[] | null;
+      label: string | null;
+      created_at: Date | string;
+      expires_at: Date | string;
+      submitted_at: Date | string | null;
+      revoked_at: Date | string | null;
+    }>(
+      `SELECT token, status, scoped_questions, client_answers, label, created_at, expires_at, submitted_at, revoked_at
+       FROM clarity_links
+       WHERE project_id = $1 AND COALESCE(link_type, 'clarity') = 'clarity'
+       ORDER BY created_at ASC`,
+      [projectId]
+    );
+
+    return res.rows.map((r, idx) => this.toPgHistoryItem(r, idx + 1)).reverse();
+  }
+
+  public async revokeClarityLink(
+    projectId: string,
+    linkId: string,
+    owner: OwnerInput
+  ): Promise<ClarityLinkHistoryItem> {
+    await this.ensureSchema();
+    return withTransaction(async (client) => {
+      const pRes = await client.query<{ session_id: string; user_id: string | null }>(
+        'SELECT session_id, user_id FROM projects WHERE id = $1',
+        [projectId]
+      );
+      const proj = pRes.rows[0];
+      if (!proj) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
+      if (!(await this.isPgOwnerOrCollaborator(client, projectId, proj.session_id, proj.user_id, owner))) {
+        throw new AppError(403, 'FORBIDDEN_SESSION', 'Session cookie does not own this project.');
+      }
+
+      const lRes = await client.query<{
+        token: string;
+        status: 'ACTIVE' | 'SUBMITTED' | 'EXPIRED' | 'REVOKED';
+      }>(
+        "SELECT token, status FROM clarity_links WHERE token = $1 AND project_id = $2 FOR UPDATE",
+        [linkId, projectId]
+      );
+      const target = lRes.rows[0];
+      if (!target) throw new AppError(404, 'CLARITY_LINK_NOT_FOUND', 'Clarity Link was not found.');
+      if (target.status === 'SUBMITTED') {
+        throw new AppError(
+          409,
+          'LINK_ALREADY_SUBMITTED',
+          'Cannot revoke a Clarity Link that has already been submitted.'
+        );
+      }
+
+      if (target.status === 'ACTIVE') {
+        await client.query(
+          "UPDATE clarity_links SET status = 'REVOKED', revoked_at = NOW() WHERE token = $1",
+          [linkId]
+        );
+      }
+
+      const allRes = await client.query<{
+        token: string;
+        status: 'ACTIVE' | 'SUBMITTED' | 'EXPIRED' | 'REVOKED';
+        scoped_questions: ScopedClarityPayload;
+        client_answers: StoredClientAnswersEnvelope | NormalizedClarityAnswer[] | null;
+        label: string | null;
+        created_at: Date | string;
+        expires_at: Date | string;
+        submitted_at: Date | string | null;
+        revoked_at: Date | string | null;
+      }>(
+        `SELECT token, status, scoped_questions, client_answers, label, created_at, expires_at, submitted_at, revoked_at
+         FROM clarity_links
+         WHERE project_id = $1 AND COALESCE(link_type, 'clarity') = 'clarity'
+         ORDER BY created_at ASC`,
+        [projectId]
+      );
+      const idx = allRes.rows.findIndex((r) => r.token === linkId);
+      return this.toPgHistoryItem(allRes.rows[idx]!, Math.max(1, idx + 1));
     });
   }
 
@@ -2479,21 +3357,45 @@ export class PostgresProjectRepository implements ProjectRepository {
     meta?: ClaritySubmitMeta
   ): Promise<ClaritySubmitResult> {
     const result = await withTransaction(async (client) => {
-      const lRes = await client.query<{
+      const claimRes = await client.query<{
         token: string;
         project_id: string;
         link_type: 'clarity' | 'change_order' | null;
         change_order_payload: ChangeOrderLinkPayload | null;
         status: string;
         scoped_questions: ScopedClarityPayload;
-      }>('SELECT * FROM clarity_links WHERE token = $1 FOR UPDATE', [token]);
-      const link = lRes.rows[0];
-      if (!link || !link.project_id) {
-        throw new AppError(404, 'CLARITY_LINK_NOT_FOUND', 'Clarity Link was not found.');
-      }
-      if (link.status === 'REVOKED') throw new AppError(410, 'CLARITY_LINK_REVOKED', 'Revoked.');
-      if (link.status === 'SUBMITTED') {
-        throw new AppError(409, 'LINK_ALREADY_SUBMITTED', 'Already submitted.');
+      }>(
+        `UPDATE clarity_links
+         SET status = 'SUBMITTED', submitted_at = NOW()
+         WHERE token = $1 AND status = 'ACTIVE' AND revoked_at IS NULL AND expires_at > NOW()
+         RETURNING *`,
+        [token]
+      );
+      let link = claimRes.rows[0];
+      if (!link) {
+        const inspect = await client.query<{
+          status: string;
+          revoked_at: Date | string | null;
+          expires_at: Date | string;
+          project_id: string | null;
+        }>('SELECT status, revoked_at, expires_at, project_id FROM clarity_links WHERE token = $1', [
+          token
+        ]);
+        const row = inspect.rows[0];
+        if (!row || !row.project_id) {
+          throw new AppError(404, 'CLARITY_LINK_NOT_FOUND', 'Clarity Link was not found.');
+        }
+        if (row.status === 'REVOKED' || row.revoked_at) {
+          throw new AppError(410, 'CLARITY_LINK_REVOKED', 'This Clarity Link has been revoked.');
+        }
+        if (row.status === 'SUBMITTED') {
+          throw new AppError(409, 'LINK_ALREADY_SUBMITTED', 'Already submitted.');
+        }
+        await client.query(
+          "UPDATE clarity_links SET status = 'EXPIRED' WHERE token = $1 AND status = 'ACTIVE'",
+          [token]
+        );
+        throw new AppError(410, 'CLARITY_EXPIRED', 'This Clarity Link has expired.');
       }
 
       const pRes = await client.query<PgProjectRow>('SELECT * FROM projects WHERE id = $1 FOR UPDATE', [
@@ -2509,7 +3411,12 @@ export class PostgresProjectRepository implements ProjectRepository {
         const decision = meta?.decision ?? 'approved';
         const parsedBrief = auditPayloadSchema.parse(project.brief_data);
         const existingCos = parsedBrief.changeOrders ?? [];
-        const coId = `CO-${existingCos.length + 1}`;
+        const coNumRes = await client.query<{ next_co: number }>(
+          'SELECT COALESCE(MAX(co_number), 0) + 1 AS next_co FROM change_orders WHERE project_id = $1',
+          [project.id]
+        );
+        const coNumber = Math.max(Number(coNumRes.rows[0]?.next_co ?? 1), existingCos.length + 1);
+        const coId = `CO-${coNumber}`;
         const coRecord = {
           id: coId,
           code: coId,
@@ -2523,6 +3430,25 @@ export class PostgresProjectRepository implements ProjectRepository {
           signedAt: submittedAt,
           scopeCheckId: link.change_order_payload.scopeCheckId ?? null
         };
+        await client.query(
+          `INSERT INTO change_orders (id, project_id, co_number, code, title, scope_items, cost_delta, timeline_delta, decision, signer_name, signer_role, signed_at, scope_check_id)
+           VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11, $12, $13)`,
+          [
+            `co_${crypto.randomBytes(6).toString('base64url')}`,
+            project.id,
+            coNumber,
+            coId,
+            coRecord.title,
+            JSON.stringify(coRecord.scopeItems),
+            coRecord.costDelta,
+            coRecord.timelineDelta,
+            coRecord.decision,
+            coRecord.signerName,
+            coRecord.signerRole,
+            submittedAt,
+            coRecord.scopeCheckId
+          ]
+        );
         const nextBrief: AuditPayload = {
           ...parsedBrief,
           changeOrders: [...existingCos, coRecord]
@@ -2748,6 +3674,40 @@ export class PostgresProjectRepository implements ProjectRepository {
       projectId,
       JSON.stringify(nextBriefData)
     ]);
+  }
+
+  public async getSyncCursor(projectId: string): Promise<ProjectSyncCursor | null> {
+    await this.ensureSchema();
+    const pool = getPool();
+    const res = await pool.query<{
+      version: number;
+      status: 'draft' | 'locked';
+      updated_at: Date | string;
+      latest_message_id: string | null;
+      collaborator_count: number;
+      active_clarity_count: number;
+    }>(
+      `SELECT
+         p.version,
+         p.status,
+         p.updated_at,
+         (SELECT m.id FROM messages m JOIN chats c ON c.id = m.chat_id WHERE c.project_id = p.id ORDER BY m.created_at DESC LIMIT 1) AS latest_message_id,
+         (SELECT COUNT(*)::int FROM project_collaborators pc WHERE pc.project_id = p.id) + CASE WHEN p.user_id IS NOT NULL THEN 1 ELSE 0 END AS collaborator_count,
+         (SELECT COUNT(*)::int FROM clarity_links cl WHERE cl.project_id = p.id AND cl.status = 'ACTIVE' AND cl.revoked_at IS NULL AND cl.expires_at > NOW()) AS active_clarity_count
+       FROM projects p
+       WHERE p.id = $1`,
+      [projectId]
+    );
+    const row = res.rows[0];
+    if (!row) return null;
+    return {
+      version: row.version,
+      status: row.status,
+      updatedAt: toIsoString(row.updated_at),
+      latestMessageId: row.latest_message_id ?? null,
+      collaboratorCount: Number(row.collaborator_count ?? 0),
+      activeClarityCount: Number(row.active_clarity_count ?? 0)
+    };
   }
 }
 

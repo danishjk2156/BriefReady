@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   FileText,
   Image as ImageIcon,
+  Link2,
   Loader2,
   Lock,
   Paperclip,
@@ -173,6 +174,8 @@ const PROGRESS_STAGES = [
 
 export interface ChatCanvasProps {
   project: WorkspaceProject;
+  activeChatId?: string;
+  currentUserId?: string | null;
   messages: WorkspaceMessage[];
   isSending: boolean;
   onSendMessage: (payload: {
@@ -183,14 +186,19 @@ export interface ChatCanvasProps {
   }) => Promise<boolean>;
   onOpenArtifactChip: (changedIds?: string[]) => void;
   onOpenTab?: (tab: 'brief' | 'clarify' | 'atlas') => void;
+  onCopyChatLink?: (chatId: string) => void;
 }
 
 export function ChatCanvas({
   project,
+  activeChatId,
+  currentUserId,
   messages,
   isSending,
   onSendMessage,
   onOpenArtifactChip,
+  onOpenTab,
+  onCopyChatLink,
 }: ChatCanvasProps) {
   const { showToast } = useToast();
   const [draft, setDraft] = useState('');
@@ -637,6 +645,19 @@ export function ChatCanvas({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--bg-canvas)]">
+      {activeChatId && onCopyChatLink ? (
+        <div className="flex shrink-0 items-center justify-end border-b border-[var(--border)]/60 px-4 py-1.5 sm:px-8">
+          <button
+            type="button"
+            onClick={() => onCopyChatLink(activeChatId)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 py-1 font-sans text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--brand)] hover:text-[var(--brand)]"
+          >
+            <Link2 className="h-3 w-3" aria-hidden="true" />
+            <span>Copy Chat Link</span>
+          </button>
+        </div>
+      ) : null}
+
       {/* Spacious Borderless Conversation Stream */}
       <div className="flex-1 overflow-y-auto px-4 py-8 sm:px-8">
         <div className="mx-auto max-w-2xl space-y-6">
@@ -655,9 +676,43 @@ export function ChatCanvas({
 
             if (msg.role === 'user') {
               const msgAttachments = msg.artifactMeta?.attachments ?? [];
+              const isOtherTeammate = Boolean(
+                msg.senderUserId && currentUserId && msg.senderUserId !== currentUserId
+              );
+              const senderLabel = isOtherTeammate
+                ? msg.senderName || 'Teammate'
+                : msg.senderUserId && currentUserId && msg.senderUserId === currentUserId
+                  ? 'You'
+                  : msg.senderName && msg.senderName !== 'Guest'
+                    ? msg.senderName
+                    : 'You';
+              const senderInitials = (senderLabel || 'Y')
+                .split(/\s+/)
+                .map((p) => p[0] ?? '')
+                .join('')
+                .slice(0, 2)
+                .toUpperCase();
+
               return (
-                <div key={msg.id} className="flex min-w-0 justify-end">
-                  <div className="min-w-0 max-w-[85%] space-y-2 rounded-2xl bg-[var(--bg-subtle)]/80 px-4 py-2.5">
+                <div
+                  key={msg.id}
+                  className={`flex min-w-0 flex-col ${isOtherTeammate ? 'items-start' : 'items-end'}`}
+                >
+                  <div className="mb-1 flex items-center gap-1.5 px-1 text-[10.5px] font-medium text-[var(--text-muted)]">
+                    {isOtherTeammate ? (
+                      <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[var(--brand-soft)] font-mono text-[8.5px] font-semibold text-[var(--brand)]">
+                        {senderInitials}
+                      </span>
+                    ) : null}
+                    <span>{senderLabel}</span>
+                  </div>
+                  <div
+                    className={`min-w-0 max-w-[85%] space-y-2 rounded-2xl px-4 py-2.5 ${
+                      isOtherTeammate
+                        ? 'border border-[var(--border)] bg-[var(--bg-surface)]'
+                        : 'bg-[var(--bg-subtle)]/80'
+                    }`}
+                  >
                     {msgAttachments.length > 0 ? (
                       <div className="flex flex-wrap gap-2">
                         {msgAttachments.map((att, idx) =>
@@ -686,6 +741,56 @@ export function ChatCanvas({
                     >
                       {msg.content}
                     </p>
+                    {msg.content.includes('[Attached Unverified Visual Reference:') ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-2.5 py-1.5 text-[11px] text-[var(--text-primary)]">
+                        <span>Vision OCR was unavailable for this screenshot.</span>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={async () => {
+                            const imgAtt = msgAttachments.find((a) => a.isImage && a.previewDataUrl);
+                            if (!imgAtt?.previewDataUrl) {
+                              fileInputRef.current?.click();
+                              return;
+                            }
+                            setIsExtractingAttachments(true);
+                            try {
+                              const blob = await (await fetch(imgAtt.previewDataUrl)).blob();
+                              const file = new File([blob], imgAtt.name || 'retry-screenshot.jpg', {
+                                type: blob.type || 'image/jpeg',
+                              });
+                              const extracted = await apiClient.extractAttachments(
+                                [file],
+                                'Retry visual scan'
+                              );
+                              const text =
+                                extracted.visualStyleSummary || extracted.extractedText;
+                              if (text?.trim()) {
+                                await onSendMessage({
+                                  content: `[Retried Vision Scan: ${imgAtt.name}]\n\n${text.trim()}`,
+                                  sourceType: 'ocr',
+                                });
+                              } else {
+                                showToast(
+                                  extracted.warning || 'Vision OCR still unavailable.',
+                                  'info'
+                                );
+                              }
+                            } catch (err) {
+                              showToast(
+                                err instanceof Error ? err.message : 'Retry Vision Scan failed.',
+                                'error'
+                              );
+                            } finally {
+                              setIsExtractingAttachments(false);
+                            }
+                          }}
+                          className="rounded-md bg-[var(--brand)] px-2 py-0.5 text-[11px] font-semibold text-[var(--on-brand)] hover:bg-[var(--brand-hover)] disabled:opacity-50"
+                        >
+                          Retry Vision Scan
+                        </button>
+                      </div>
+                    ) : null}
                   </div>
                 </div>
               );
@@ -713,6 +818,18 @@ export function ChatCanvas({
                             {meta.changedIds.length} updated
                           </span>
                         ) : null}
+                      </button>
+                    </div>
+                  ) : null}
+
+                  {meta?.type === 'clarity_draft_ready' && onOpenTab ? (
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onOpenTab('clarify')}
+                        className="inline-flex items-center gap-2 rounded-full border border-[var(--brand)]/40 bg-[var(--brand-soft)] px-3 py-1 font-sans text-xs font-semibold text-[var(--brand)] transition-colors hover:bg-[var(--brand)] hover:text-[var(--on-brand)]"
+                      >
+                        <span>Open in Questions &amp; Publish Link</span>
                       </button>
                     </div>
                   ) : null}

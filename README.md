@@ -47,41 +47,41 @@ Collapsible project/chat sidebar on the left, intent-routed chat intake in the c
 
 ## 3. Core Features & Workflow
 
-- **Smart Intent-Routed Chat (`chat_qa` / `brief_update` / `scope_guard`):** Distinguishes casual conversation and brief Q&A (zero mutation, no fake `Brief.docx` update pill) from requirement pastes/edits, while automatically routing polite post-lock assumptions (*"Quick question — Google SSO is included, right?"*) to **Scope Creep Guard**.
-- **Multimodal & Reference Intake:** Supports pasted WhatsApp/email threads, code-mixed Tanglish/Hinglish text, **Sarvam STT** voice dictation (`en-IN`, `ta-IN`, `hi-IN`), PDF/DOCX/TXT extraction, and `Ctrl+V` / uploaded screenshots (client-side `<canvas>` compression to `1280px` JPEG + Vision OCR visual style extraction). Reference routing isolates visual inspiration (`[Screenshot Reference]`) without fabricating unseen features.
-- **Live `.docx` Editorial Preview & Export:** Real-time Claude Docs-style document canvas (`BriefDocxView`) with verbatim quote citations, **Scope Readiness** scoring (zero penalty for unrequested `TECHNICAL` items), inline editing, **3D Scope Atlas** (`Scope Atlas` tab & `/workflow-3d`), and one-click binary `.docx` download.
-- **Multilingual Clarity Link (`/c/[token]`):** Shareable, zero-login client sign-off page in **English, தமிழ் (Tamil), and हिन्दी (Hindi)** with quick-tap pills, vagueness re-checks, **"Leave to freelancer's discretion"** delegation (`CLIENT_DELEGATED`), post-submission LLM `Formatted Brief` synthesis, automatic link closure (`409 LINK_ALREADY_SUBMITTED`), and 5-second live workspace sync.
-- **Locked Baseline & Scope Creep Guard:** Freezes `locked_snapshot` at `vN` and evaluates mid-project requests clause-by-clause (`IN_SCOPE`, `GREY_AREA`, `OUT_OF_SCOPE`) with dual-quote exclusion proof, a 3-option Change-Order reply card, and 1-click **Apply as Change Order**.
+- **Smart Intent-Routed Chat (`chat_qa` / `brief_update` / `scope_guard`):** Distinguishes casual conversation and brief Q&A (zero mutation, no fake `Brief.docx` update pill) from requirement pastes/edits, while automatically routing polite post-lock assumptions (*"Quick question — Google SSO is included, right?"*) to **Scope Creep Guard**. Also supports in-chat Clarity Link draft prompts (`"generate a clarity link..."`).
+- **Multimodal, Voice & Live URL Reference Intake:** Supports pasted WhatsApp/email threads, code-mixed Tanglish/Hinglish text, chunked **Sarvam STT** voice dictation (`en-IN`, `ta-IN`, `hi-IN`, including >60s recordings), PDF/DOCX/TXT extraction, `Ctrl+V` / uploaded screenshots (adaptive `<canvas>` JPEG compression + Vision OCR with fallback model & one-click retry), and **Live Website URL Reading** (SSRF-safe bounded fetch that turns scraped sections into unconfirmed confirmation pills without auto-fabricating scope).
+- **Live `.docx` Editorial Preview, Version History & Export:** Real-time Claude Docs-style document canvas (`BriefDocxView`) with verbatim quote citations, **Scope Readiness** scoring, inline editing, **Version History, Side-by-Side Diff & One-Click Rollback** (`VersionDiffDrawer`), **3D Scope Atlas** (`Scope Atlas` tab & `/workflow-3d`), and binary `.docx` download (including Section 6 Change-Order Addendums).
+- **Multi-Round Multilingual Clarity & Change-Order Links (`/c/[token]`):** Shareable, zero-login client sign-off links in **English, தமிழ் (Tamil), and हिन्दी (Hindi)** with quick-tap pills, vagueness re-checks, **"Leave to freelancer's discretion"** delegation (`CLIENT_DELEGATED`), **Clarity Link History & Revocation** (`#1, #2...`), post-submission LLM `Formatted Brief` synthesis, and **real-time SSE sync** back to the workspace.
+- **Cross-Device Accounts, Team Collaboration & Scope Creep Guard:** Optional account sign-in/register (`/api/auth/*`) that automatically migrates guest session projects, **Team Collaborators & Invite Links** (`/workspace/join/[token]`), **Shared Chat Attribution** (`senderName` labels + `?chat=<chatId>` auth-gated deep links), **Locked Baseline**, and **Client-Signed Change-Order Links** that append formal `CO-N` addendums directly to the locked brief.
 
 ---
 
 ## 4. Architecture & Tech Stack
 
 ```text
-Next.js Frontend (Vercel) ──▶ /api Proxy + X-BriefReady-Session ──▶ Express 5 + TypeScript API
-                                                                              │
-            ┌─────────────────────────────────┬───────────────────────────────┴───────────────────────────────┐
-            ▼                                 ▼                                                               ▼
-LLM Intent, Audit & Patch Engine   Vision OCR & Reference Parser                                   Sarvam Speech-to-Text
-(Adaption API: deepseek-v4-flash)   (Adaption API: gemma-4-31b-it)                                  (Sarvam API: saaras:v4)
-            │
-            ▼
-PostgreSQL JSONB (projects, chats, messages, clarity_links, provenance_logs) + Local JSON Fallback
+Next.js Frontend (Vercel) ──▶ /api Proxy + Session/Auth Headers ──▶ Express 5 + TypeScript API
+                                                                               │
+       ┌───────────────────────────────────┬───────────────────────────────────┼──────────────────────────────────┐
+       ▼                                   ▼                                   ▼                                  ▼
+LLM Intent, Audit & Patch Engine    Vision OCR & URL Reader             Sarvam Speech-to-Text             Real-Time SSE Hub
+(Adaption API: deepseek-v4-flash)   (gemma-4-31b-it + SSRF guard)       (Sarvam API: saaras:v4)           (/api/projects/:id/events)
+       │
+       ▼
+PostgreSQL JSONB (users, projects, project_collaborators, chats, messages, brief_versions, clarity_links, provenance_logs) + Local JSON Fallback
 ```
 
 | Layer | Technologies |
 | :--- | :--- |
 | **Frontend** | Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS, SWR, Lucide Icons, Three.js / `@react-three/fiber` |
 | **Backend** | Node.js, Express 5, TypeScript, Zod 4, `pdf-parse`, `mammoth`, `multer`, `express-rate-limit` |
-| **AI, Vision & Voice** | Adaption Labs Responses API (`deepseek-v4-flash`, `gemma-4-31b-it`), Sarvam AI STT (`saaras:v4`) |
-| **Document & Auth** | `docx` binary Word compiler, HMAC-SHA256 `br_session` cookie + `X-BriefReady-Session` iOS WebKit header fallback |
-| **Database & Hosting** | PostgreSQL (`pg` + JSONB) with automatic local JSON fallback, Vercel (`briefready` & `briefready-api`) |
+| **AI, Vision & Voice** | Adaption Labs Responses API (`deepseek-v4-flash`, `gemma-4-31b-it` + fallback model), Sarvam AI STT (`saaras:v4`), SSRF-safe URL reader |
+| **Document, Auth & Sync** | `docx` binary Word compiler, `scrypt` + HMAC-SHA256 (`br_session`/`br_auth` cookies + `X-BriefReady-Session`/`X-BriefReady-Auth` headers), SSE (`sseHub.service.ts`) |
+| **Database & Hosting** | PostgreSQL (`pg` + JSONB, migrations `001`–`009`) with automatic local JSON fallback, Vercel (`briefready` & `briefready-api`) |
 
 ### Key Technical Decisions
-1. **Single Canonical `brief_data` JSONB + Optimistic Locking (`expectedVersion`):** Unlimited chat threads per project read/patch one shared brief (`409 VERSION_CONFLICT` guard) instead of deriving state from chat logs.
-2. **Deterministic Verification After Every LLM Call:** Every extracted claim passes `substringVerifier.ts`, `readinessAndLinter.ts` (`TEMPORAL_PARADOX`, `SCOPE_CONTRADICTION`, `UNVERIFIABLE_DONE`), and `resolve_item_ids` pivot guards.
-3. **iOS Safari / WebView Session Resilience:** First-party `/api/*` Next.js rewrites + `localStorage`-backed `X-BriefReady-Session` header fallback ensure sessions never drop when third-party cookies are blocked.
-4. **Client-Side Compression + Graceful Vision Fallback:** Screenshots are compressed client-side (`1280px` JPEG) before upload, and Vision OCR outages degrade cleanly to `visionStatus: 'unverified'` so chat never blocks.
+1. **Single Canonical `brief_data` JSONB + Version Snapshots (`brief_versions`):** Unlimited chat threads per project read/patch one shared brief with optimistic locking (`409 VERSION_CONFLICT`), full `v1, v2...` history, side-by-side diffing, and draft rollback.
+2. **Deterministic Verification After Every LLM Call:** Every extracted claim passes `substringVerifier.ts`, `readinessAndLinter.ts` (`TEMPORAL_PARADOX`, `SCOPE_CONTRADICTION`, `UNVERIFIABLE_DONE`), `urlReference.service.ts` (SSRF-guarded URL reading that never auto-confirms scraped features), and `resolve_item_ids` pivot guards.
+3. **Cross-Device Auth + iOS Safari / WebView Session Resilience:** First-party `/api/*` Next.js rewrites + `localStorage`-backed `X-BriefReady-Session` & `X-BriefReady-Auth` header fallbacks keep guest sessions, authenticated accounts, and collaborator invites working even when third-party cookies are blocked.
+4. **Real-Time SSE + Resilient Vision Fallback:** Live `EventSource`/fetch SSE streams broadcast `chat_created`, `message_created`, `brief_updated`, and `collaborators_updated` events immediately; screenshots use adaptive client-side JPEG compression (`compressImage.ts`) and automatic fallback/retry if Vision OCR is unavailable.
 
 ---
 
@@ -125,6 +125,7 @@ npm run dev              # Starts Next.js app on http://localhost:3000
 | `ADAPTION_BASE_URL` | `https://api.prod.adaptionlabs.ai/api/v1` | Adaption Labs API base URL |
 | `ADAPTION_MODEL` | `deepseek-v4-flash` | Text/JSON extraction & chat model |
 | `ADAPTION_VISION_MODEL` | `gemma-4-31b-it` | Multimodal Vision OCR & visual style model |
+| `ADAPTION_VISION_FALLBACK_MODEL` | *(optional)* | Fallback Vision model attempted if primary Vision OCR fails |
 | `ADAPTION_TIMEOUT_MS` | `60000` | Upstream LLM request timeout (ms) |
 | `SARVAM_API_KEY` | `your_sarvam_api_key_here` | Sarvam AI key for `en-IN` / `ta-IN` / `hi-IN` STT |
 | `SARVAM_STT_MODEL` | `saaras:v4` | Sarvam Speech-to-Text model |
@@ -170,21 +171,23 @@ briefReady/
 ├── frontend/
 │   ├── next.config.ts                       # /api/:path* same-origin rewrites
 │   └── src/
-│       ├── app/                             # /, /workflow-3d, /workspace, /workspace/[projectId], /c/[token]
-│       ├── components/claude-workspace/     # ProjectSidebar, ChatCanvas, BriefSlideOverPanel, BriefDocxView, ClarifyEditorTab
-│       └── lib/                             # apiClient.ts (session fallback), compressImage.ts, readiness.ts
+│       ├── app/                             # /, /workflow-3d, /workspace, /workspace/[projectId], /workspace/join/[token], /c/[token]
+│       ├── components/auth/                 # AuthModal (Sign In / Create Account + guest migration)
+│       ├── components/claude-workspace/     # ProjectSidebar, ChatCanvas, BriefSlideOverPanel, BriefDocxView, ClarifyEditorTab, CollaboratorsPopover, VersionDiffDrawer
+│       └── lib/                             # apiClient.ts (session/auth fallback), compressImage.ts, readiness.ts
 └── backend/
     ├── src/
+    │   ├── db/migrations/                   # 001_init.sql .. 009_shared_chat_attribution.sql
     │   ├── middleware/                      # session.ts, securityGuard.ts, rateLimiter.ts, upload.ts
-    │   ├── services/                        # adaptionClient, continuousChat, auditStream, readinessAndLinter, clarityLink, docxExport
-    │   └── controllers/ & routes/           # /api/projects, /api/clarity, /api/attachments, /api/speech, /api/briefs
-    └── tests/                               # phase1..phase13 Vitest + Supertest suites
+    │   ├── services/                        # adaptionClient, auth, continuousChat, urlReference, versionHistory, sseHub, clarityLink, docxExport, scopeGuard
+    │   └── controllers/ & routes/           # /api/auth, /api/projects, /api/clarity, /api/attachments, /api/speech, /api/briefs
+    └── tests/                               # phase1..phase16 Vitest + Supertest suites
 ```
 
 ### Verification Commands
 
 ```powershell
-# Backend (12 test files, 36 tests passing)
+# Backend (18 test files, 49 tests passing)
 cd backend; npm run typecheck; npm test; npm run build
 
 # Frontend (22 test files, 113 tests passing)

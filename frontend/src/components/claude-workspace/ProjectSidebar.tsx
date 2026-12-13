@@ -9,6 +9,7 @@ import {
   FileText,
   FolderOpen,
   LayoutGrid,
+  Link2,
   Lock,
   LogIn,
   LogOut,
@@ -30,6 +31,7 @@ export interface ProjectSidebarProps {
   onOpenAuthModal?: () => void;
   onSignOut?: () => Promise<void> | void;
   onSelectChat: (chatId: string) => void;
+  onCopyChatLink?: (chatId: string) => void;
   onCreateChat: (title: string) => Promise<void>;
   onCreateProject: () => Promise<void>;
   onOpenLiveBrief: () => void;
@@ -47,6 +49,7 @@ export function ProjectSidebar({
   onOpenAuthModal,
   onSignOut,
   onSelectChat,
+  onCopyChatLink,
   onCreateChat,
   onCreateProject,
   onOpenLiveBrief,
@@ -331,19 +334,34 @@ export function ProjectSidebar({
                       {activeProject.chats.map((chat) => {
                         const selected = chat.id === activeChatId;
                         return (
-                          <button
-                            key={chat.id}
-                            type="button"
-                            onClick={() => onSelectChat(chat.id)}
-                            className={`flex w-full items-center gap-2 rounded-[6px] px-2 py-1 text-left font-sans text-xs transition-colors ${
-                              selected
-                                ? 'bg-[var(--bg-subtle)] font-semibold text-[var(--text-primary)]'
-                                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/50 hover:text-[var(--text-primary)]'
-                            }`}
-                          >
-                            <MessageSquare className="h-3 w-3 shrink-0 opacity-65" aria-hidden="true" />
-                            <span className="truncate">{chat.title}</span>
-                          </button>
+                          <div key={chat.id} className="group/chat flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => onSelectChat(chat.id)}
+                              className={`flex min-w-0 flex-1 items-center gap-2 rounded-[6px] px-2 py-1 text-left font-sans text-xs transition-colors ${
+                                selected
+                                  ? 'bg-[var(--bg-subtle)] font-semibold text-[var(--text-primary)]'
+                                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/50 hover:text-[var(--text-primary)]'
+                              }`}
+                            >
+                              <MessageSquare className="h-3 w-3 shrink-0 opacity-65" aria-hidden="true" />
+                              <span className="truncate">{chat.title}</span>
+                            </button>
+                            {onCopyChatLink ? (
+                              <button
+                                type="button"
+                                title="Copy chat link"
+                                aria-label={`Copy link to ${chat.title}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onCopyChatLink(chat.id);
+                                }}
+                                className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--text-muted)] opacity-0 transition-opacity hover:bg-[var(--bg-subtle)] hover:text-[var(--brand)] group-hover/chat:opacity-100 focus:opacity-100"
+                              >
+                                <Link2 className="h-3 w-3" aria-hidden="true" />
+                              </button>
+                            ) : null}
+                          </div>
                         );
                       })}
                     </div>

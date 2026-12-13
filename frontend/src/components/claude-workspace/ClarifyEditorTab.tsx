@@ -1,12 +1,15 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
+  Ban,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
   ExternalLink,
+  History,
   Link2,
   MessageCircle,
   Plus,
@@ -17,8 +20,15 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { apiClient } from '@/lib/apiClient';
 import { copyToClipboard } from '@/lib/clipboard';
-import type { ActiveClarityLink, AuditItem, ClientQuestion, WorkspaceProject } from '@/types/brief';
+import type {
+  ActiveClarityLink,
+  AuditItem,
+  ClarityLinkHistoryItem,
+  ClientQuestion,
+  WorkspaceProject,
+} from '@/types/brief';
 
 export interface ClarifyEditorTabProps {
   project: WorkspaceProject;
@@ -73,9 +83,27 @@ export function ClarifyEditorTab({
   const [publishedInvite, setPublishedInvite] = useState<string | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
+  const [linksHistory, setLinksHistory] = useState<ClarityLinkHistoryItem[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(true);
+  const [expandedToken, setExpandedToken] = useState<string | null>(null);
+  const [revokingToken, setRevokingToken] = useState<string | null>(null);
+  const [copiedHistoryToken, setCopiedHistoryToken] = useState<string | null>(null);
 
   const isLocked = project.status === 'locked' || Boolean(project.briefData.isLocked);
   const activeLink = project.activeClarityLink;
+
+  const refreshHistory = useCallback(async () => {
+    try {
+      const list = await apiClient.listProjectClarityLinks(project.id);
+      setLinksHistory(list);
+    } catch {
+      // ignore transient errors
+    }
+  }, [project.id]);
+
+  useEffect(() => {
+    void refreshHistory();
+  }, [refreshHistory, project.version, project.status, activeLink?.token, activeLink?.status]);
 
   useEffect(() => {
     const unresolvedIds = new Set(
@@ -86,27 +114,42 @@ export function ClarifyEditorTab({
         ? project.briefData.questions.filter((q) => unresolvedIds.has(q.itemId))
         : project.briefData.questions;
 
-    const openCollisions = (project.briefData.collisions ?? []).filter(
-      (c) => c.status === 'open' && c.type !== 'UNVERIFIABLE_DONE'
-    );
+    const openCollisions = (project.briefData.collisions ?? []).filter((c) => c.status === 'open');
     const colQs: ClientQuestion[] = openCollisions
       .filter((c) => !baseQs.some((q) => q.collisionId === c.id))
-      .map((col) => ({
-        id: `q_col_${col.id.slice(0, 12)}`,
-        itemId: col.clauseAId,
-        priority: 'HIGH',
-        question: `Resolve trade-off: ${col.title}`,
-        quotedContext: col.clauseAQuote ?? col.clauseBQuote ?? null,
-        inputType: 'option_pills',
-        options: [
-          col.optionA ?? 'Option A: Prioritize original timeline & trim scope',
-          col.optionB ?? 'Option B: Keep full scope & adjust launch date',
-        ],
-        whyItMatters: col.description,
-        optionA: col.optionA ?? 'Option A: Prioritize original timeline & trim scope',
-        optionB: col.optionB ?? 'Option B: Keep full scope & adjust launch date',
-        collisionId: col.id,
-      }));
+      .map((col) =>
+        col.type === 'UNVERIFIABLE_DONE'
+          ? {
+              id: `q_col_${col.id.slice(0, 12)}`,
+              itemId: col.clauseAId,
+              priority: 'HIGH',
+              question: `Define acceptance criteria for: ${col.title.replace(/^Missing pass\/fail Done criteria for\s*/i, '')}`,
+              quotedContext: col.clauseAQuote ?? null,
+              inputType: 'option_pills',
+              options: [
+                'Staging demo + mobile check signed off by Client Lead',
+                'Lighthouse >= 90 & zero console errors verified by Project Owner',
+              ],
+              whyItMatters: col.description,
+              collisionId: col.id,
+            }
+          : {
+              id: `q_col_${col.id.slice(0, 12)}`,
+              itemId: col.clauseAId,
+              priority: 'HIGH',
+              question: `Resolve trade-off: ${col.title}`,
+              quotedContext: col.clauseAQuote ?? col.clauseBQuote ?? null,
+              inputType: 'option_pills',
+              options: [
+                col.optionA ?? 'Option A: Prioritize original timeline & trim scope',
+                col.optionB ?? 'Option B: Keep full scope & adjust launch date',
+              ],
+              whyItMatters: col.description,
+              optionA: col.optionA ?? 'Option A: Prioritize original timeline & trim scope',
+              optionB: col.optionB ?? 'Option B: Keep full scope & adjust launch date',
+              collisionId: col.id,
+            }
+      );
 
     const nextQuestions = [...colQs, ...baseQs].map((q) => ({
       ...q,
@@ -184,6 +227,7 @@ export function ClarifyEditorTab({
     if (res?.whatsAppInviteText) {
       setPublishedInvite(res.whatsAppInviteText);
     }
+    await refreshHistory();
   };
 
   const openCollisions = (project.briefData.collisions ?? []).filter((c) => c.status === 'open');
@@ -288,7 +332,9 @@ export function ClarifyEditorTab({
             leftIcon={<Link2 className="h-4 w-4" />}
             onClick={() => void handlePublish()}
           >
-            {activeLink?.status === 'ACTIVE' ? 'Re-Publish Link' : 'Publish Clarity Link'}
+            {linksHistory.length > 0
+              ? `Publish Clarity Link #${linksHistory.length + 1}`
+              : 'Publish Clarity Link'}
           </Button>
         ) : null}
       </div>
@@ -561,6 +607,165 @@ export function ClarifyEditorTab({
           ) : null}
         </div>
       )}
+
+      {/* Clarity Link History */}
+      {linksHistory.length > 0 ? (
+        <div className="rounded-[12px] border border-[var(--border)] bg-[var(--bg-surface)]">
+          <button
+            type="button"
+            aria-expanded={historyOpen}
+            onClick={() => setHistoryOpen((v) => !v)}
+            className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left"
+          >
+            <span className="inline-flex items-center gap-2 font-sans text-xs font-semibold text-[var(--text-primary)]">
+              <History className="h-3.5 w-3.5 text-[var(--brand)]" aria-hidden="true" />
+              Clarity Link History ({linksHistory.length})
+            </span>
+            <ChevronDown
+              className={`h-3.5 w-3.5 text-[var(--text-muted)] transition-transform ${
+                historyOpen ? 'rotate-180' : ''
+              }`}
+              aria-hidden="true"
+            />
+          </button>
+
+          {historyOpen ? (
+            <div className="divide-y divide-[var(--border)] border-t border-[var(--border)]">
+              {linksHistory.map((item) => {
+                const pillCls =
+                  item.status === 'SUBMITTED'
+                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                    : item.status === 'ACTIVE'
+                      ? 'border-[var(--brand)]/40 bg-[var(--brand-soft)] text-[var(--brand)]'
+                      : 'border-[var(--border)] bg-[var(--bg-subtle)] text-[var(--text-muted)]';
+                const statusLabel =
+                  item.status === 'SUBMITTED'
+                    ? 'Submitted'
+                    : item.status === 'ACTIVE'
+                      ? 'Active'
+                      : item.status === 'REVOKED'
+                        ? 'Revoked'
+                        : 'Expired';
+                const isExpanded = expandedToken === item.token;
+
+                return (
+                  <div key={item.id} className="space-y-2 px-4 py-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="font-sans font-semibold text-[var(--text-primary)]">
+                          Clarity Link #{item.roundNumber}
+                        </span>
+                        {item.label ? (
+                          <span className="truncate text-[11px] text-[var(--text-secondary)]">
+                            · {item.label}
+                          </span>
+                        ) : null}
+                        <span
+                          className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${pillCls}`}
+                        >
+                          {statusLabel}
+                        </span>
+                      </div>
+
+                      <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                        {item.questionCount} question{item.questionCount === 1 ? '' : 's'} ·{' '}
+                        {new Date(item.createdAt).toLocaleDateString()}
+                      </span>
+                    </div>
+
+                    {item.status === 'SUBMITTED' && item.signerName ? (
+                      <p className="text-[11px] text-[var(--text-secondary)]">
+                        Signed by <strong className="text-[var(--text-primary)]">{item.signerName}</strong>
+                        {item.signerRole ? ` (${item.signerRole})` : ''}
+                        {item.submittedAt ? ` · ${new Date(item.submittedAt).toLocaleString()}` : ''}
+                      </p>
+                    ) : null}
+
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      {item.status === 'ACTIVE' ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (await copyToClipboard(item.url)) {
+                                setCopiedHistoryToken(item.token);
+                                window.setTimeout(() => setCopiedHistoryToken(null), 1800);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--brand)]"
+                          >
+                            {copiedHistoryToken === item.token ? (
+                              <Check className="h-3 w-3 text-emerald-500" />
+                            ) : (
+                              <Copy className="h-3 w-3" />
+                            )}
+                            {copiedHistoryToken === item.token ? 'Copied' : 'Copy Link'}
+                          </button>
+                          <Link
+                            href={`/c/${item.token}`}
+                            target="_blank"
+                            className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-1 text-[11px] font-medium text-[var(--brand)] hover:border-[var(--brand)]"
+                          >
+                            <ExternalLink className="h-3 w-3" />
+                            Open
+                          </Link>
+                          <button
+                            type="button"
+                            disabled={revokingToken === item.token}
+                            onClick={async () => {
+                              setRevokingToken(item.token);
+                              try {
+                                await apiClient.revokeProjectClarityLink(project.id, item.id);
+                                await refreshHistory();
+                              } finally {
+                                setRevokingToken(null);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-1 text-[11px] font-medium text-[var(--danger)] hover:border-[var(--danger)] disabled:opacity-50"
+                          >
+                            <Ban className="h-3 w-3" />
+                            {revokingToken === item.token ? 'Revoking…' : 'Revoke'}
+                          </button>
+                        </>
+                      ) : null}
+
+                      {item.status === 'SUBMITTED' ? (
+                        <>
+                          <Link
+                            href={`/c/${item.token}`}
+                            target="_blank"
+                            className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-1 text-[11px] font-medium text-[var(--brand)] hover:border-[var(--brand)]"
+                          >
+                            <ExternalLink className="h-3 w-3" />
+                            View Receipt
+                          </Link>
+                          {item.questionLabels.length > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => setExpandedToken(isExpanded ? null : item.token)}
+                              className="text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                            >
+                              {isExpanded ? 'Hide questions' : 'Show questions'}
+                            </button>
+                          ) : null}
+                        </>
+                      ) : null}
+                    </div>
+
+                    {isExpanded && item.questionLabels.length > 0 ? (
+                      <ul className="list-disc space-y-1 pl-4 text-[11px] text-[var(--text-secondary)]">
+                        {item.questionLabels.map((ql, idx) => (
+                          <li key={idx}>{ql}</li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

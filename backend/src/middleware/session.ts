@@ -141,11 +141,26 @@ export function getOrCreateSessionId(req: Request, res: Response): string {
 export function assertSessionOwner(
   req: Request,
   briefSessionId: string,
-  briefUserId?: string | null
+  briefUserId?: string | null,
+  collaboratorUserIds?: string[]
 ): string {
   const authUserId = getAuthUserIdFromRequest(req);
-  if (authUserId && briefUserId && authUserId === briefUserId) {
-    return getSessionIdFromRequest(req) ?? authUserId;
+  if (briefUserId) {
+    if (!authUserId) {
+      throw new AppError(
+        401,
+        'AUTH_REQUIRED',
+        'Please sign in to access this shared workspace.'
+      );
+    }
+    if (authUserId === briefUserId || collaboratorUserIds?.includes(authUserId)) {
+      return getSessionIdFromRequest(req) ?? authUserId;
+    }
+    throw new AppError(
+      403,
+      'FORBIDDEN_COLLABORATOR',
+      'You do not have collaborator access to this workspace.'
+    );
   }
 
   const sessionId = getSessionIdFromRequest(req);

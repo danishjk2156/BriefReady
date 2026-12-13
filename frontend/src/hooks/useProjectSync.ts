@@ -2,22 +2,30 @@
 
 import { useEffect, useRef, useState } from 'react';
 import useSWR from 'swr';
-import { apiClient, getApiBaseUrl, getAuthTransportHeaders } from '@/lib/apiClient';
+import { apiClient } from '@/lib/apiClient';
 import type { WorkspaceProject } from '@/types/brief';
+
+export interface ProjectSseNotification {
+  event: string;
+  chatId?: string;
+  version?: number;
+  actorName?: string | null;
+  source?: string;
+}
+
+const ACTIVE_POLL_INTERVAL_MS = 3000;
 
 export function useProjectSync(projectId: string | undefined) {
   const validId = projectId && projectId !== 'new' ? projectId : null;
-  const [sseFailed, setSseFailed] = useState(false);
+  const [collaboratorsRevision, setCollaboratorsRevision] = useState(0);
+  const [messagesRevision, setMessagesRevision] = useState(0);
+  const [lastSseEvent, setLastSseEvent] = useState<ProjectSseNotification | null>(null);
 
   const { data, error, isLoading, mutate } = useSWR<WorkspaceProject>(
     validId ? ['project', validId] : null,
     ([, id]: [string, string]) => apiClient.getProject(id),
     {
       revalidateOnFocus: true,
-      refreshInterval: (latest) => {
-        if (!sseFailed || !latest || latest.status === 'locked') return 0;
-        return latest.activeClarityLink?.status === 'ACTIVE' ? 10000 : 0;
-      },
     }
   );
 
@@ -28,66 +36,114 @@ export function useProjectSync(projectId: string | undefined) {
 
   useEffect(() => {
     if (!validId) return;
+
     let cancelled = false;
-    const controller = new AbortController();
-    setSseFailed(false);
+    let timerId: number | null = null;
+    let etag: string | null = null;
+    let prevCursor: {
+      version: number;
+      status: 'draft' | 'locked';
+      updatedAt: string;
+      latestMessageId: string | null;
+      collaboratorCount: number;
+      activeClarityCount: number;
+    } | null = null;
 
-    const connect = async () => {
-      try {
-        const url = `${getApiBaseUrl()}/projects/${encodeURIComponent(validId)}/events`;
-        const response = await fetch(url, {
-          method: 'GET',
-          headers: {
-            ...getAuthTransportHeaders(),
-            Accept: 'text/event-stream',
-          },
-          credentials: 'include',
-          signal: controller.signal,
-        });
-
-        if (!response.ok || !response.body) {
-          if (!cancelled) setSseFailed(true);
-          return;
-        }
-
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-
-        while (!cancelled) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-
-          let sepIdx = buffer.indexOf('\n\n');
-          while (sepIdx !== -1) {
-            const frame = buffer.slice(0, sepIdx);
-            buffer = buffer.slice(sepIdx + 2);
-            sepIdx = buffer.indexOf('\n\n');
-
-            const isProjectUpdated = frame
-              .split(/\r?\n/)
-              .some(
-                (line) =>
-                  line.startsWith('event:') &&
-                  line.slice(6).trim() === 'project_updated'
-              );
-            if (isProjectUpdated) {
-              void mutateRef.current();
-            }
-          }
-        }
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
-        if (!cancelled) setSseFailed(true);
+    const clearTimer = () => {
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+        timerId = null;
       }
     };
 
-    void connect();
+    const pollOnce = async () => {
+      if (cancelled) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return;
+      }
+      try {
+        const res = await apiClient.getProjectSyncCursor(validId, etag);
+        if (cancelled) return;
+        etag = res.etag;
+        if (!res.notModified && res.cursor) {
+          const next = res.cursor;
+          if (prevCursor) {
+            if (next.collaboratorCount !== prevCursor.collaboratorCount) {
+              setCollaboratorsRevision((r) => r + 1);
+              setLastSseEvent({ event: 'collaborators_updated' });
+            }
+            if (
+              next.latestMessageId !== prevCursor.latestMessageId ||
+              next.version !== prevCursor.version ||
+              next.activeClarityCount !== prevCursor.activeClarityCount ||
+              next.status !== prevCursor.status
+            ) {
+              setMessagesRevision((r) => r + 1);
+              setLastSseEvent({
+                event:
+                  next.activeClarityCount < prevCursor.activeClarityCount &&
+                  next.version > prevCursor.version
+                    ? 'clarity_submitted'
+                    : next.latestMessageId !== prevCursor.latestMessageId
+                      ? 'message_created'
+                      : 'brief_updated',
+                version: next.version,
+              });
+              void mutateRef.current();
+            }
+          }
+          prevCursor = next;
+        }
+      } catch {
+        // Ignore transient sync-cursor polling failures; next interval retries cleanly.
+      }
+    };
+
+    const scheduleNext = () => {
+      clearTimer();
+      if (cancelled) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return;
+      }
+      timerId = window.setTimeout(() => {
+        void pollOnce().finally(() => {
+          scheduleNext();
+        });
+      }, ACTIVE_POLL_INTERVAL_MS);
+    };
+
+    const handleVisibilityOrFocus = () => {
+      if (cancelled) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        clearTimer();
+        return;
+      }
+      void pollOnce().finally(() => {
+        scheduleNext();
+      });
+    };
+
+    // Initial cursor prime + start visibility-aware polling
+    void pollOnce().finally(() => {
+      scheduleNext();
+    });
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', handleVisibilityOrFocus);
+    }
 
     return () => {
       cancelled = true;
-      controller.abort();
+      clearTimer();
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', handleVisibilityOrFocus);
+      }
     };
   }, [validId]);
 
@@ -96,5 +152,8 @@ export function useProjectSync(projectId: string | undefined) {
     error,
     isLoading,
     mutate,
+    collaboratorsRevision,
+    messagesRevision,
+    lastSseEvent,
   };
 }

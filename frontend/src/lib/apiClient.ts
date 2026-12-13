@@ -13,12 +13,14 @@ import type {
   ChangeOrderSubmitPayload,
   ClarityDraftState,
   ClarityLanguage,
+  ClarityLinkHistoryItem,
   ClarityLinkLoadResponse,
   ClaritySubmitPayload,
   ClaritySubmitResponse,
   ClientQuestion,
   FollowUpResponse,
   PatchBriefPayload,
+  ProjectCollaboratorsResponse,
   PublishChangeOrderPayload,
   PublishedChangeOrderLink,
   ProjectSummary,
@@ -204,6 +206,13 @@ export function normalizeBriefDetail(raw: Partial<BriefDetail> & { id: string })
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
   };
+}
+
+function generateIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `idem_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -602,6 +611,7 @@ export const apiClient = {
   ): Promise<ClaritySubmitResponse> {
     return request<ClaritySubmitResponse>(`/clarity/${encodeURIComponent(token)}/submit`, {
       method: 'POST',
+      headers: { 'Idempotency-Key': generateIdempotencyKey() },
       body: JSON.stringify(payload),
     });
   },
@@ -722,6 +732,7 @@ export const apiClient = {
       `/projects/${encodeURIComponent(projectId)}/chats/${encodeURIComponent(chatId)}/message`,
       {
         method: 'POST',
+        headers: { 'Idempotency-Key': generateIdempotencyKey() },
         body: JSON.stringify(payload),
       }
     );
@@ -739,15 +750,42 @@ export const apiClient = {
 
   publishProjectClarityLink(
     projectId: string,
-    questions?: BriefDetail['questions']
+    questions?: BriefDetail['questions'],
+    options?: { revokePreviousActive?: boolean; label?: string }
   ): Promise<ActiveClarityLink & { whatsAppInviteText?: string }> {
     return request<ActiveClarityLink & { whatsAppInviteText?: string }>(
       `/projects/${encodeURIComponent(projectId)}/clarity/publish`,
       {
         method: 'POST',
-        body: JSON.stringify(questions && questions.length > 0 ? { questions } : {}),
+        headers: { 'Idempotency-Key': generateIdempotencyKey() },
+        body: JSON.stringify({
+          ...(questions && questions.length > 0 ? { questions } : {}),
+          ...(options?.revokePreviousActive !== undefined
+            ? { revokePreviousActive: options.revokePreviousActive }
+            : {}),
+          ...(options?.label ? { label: options.label } : {}),
+        }),
       }
     );
+  },
+
+  async listProjectClarityLinks(projectId: string): Promise<ClarityLinkHistoryItem[]> {
+    const res = await request<{ links: ClarityLinkHistoryItem[] }>(
+      `/projects/${encodeURIComponent(projectId)}/clarity/links`,
+      { method: 'GET', cache: 'no-store' }
+    );
+    return res.links ?? [];
+  },
+
+  async revokeProjectClarityLink(
+    projectId: string,
+    linkId: string
+  ): Promise<ClarityLinkHistoryItem> {
+    const res = await request<{ link: ClarityLinkHistoryItem }>(
+      `/projects/${encodeURIComponent(projectId)}/clarity/${encodeURIComponent(linkId)}/revoke`,
+      { method: 'POST' }
+    );
+    return res.link;
   },
 
   async listProjectVersions(projectId: string): Promise<BriefVersionSummary[]> {
@@ -782,7 +820,11 @@ export const apiClient = {
   ): Promise<PublishedChangeOrderLink> {
     return request<PublishedChangeOrderLink>(
       `/projects/${encodeURIComponent(projectId)}/change-orders/publish`,
-      { method: 'POST', body: JSON.stringify(payload) }
+      {
+        method: 'POST',
+        headers: { 'Idempotency-Key': generateIdempotencyKey() },
+        body: JSON.stringify(payload),
+      }
     );
   },
 
@@ -791,6 +833,36 @@ export const apiClient = {
     payload: PublishChangeOrderPayload
   ): Promise<PublishedChangeOrderLink> {
     return this.publishChangeOrder(projectId, payload);
+  },
+
+  createCollaboratorInvite(
+    projectId: string
+  ): Promise<{ token: string; url: string; expiresAt: string }> {
+    return request<{ token: string; url: string; expiresAt: string }>(
+      `/projects/${encodeURIComponent(projectId)}/collaborators/invite`,
+      { method: 'POST' }
+    );
+  },
+
+  joinProjectByInviteToken(token: string): Promise<WorkspaceProject> {
+    return request<{ project: WorkspaceProject }>(
+      `/projects/join/${encodeURIComponent(token)}`,
+      { method: 'POST' }
+    ).then((r) => r.project);
+  },
+
+  listProjectCollaborators(projectId: string): Promise<ProjectCollaboratorsResponse> {
+    return request<ProjectCollaboratorsResponse>(
+      `/projects/${encodeURIComponent(projectId)}/collaborators`,
+      { method: 'GET', cache: 'no-store' }
+    );
+  },
+
+  removeProjectCollaborator(projectId: string, userId: string): Promise<void> {
+    return request<void>(
+      `/projects/${encodeURIComponent(projectId)}/collaborators/${encodeURIComponent(userId)}`,
+      { method: 'DELETE' }
+    );
   },
 
   register(email: string, password: string, name: string): Promise<AuthResponse> {
@@ -847,6 +919,53 @@ export const apiClient = {
     a.click();
     a.remove();
     URL.revokeObjectURL(objectUrl);
+  },
+
+  async getProjectSyncCursor(
+    projectId: string,
+    etag?: string | null
+  ): Promise<{
+    notModified: boolean;
+    etag: string | null;
+    cursor: {
+      version: number;
+      status: 'draft' | 'locked';
+      updatedAt: string;
+      latestMessageId: string | null;
+      collaboratorCount: number;
+      activeClarityCount: number;
+    } | null;
+  }> {
+    const headers = withSessionHeader();
+    if (etag) {
+      headers.set('If-None-Match', etag);
+    }
+    const response = await fetch(
+      `${API_BASE}/projects/${encodeURIComponent(projectId)}/sync-cursor`,
+      {
+        method: 'GET',
+        headers,
+        credentials: 'include',
+        cache: 'no-store',
+      }
+    );
+    persistSessionToken(response);
+    const nextEtag = response.headers.get('ETag') ?? etag ?? null;
+    if (response.status === 304) {
+      return { notModified: true, etag: nextEtag, cursor: null };
+    }
+    if (!response.ok) {
+      throw new ApiError(`Sync cursor failed (${response.status})`, response.status);
+    }
+    const cursor = (await response.json()) as {
+      version: number;
+      status: 'draft' | 'locked';
+      updatedAt: string;
+      latestMessageId: string | null;
+      collaboratorCount: number;
+      activeClarityCount: number;
+    };
+    return { notModified: false, etag: nextEtag, cursor };
   },
 };
 

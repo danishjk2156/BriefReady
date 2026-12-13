@@ -573,6 +573,15 @@ export async function classifyMessageIntent(input: {
     return 'scope_guard';
   }
 
+  if (
+    !isLocked &&
+    /\b(?:generate|create|make|send|build|prepare|publish)\b.*\bclarity\s*link\b|\bclarity\s*link\b.*\b(?:above|accept|criteria|question|blocker)/i.test(
+      trimmed
+    )
+  ) {
+    return 'chat_qa';
+  }
+
   if (WHATSAPP_EMAIL_PASTE_REGEX.test(trimmed)) {
     return isLocked ? 'scope_guard' : 'brief_update';
   }
@@ -763,6 +772,8 @@ export interface ContinuousChatResult {
   newProvenance: Array<Omit<ProvenanceEntry, 'id' | 'createdAt'>>;
   scopeCheck?: ScopeCheckResult;
   appliedChangeOrder?: boolean;
+  artifactType?: 'clarity_draft_ready';
+  questionIds?: string[];
 }
 
 export async function processWorkspaceChatMessage(input: {
@@ -795,6 +806,64 @@ export async function processWorkspaceChatMessage(input: {
   });
 
   if (intent === 'chat_qa') {
+    const isClarityDraftRequest =
+      project.status !== 'locked' &&
+      /\b(?:generate|create|make|send|build|prepare|publish)\b.*\bclarity\s*link\b|\bclarity\s*link\b.*\b(?:above|accept|criteria|question|blocker)/i.test(
+        nfcContent
+      );
+
+    if (isClarityDraftRequest) {
+      const existingQuestions = [...project.briefData.questions];
+      const hasUnverifiableDone = (project.briefData.collisions ?? []).some(
+        (c) => c.status === 'open' && c.type === 'UNVERIFIABLE_DONE'
+      );
+      let nextBriefData = project.briefData;
+      let added = false;
+
+      if (
+        (hasUnverifiableDone || /\bacceptance\s*criteria\b/i.test(nfcContent)) &&
+        !existingQuestions.some((q) => q.id.startsWith('q_ac_') || /acceptance criteria/i.test(q.question))
+      ) {
+        const firstDeliv =
+          project.briefData.items.find((i) => i.category === 'DELIVERABLE') ??
+          project.briefData.items[0];
+        const acQuestion: ClarifyingQuestion = {
+          id: 'q_ac_done',
+          itemId: firstDeliv?.id ?? 'itm_ac_done',
+          priority: 'HIGH',
+          question: 'Which concrete pass/fail acceptance criteria and named approver will sign off on delivery?',
+          quotedContext: firstDeliv?.verbatimQuote ?? null,
+          inputType: 'option_pills',
+          options: [
+            'Staging demo + mobile check signed off by Client Lead within 3 days',
+            'Lighthouse >= 90 & zero console errors verified by Project Owner'
+          ],
+          whyItMatters: 'Prevents subjective disputes about when the project is complete.'
+        };
+        existingQuestions.unshift(acQuestion);
+        nextBriefData = { ...project.briefData, questions: existingQuestions };
+        added = true;
+      }
+
+      const questionIds = existingQuestions.map((q) => q.id);
+      return {
+        mode: 'chat_qa',
+        intent: 'chat_qa',
+        didUpdateBrief: added,
+        assistantContent:
+          questionIds.length > 0
+            ? `Staged ${questionIds.length} clarifying question${questionIds.length === 1 ? '' : 's'} for your next Clarity Link. Open the Questions tab to review the options and publish.`
+            : 'All dimensions are currently confirmed. Add a custom question in the Questions tab if you want client sign-off on a specific item.',
+        classification: 'chat_qa',
+        changedIds: [],
+        nextBriefData,
+        incrementVersion: added,
+        newProvenance: [],
+        artifactType: 'clarity_draft_ready',
+        questionIds
+      };
+    }
+
     const assistantContent = await answerBriefQa({
       content: nfcContent,
       project,

@@ -1,6 +1,6 @@
 # BriefReady — Frontend Documentation, User Workflow & Visual Guide
 
-Comprehensive documentation for the **BriefReady Next.js 15 App Router + React 19 + Three.js** frontend (`frontend/`), covering the 5-page application structure, Grok-inspired minimalist workspace, Claude Docs editorial brief panel, client-side image compression, iOS-safe session handling, and visual screen captures.
+Comprehensive documentation for the **BriefReady Next.js 15 App Router + React 19 + Three.js** frontend (`frontend/`), covering the application routes, Grok-inspired minimalist workspace, Claude Docs editorial brief panel, version history/diff/rollback, cross-device auth & team collaboration, real-time SSE sync, adaptive image compression, iOS-safe session handling, and visual screen captures.
 
 ---
 
@@ -27,11 +27,11 @@ Comprehensive documentation for the **BriefReady Next.js 15 App Router + React 1
                                                      │
                                         Publish & Share Clarity Link
                                                      ▼
-  [4] Client Confirmation (/c/[token])              [5] Protection & Export
-  · Instant EN | தமிழ் | हिन्दी toggle            · 5s SWR auto-sync back to Chat
-  · Option pills, A/B trade-offs, Date picker       · Lock Baseline (or Waiver Log)
-  · Signer Name + Role + Scope Alignment Box        · Scope Creep Guard inline in Chat
-  · Immutable Read-Only Receipt                     · Download formatted Word .docx
+  [4] Client & Team Flows (/c/[token], /workspace/join/[token])  [5] Protection & Export
+  · Instant EN | தமிழ் | हिन्दी toggle            · Real-time SSE sync back to Chat
+  · Option pills, A/B trade-offs, Date picker       · Version History, Diff & Rollback
+  · Change-Order Sign-Off (CO-N) & Clarity History  · Lock Baseline & Scope Creep Guard
+  · Signer Name + Role + Immutable Receipt          · Download .docx (with CO Addendum)
 ```
 
 ### Step-by-Step User Journey
@@ -51,13 +51,22 @@ Comprehensive documentation for the **BriefReady Next.js 15 App Router + React 1
 
 ## 2. Key Frontend Features & Reliability Safeguards
 
-- **Same-Origin Proxy & iOS WebKit Session Fallback ([apiClient.ts](frontend/src/lib/apiClient.ts), [next.config.ts](frontend/next.config.ts)):**
+- **Same-Origin Proxy & iOS WebKit Session/Auth Fallback ([apiClient.ts](frontend/src/lib/apiClient.ts), [next.config.ts](frontend/next.config.ts)):**
   - `API_BASE` defaults to `'/api'` so Vercel requests route through Next.js `beforeFiles` rewrites (`BACKEND_URL`) and stay first-party.
-  - Every `fetch` request reads `localStorage.getItem('br_session_token')` (guarded for private mode) into the `X-BriefReady-Session` header alongside `credentials: 'include'`, and persists any returned `X-BriefReady-Session` response header.
-  - Cross-device `403 FORBIDDEN_SESSION` errors on `/workspace/[projectId]` show a clear message directing users to **Clarity Link** for cross-device sharing or **Start a New Project**.
-- **Client-Side Screenshot Compression ([compressImage.ts](frontend/src/lib/compressImage.ts)):**
-  - Before uploading pasted (`Ctrl+V`) or selected images (`.png`, `.jpg`, `.jpeg`, `.webp`) to `/api/attachments/extract`, resizes on an HTML `<canvas>` to max `1280px` and re-encodes as `image/jpeg` (`0.8` quality), preventing `413` payload rejections and speeding up Vision OCR.
-  - Forwards optional message context (e.g., *"take design inspiration from it"*) so backend Vision OCR returns both `extractedText` and `visualStyleSummary`, while gracefully handling `visionStatus: 'unverified'` without blocking chat.
+  - Every `fetch` request reads `br_session_token` and `br_auth_token` from `localStorage` (guarded for private mode) into `X-BriefReady-Session` and `X-BriefReady-Auth` headers alongside `credentials: 'include'`, and persists any returned headers.
+  - Cross-device `401 AUTH_REQUIRED` / `403 FORBIDDEN_COLLABORATOR` / `403 FORBIDDEN_SESSION` states on `/workspace/[projectId]` show a clean **Sign In / Create Account** gate or access-denied card preserving `?chat=<chatId>` deep links.
+- **Cross-Device Accounts, Collaborators & Shared Chat ([AuthModal.tsx](frontend/src/components/auth/AuthModal.tsx), [CollaboratorsPopover.tsx](frontend/src/components/claude-workspace/CollaboratorsPopover.tsx)):**
+  - Sidebar footer offers **Sign in / Save across devices**, opening `AuthModal` and automatically migrating guest projects on login/register.
+  - `CollaboratorsPopover` displays Owner + Editors, allows owners to generate 7-day `/workspace/join/[token]` invite links or remove editors, and syncs live.
+  - `ChatCanvas` & `ProjectSidebar` support `?chat=<chatId>` URL sync, **Copy Chat Link**, and `senderName` attribution labels across collaborators.
+- **Real-Time SSE Sync ([useProjectSync.ts](frontend/src/hooks/useProjectSync.ts)):**
+  - Subscribes to `/api/projects/:projectId/events` (with automatic fallback to SWR polling if SSE is unavailable) so `project_updated`, `brief_updated`, `chat_created`, `message_created`, and `collaborators_updated` events revalidate the workspace instantaneously.
+- **Version History, Diffing & Multi-Round Clarity History ([VersionDiffDrawer.tsx](frontend/src/components/claude-workspace/VersionDiffDrawer.tsx), [ClarifyEditorTab.tsx](frontend/src/components/claude-workspace/ClarifyEditorTab.tsx)):**
+  - `VersionDiffDrawer` lets users inspect `v1, v2...` snapshots, compare side-by-side diffs, and roll back draft briefs in one click.
+  - `ClarifyEditorTab` tracks **Clarity Link History (`#1, #2...`)** with `Active`, `Submitted`, `Revoked`, and `Expired` statuses, receipt links, and manual revocation.
+- **Adaptive Screenshot Compression & Chunked Voice Dictation ([compressImage.ts](frontend/src/lib/compressImage.ts), [useSpeechToText.ts](frontend/src/hooks/useSpeechToText.ts)):**
+  - `compressImage.ts` resizes pasted/selected images to `1280px` JPEG (`0.8` quality) and adaptively re-encodes at `960px` (`0.7` quality) if > `350 KB`. Failed Vision scans (`visionStatus: 'unverified'`) render an inline **Retry Vision Scan** button so chat never blocks.
+  - `useSpeechToText.ts` supports chunked >60s Sarvam STT dictation (`en-IN`, `ta-IN`, `hi-IN`) with Web Speech fallback.
 - **Ember Warm-Charcoal & Terracotta Theme:** Preserves `--bg-canvas`, `--bg-surface`, `--bg-subtle`, `--brand`, and `--border` tokens across light and dark modes (`globals.css`, `ThemeProvider`).
 
 ---
@@ -72,25 +81,27 @@ frontend/
     │   ├── page.tsx                         # Landing Overview (/)
     │   ├── workflow-3d/page.tsx             # 3D Scope Atlas walkthrough (/workflow-3d)
     │   ├── workspace/page.tsx               # Auto-creates or opens latest project (/workspace)
-    │   ├── workspace/[projectId]/page.tsx   # Main 3-Zone Workspace
-    │   └── c/[token]/page.tsx               # Zero-login 3-lang Client Clarity Link & Receipt
+    │   ├── workspace/[projectId]/page.tsx   # Main 3-Zone Workspace (?chat= deep-link + Auth Gate)
+    │   ├── workspace/join/[token]/page.tsx  # Collaborator Invite acceptance (/workspace/join/[token])
+    │   └── c/[token]/page.tsx               # Zero-login 3-lang Client Clarity & Change-Order Link
     ├── components/
-    │   ├── claude-workspace/                # WorkspaceHeader, ProjectSidebar, ChatCanvas, BriefSlideOverPanel, BriefDocxView, ClarifyEditorTab
+    │   ├── auth/                            # AuthModal (Sign In / Create Account)
+    │   ├── claude-workspace/                # WorkspaceHeader, ProjectSidebar, ChatCanvas, BriefSlideOverPanel, BriefDocxView, ClarifyEditorTab, CollaboratorsPopover, VersionDiffDrawer
     │   ├── atlas/                           # LazyAtlas, AtlasViewer, AtlasCanvas, CameraRig, ListView, TimelineView
-    │   ├── clarity/                         # ClarityQuestionCard, ReceiptSummary, ExpiredLinkView
+    │   ├── clarity/                         # ClarityQuestionCard, ChangeOrderSignOff, ReceiptSummary, ExpiredLinkView
     │   ├── guard/                           # ScopeDiffCard, ChangeOrderReplyCard
     │   ├── intake/                          # AttachmentUploader, VoiceInputButton, SamplePromptChips, LanguageSelector
     │   ├── journey/                         # LockBaselineDialog, JourneyRail, ClarificationInterview
     │   ├── landing/                         # Overview sections & interactive Scope Guard demos
     │   └── ui/                              # AppShell, AppHeader, BrandMark, Button, Card, Modal, Toast, ThemeToggle
     ├── hooks/
-    │   ├── useProjectSync.ts                # 5s SWR polling for active Clarity Link -> WorkspaceProject sync
+    │   ├── useProjectSync.ts                # Real-time SSE sync + SWR fallback for brief, chats & collaborators
     │   ├── useQuoteHighlight.ts
-    │   ├── useSpeechToText.ts
+    │   ├── useSpeechToText.ts               # Chunked (>60s) Sarvam STT + Web Speech fallback
     │   └── usePrefersReducedMotion.ts
     ├── lib/
-    │   ├── apiClient.ts                     # Same-origin /api client, SSE, .docx download, X-BriefReady-Session fallback
-    │   ├── compressImage.ts                 # Client-side canvas image resize & JPEG compression
+    │   ├── apiClient.ts                     # Same-origin /api client, auth/version/CO/SSE methods, X-BriefReady-Session/Auth fallbacks
+    │   ├── compressImage.ts                 # Adaptive client-side canvas image resize & JPEG compression
     │   ├── readiness.ts                     # Readiness v2 calculation
     │   └── atlas/ & journey/                # Pure 3D layout & journey state helpers
     └── types/brief.ts                       # Shared TypeScript contracts

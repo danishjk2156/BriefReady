@@ -1,0 +1,522 @@
+ERROR BROWSER_NOT_READY
+{"control":{"documentRevision":"rev_2c929238-e871-445e-9b35-90ebf379c6e5","error":{"code":"BROWSER_NOT_READY","retryable":true},"requiresSnapshot":false,"status":"error","tabId":"tab_34fb97cb-8b6f-4a8e-a30a-360bd7a20cde"},"kind":"error","schema":"manus.browser/v1"}
+{"capture":{"captureId":"capture_cb67b61b-02f7-4e5a-a689-0a252bf5f073","coordinateSpace":"css-pixel","height":592,"mimeType":"image/png","mode":"viewport","width":602}}
+Browser tab: tab_34fb97cb-8b6f-4a8e-a30a-360bd7a20cde, Title: "BriefReady — Zero-Fabrication Scoping Firewall", URL: "http://localhost:3000/workspace/prj_T7PTy3ds".
+414 AXWebArea BriefReady — Zero-Fabrication Scoping Firewall
+  415 main
+    416 sectionheader
+      417 button Toggle project sidebar, Secondary actions: Collapse
+      418 heading Responsive Marketing Website Scoping Audit
+      420 button Rename project
+        421 image
+      422 text v
+      423 text 1
+      424 generic, Description: Readiness v2 = 5 ÷ (5 + 0 + 5) × 100 = 50% − 5% warn = 45%
+        425 text 45
+        426 text % ready
+      427 button Switch to light theme
+        428 image
+      429 button Hide Brief, Secondary actions: Collapse
+    431 generic
+      432 complementary Projects and chats
+        434 button New Project
+        436 text Responsive Marketing Website Scoping Audit
+        437 button Live Brief (.docx) v1
+          438 image
+          439 text Live Brief (.docx)
+          440 text v
+          441 text 1
+        442 text CHATS (
+        443 text 1
+        444 text )
+        445 button New Chat
+          446 image
+        448 button Initial Request
+          449 image
+        451 link Dashboard
+          452 image
+        454 link Preferences
+          455 image
+      457 generic
+        458 text PASTE
+        459 text 5:24:50 PM
+        460 paragraph
+          461 text Build a responsive marketing website with a hero section, contact form, and two revision rounds. Exclude native mobile apps.
+        462 paragraph
+          463 text Audited "Responsive Marketing Website Scoping Audit" (v1): 5 Confirmed, 5 Unclear/Missing. Readiness is 45%. Open the Live Brief panel to inspect verbatim quotes or publish a Clarity Link.
+        464 button Responsive_Marketing_Website_Scoping_Audit_Brief.docx · v1 10 updated
+          465 image
+          466 text Responsive_Marketing_Website_Scoping_Audit
+          467 text _Brief.docx · v
+          468 text 1
+          469 text 10
+          470 text  updated
+        471 text PASTE
+        472 text 5:25:12 PM
+        473 paragraph
+          474 text Delete the contact form from the brief.
+        475 paragraph
+          476 text The contact form feature has been removed from the brief.
+        477 button Responsive_Marketing_Website_Scoping_Audit_Brief.docx · v1
+          478 image
+          479 text Responsive_Marketing_Website_Scoping_Audit
+          480 text _Brief.docx · v
+          481 text 1
+        736 text PASTE
+        737 text 5:27:06 PM
+        738 paragraph
+          739 text Delete the contact form from the brief.
+        740 paragraph
+          741 text The contact form feature has been removed from the brief.
+        742 button Responsive_Marketing_Website_Scoping_Audit_Brief.docx · v1
+          743 image
+          744 text Responsive_Marketing_Website_Scoping_Audit
+          745 text _Brief.docx · v
+          746 text 1
+      482 text field Paste a follow-up reply, or instruct: "Exclude tax setup and shift deadline to Dec 20"…
+      483 button Dictate (60s max), Description: Dictate short client snippet (max 60s), pressed: false
+        484 text Dictate (
+        485 text 60
+        486 text s max)
+      487 generic
+      488 button Attach OCR / PDF
+        489 image
+      491 combo box Output language, Value: EN, Secondary actions: Expand
+        492 option EN, selected
+        493 option தமிழ்
+        494 option हिन्दी
+      495 text 0
+      496 text  / 8,000
+      497 button Send message, disabled
+        498 image
+      506 region Live Brief Artifact Panel
+        507 generic, Description: Drag left/right to resize or slide closed
+          508 text Responsive_Marketing_Website_Scoping_Audit
+          509 text _Brief.docx
+          510 text v
+          511 text 1
+          512 button Close Live Brief panel
+            513 image
+        514 tablist Artifact panel tabs
+          515 tab Brief (.docx), selected
+            516 image
+          518 tab Clarify (5)
+            519 image
+            520 text Clarify (
+            521 text 5
+            522 text )
+          523 tab 3D Atlas
+            524 image
+        526 generic
+          527 text LIVE DOCUMENT
+          528 text Auto-saved · v
+          529 text 1
+          530 text Click text to edit
+          531 article
+            532 paragraph
+              533 text LIVE SCOPE DOCUMENT · V
+              534 text 1
+            535 heading Responsive Marketing Website Scoping Audit
+            537 text DRAFT BRIEF
+            538 generic
+              539 heading 1. CONFIRMED SCOPE & VERBATIM CITATIONS (5)
+                540 text 1. CONFIRMED SCOPE & VERBATIM CITATIONS (
+                541 text 5
+                542 text )
+              543 text DELIVERABLE
+              544 text Responsive marketing website
+              545 text Verified
+              546 paragraph
+                547 text Responsive marketing website
+              548 image
+              549 text “
+              550 text Build a responsive marketing website
+              551 text ” · [
+              552 text Original Request
+              553 text ]
+              554 button Edit Responsive marketing website
+                555 image
+              556 button Delete Responsive marketing website
+                557 image
+              558 text FEATURE
+              559 text Hero section
+              560 text Verified
+              561 paragraph
+                562 text Hero section
+              563 image
+              564 text “
+              565 text hero section
+              566 text ” · [
+              567 text Original Request
+              568 text ]
+              569 button Edit Hero section
+                570 image
+              571 button Delete Hero section
+                572 image
+              573 text FEATURE
+              574 text Contact form
+              575 text Verified
+              576 paragraph
+                577 text Contact form
+              578 image
+              579 text “
+              580 text contact form
+              581 text ” · [
+              582 text Original Request
+              583 text ]
+              584 button Edit Contact form
+                585 image
+              586 button Delete Contact form
+                587 image
+              588 text CONSTRAINT
+              589 text Two revision rounds
+              590 text Verified
+              591 paragraph
+                592 text 2
+              593 image
+              594 text “
+              595 text two revision rounds
+              596 text ” · [
+              597 text Original Request
+              598 text ]
+              599 button Edit Two revision rounds
+                600 image
+              601 button Delete Two revision rounds
+                602 image
+              603 text CONSTRAINT
+              604 text Exclude native mobile apps
+              605 text Verified
+              606 paragraph
+                607 text Excluded
+              608 image
+              609 text “
+              610 text Exclude native mobile apps.
+              611 text ” · [
+              612 text Original Request
+              613 text ]
+              614 button Edit Exclude native mobile apps
+                615 image
+              616 button Delete Exclude native mobile apps
+                617 image
+            618 generic
+              619 heading 2. OPEN DECISIONS & COLLISIONS (6)
+                620 text 2. OPEN DECISIONS & COLLISIONS (
+                621 text 6
+                622 text )
+              623 image
+              624 text [
+              625 text WARNING
+              626 text ] 
+              627 text Missing pass/fail Done criteria for "Responsive marketing website"
+              628 paragraph
+                629 text Confirmed deliverable lacks observable property, pass threshold, named approver, and reference doc.
+              630 text MISSING
+              631 text Additional pages (e.g., About, Services, Pricing)
+              632 button Resolve Additional pages (e.g., About, Services, Pricing)
+                633 text + Fill Answer
+              634 button Delete Additional pages (e.g., About, Services, Pricing)
+                635 image
+              636 paragraph
+                637 text To be confirmed
+              638 text MISSING
+              639 text Project deadline
+              640 button Resolve Project deadline
+                641 text + Fill Answer
+              642 button Delete Project deadline
+                643 image
+              644 paragraph
+                645 text To be confirmed
+              646 text MISSING
+              647 text Budget
+              648 button Resolve Budget
+                649 text + Fill Answer
+              650 button Delete Budget
+                651 image
+              652 paragraph
+                653 text To be confirmed
+              654 text MISSING
+              655 text Content ownership
+              656 button Resolve Content ownership
+                657 text + Fill Answer
+              658 button Delete Content ownership
+                659 image
+              660 paragraph
+                661 text To be confirmed
+              662 text MISSING
+              663 text Revision scope definition
+              664 button Resolve Revision scope definition
+                665 text + Fill Answer
+              666 button Delete Revision scope definition
+                667 image
+              668 paragraph
+                669 text To be confirmed
+          670 generic
+            671 text ORIGINAL → CURRENT
+            672 text latest 
+            673 text 4
+            674 text —
+            675 text →
+            676 text To be confirmed
+            677 text —
+            678 text →
+            679 text To be confirmed
+            680 text —
+            681 text →
+            682 text To be confirmed
+            683 text —
+            684 text →
+            685 text To be confirmed
+          686 generic
+            687 sectionheader
+              688 heading Explicitly Out of Scope
+              690 generic
+                691 text 0
+                692 text  Guardrail
+                693 text s
+            694 paragraph
+              695 text Add explicit exclusions so Scope Creep Guard flags adjacent requests immediately instead of marking them Grey Area.
+            696 form
+              697 text field e.g., Native iOS app, ongoing SEO, tax filing...
+              698 button + Exclude, disabled
+            700 button + Exclude: Automated shipping rate & tax calculation
+              701 text + Exclude: 
+              702 text Automated shipping rate & tax calculation
+            703 button + Exclude: Full blog CMS & multi-author editorial workflow
+              704 text + Exclude: 
+              705 text Full blog CMS & multi-author editorial workflow
+            706 button + Exclude: Native iOS/Android mobile app & push notifications
+              707 text + Exclude: 
+              708 text Native iOS/Android mobile app & push notifications
+          709 generic
+            710 sectionheader
+              711 heading Pass / Fail Acceptance Criteria (Definition of Done)
+            713 list
+              714 list item
+                715 text Responsive marketing website
+                716 button + Set Pass/Fail Done
+          718 button Provenance & Client Sign-Off History (10)
+            719 image
+            720 text Provenance & Client Sign-Off History (
+            721 text 10
+            722 text )
+            723 image
+        724 button Download .docx
+        726 button Lock Baseline
+        728 button Clarity Link
+  501 generic
+  503 alert
+        504 generic
+        505 MenuListPopup
+                730 generic
+Post-cell AX evidence (untrusted page content; execution status unchanged):
+Browser tab: tab_34fb97cb-8b6f-4a8e-a30a-360bd7a20cde, Title: "BriefReady — Zero-Fabrication Scoping Firewall", URL: "http://localhost:3000/workspace/prj_T7PTy3ds".
+414 AXWebArea BriefReady — Zero-Fabrication Scoping Firewall
+  415 main
+    416 sectionheader
+      417 button Toggle project sidebar, Secondary actions: Collapse
+      418 heading Responsive Marketing Website Scoping Audit
+      420 button Rename project
+        421 image
+      422 text v
+      423 text 1
+      424 generic, Description: Readiness v2 = 5 ÷ (5 + 0 + 5) × 100 = 50% − 5% warn = 45%
+        425 text 45
+        426 text % ready
+      427 button Switch to light theme
+        428 image
+      429 button Hide Brief, Secondary actions: Collapse
+    431 generic
+      432 complementary Projects and chats
+        434 button New Project
+        436 text Responsive Marketing Website Scoping Audit
+        437 button Live Brief (.docx) v1
+          438 image
+          439 text Live Brief (.docx)
+          440 text v
+          441 text 1
+        442 text CHATS (
+        443 text 1
+        444 text )
+        445 button New Chat
+          446 image
+        448 button Initial Request
+          449 image
+        451 link Dashboard
+          452 image
+        454 link Preferences
+          455 image
+      457 generic
+        458 text PASTE
+        459 text 5:24:50 PM
+        460 paragraph
+          461 text Build a responsive marketing website with a hero section, contact form, and two revision rounds. Exclude native mobile apps.
+        462 paragraph
+          463 text Audited "Responsive Marketing Website Scoping Audit" (v1): 5 Confirmed, 5 Unclear/Missing. Readiness is 45%. Open the Live Brief panel to inspect verbatim quotes or publish a Clarity Link.
+        464 button Responsive_Marketing_Website_Scoping_Audit_Brief.docx · v1 10 updated
+          465 image
+          466 text Responsive_Marketing_Website_Scoping_Audit
+          467 text _Brief.docx · v
+          468 text 1
+          469 text 10
+          470 text  updated
+        471 text PASTE
+        472 text 5:25:12 PM
+        473 paragraph
+          474 text Delete the contact form from the brief.
+        475 paragraph
+          476 text The contact form feature has been removed from the brief.
+        477 button Responsive_Marketing_Website_Scoping_Audit_Brief.docx · v1
+          478 image
+          479 text Responsive_Marketing_Website_Scoping_Audit
+          480 text _Brief.docx · v
+          481 text 1
+        736 text PASTE
+        737 text 5:27:06 PM
+        738 paragraph
+          739 text Delete the contact form from the brief.
+        740 paragraph
+          741 text The contact form feature has been removed from the brief.
+        742 button Responsive_Marketing_Website_Scoping_Audit_Brief.docx · v1
+          743 image
+          744 text Responsive_Marketing_Website_Scoping_Audit
+          745 text _Brief.docx · v
+          746 text 1
+      482 text field Paste a follow-up reply, or instruct: "Exclude tax setup and shift deadline to Dec 20"…
+      483 button Dictate (60s max), Description: Dictate short client snippet (max 60s), pressed: false
+        484 text Dictate (
+        485 text 60
+        486 text s max)
+      487 generic
+      488 button Attach OCR / PDF
+        489 image
+      491 combo box Output language, Value: EN, Secondary actions: Expand
+        492 option EN, selected
+        493 option தமிழ்
+        494 option हिन्दी
+      495 text 0
+      496 text  / 8,000
+      497 button Send message, disabled
+        498 image
+      506 region Live Brief Artifact Panel
+        507 generic, Description: Drag left/right to resize or slide closed
+          508 text Responsive_Marketing_Website_Scoping_Audit
+          509 text _Brief.docx
+          510 text v
+          511 text 1
+          512 button Close Live Brief panel
+            513 image
+        514 tablist Artifact panel tabs
+          515 tab Brief (.docx), selected
+            516 image
+          518 tab Clarify (5)
+            519 image
+            520 text Clarify (
+            521 text 5
+            522 text )
+          523 tab 3D Atlas
+            524 image
+        526 generic
+          527 text LIVE DOCUMENT
+          528 text Auto-saved · v
+          529 text 1
+          530 text Click text to edit
+          531 article
+            532 paragraph
+              533 text LIVE SCOPE DOCUMENT · V
+              534 text 1
+            535 heading Responsive Marketing Website Scoping Audit
+            537 text DRAFT BRIEF
+            538 generic
+              539 heading 1. CONFIRMED SCOPE & VERBATIM CITATIONS (5)
+                540 text 1. CONFIRMED SCOPE & VERBATIM CITATIONS (
+                541 text 5
+                542 text )
+              543 text DELIVERABLE
+              544 text Responsive marketing website
+              545 text Verified
+              546 paragraph
+                547 text Responsive marketing website
+              548 image
+              549 text “
+              550 text Build a responsive marketing website
+              551 text ” · [
+              552 text Original Request
+              553 text ]
+              554 button Edit Responsive marketing website
+                555 image
+              556 button Delete Responsive marketing website
+                557 image
+              558 text FEATURE
+              559 text Hero section
+              560 text Verified
+              561 paragraph
+                562 text Hero section
+              563 image
+              564 text “
+              565 text hero section
+              566 text ” · [
+              567 text Original Request
+              568 text ]
+              569 button Edit Hero section
+                570 image
+              571 button Delete Hero section
+                572 image
+              573 text FEATURE
+              574 text Contact form
+              575 text Verified
+              576 paragraph
+                577 text Contact form
+              578 image
+              579 text “
+              580 text contact form
+              581 text ” · [
+              582 text Original Request
+              583 text ]
+              584 button Edit Contact form
+                585 image
+              586 button Delete Contact form
+                587 image
+              588 text CONSTRAINT
+              589 text Two revision rounds
+              590 text Verified
+              591 paragraph
+                592 text 2
+              593 image
+              594 text “
+              595 text two revision rounds
+              596 text ” · [
+              597 text Original Request
+              598 text ]
+              599 button Edit Two revision rounds
+                600 image
+              601 button Delete Two revision rounds
+                602 image
+              603 text CONSTRAINT
+              604 text Exclude native mobile apps
+              605 text Verified
+              606 paragraph
+                607 text Excluded
+              608 image
+              609 text “
+              610 text Exclude native mobile apps.
+              611 text ” · [
+              612 text Original Request
+              613 text ]
+              614 button Edit Exclude native mobile apps
+                615 image
+              616 button Delete Exclude native mobile apps
+                617 image
+            618 generic
+              619 heading 2. OPEN DECISIONS & COLLISIONS (6)
+                620 text 2. OPEN DECISIONS & COLLISIONS (
+                621 text 6
+                622 text )
+              623 image
+              624 text [
+              625 text WARNING
+              626 text ] 
+              627 text Missing pass/fail Done criteria for "Responsive marketing website"
+              628 paragraph
+
+[AX evidence truncated; observe before using undisplayed targets.]
+Screenshot reference: {"path":"C:\\Users\\Danish\\AppData\\Local\\Temp\\manus-browser-artifacts-OMCksq\\screenshot-HjPx2Y\\BriefReady — Zero-Fabrication Scoping Firewall.png","mimeType":"image/png"}

@@ -39,6 +39,7 @@ declare global {
 export interface UseSpeechToTextOptions {
   languageCode: string;
   maxDurationSec?: number;
+  chunkDurationSec?: number;
   onTranscript: (text: string, isFinal: boolean) => void;
   onError?: (message: string) => void;
 }
@@ -46,6 +47,7 @@ export interface UseSpeechToTextOptions {
 export function useSpeechToText({
   languageCode,
   maxDurationSec = 60,
+  chunkDurationSec = 50,
   onTranscript,
   onError,
 }: UseSpeechToTextOptions) {
@@ -57,8 +59,11 @@ export function useSpeechToText({
 
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<number | null>(null);
+  const wantContinuousRef = useRef(false);
+  const segmentSecRef = useRef(0);
 
   const onTranscriptRef = useRef(onTranscript);
   const onErrorRef = useRef(onError);
@@ -67,6 +72,10 @@ export function useSpeechToText({
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    if (!window.isSecureContext) {
+      setMode('unsupported');
+      return;
+    }
     const hasNative = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
     const hasFallback =
       process.env.NEXT_PUBLIC_ENABLE_VOICE_FALLBACK !== 'false' &&
@@ -85,7 +94,15 @@ export function useSpeechToText({
     }
   }, []);
 
+  const stopMediaStream = useCallback(() => {
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+      mediaStreamRef.current = null;
+    }
+  }, []);
+
   const stopRecording = useCallback(() => {
+    wantContinuousRef.current = false;
     clearTimer();
     setIsRecording(false);
     setInterimText('');
@@ -101,32 +118,73 @@ export function useSpeechToText({
 
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       mediaRecorderRef.current.stop();
+    } else {
+      stopMediaStream();
     }
-  }, [clearTimer]);
+  }, [clearTimer, stopMediaStream]);
+
+  const startRecorderSegment = useCallback(
+    (stream: MediaStream) => {
+      const recorder = new MediaRecorder(stream);
+      chunksRef.current = [];
+      segmentSecRef.current = 0;
+
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) chunksRef.current.push(event.data);
+      };
+
+      recorder.onstop = async () => {
+        const shouldContinue = wantContinuousRef.current;
+        const mimeType = recorder.mimeType || 'audio/webm';
+        const blob = new Blob(chunksRef.current, { type: mimeType });
+
+        if (shouldContinue && stream.active) {
+          startRecorderSegment(stream);
+        } else {
+          stopMediaStream();
+        }
+
+        if (blob.size === 0) return;
+
+        setIsTranscribing(true);
+        try {
+          const result = await apiClient.transcribeAudio(blob, languageCode);
+          if (result.transcript) {
+            onTranscriptRef.current(result.transcript, true);
+          }
+        } catch (err) {
+          onErrorRef.current?.(
+            err instanceof Error ? err.message : 'Audio transcription failed.'
+          );
+        } finally {
+          setIsTranscribing(false);
+        }
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+    },
+    [languageCode, stopMediaStream]
+  );
 
   const startRecording = useCallback(async () => {
     if (isRecording) return;
 
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+      onErrorRef.current?.('Voice input requires a secure HTTPS (or localhost) connection.');
+      return;
+    }
+
     if (mode === 'unsupported') {
-      onErrorRef.current?.('Voice input is not supported in this browser.');
+      onErrorRef.current?.(
+        'Voice input is not supported in this mobile browser. Please type or paste your message.'
+      );
       return;
     }
 
     setElapsedSec(0);
     setInterimText('');
-
-    const startCountdown = () => {
-      clearTimer();
-      timerRef.current = window.setInterval(() => {
-        setElapsedSec((prev) => {
-          const next = prev + 1;
-          if (next >= maxDurationSec) {
-            stopRecording();
-          }
-          return next;
-        });
-      }, 1000);
-    };
+    segmentSecRef.current = 0;
 
     if (mode === 'native') {
       const Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -158,7 +216,11 @@ export function useSpeechToText({
         };
 
         recognition.onerror = (event) => {
-          if (event.error !== 'no-speech' && event.error !== 'aborted') {
+          if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+            onErrorRef.current?.(
+              'Microphone permission was denied. Enable microphone access in your browser settings.'
+            );
+          } else if (event.error !== 'no-speech' && event.error !== 'aborted') {
             onErrorRef.current?.(`Microphone error: ${event.error}`);
           }
           stopRecording();
@@ -173,59 +235,74 @@ export function useSpeechToText({
         recognitionRef.current = recognition;
         recognition.start();
         setIsRecording(true);
-        startCountdown();
+        clearTimer();
+        timerRef.current = window.setInterval(() => {
+          setElapsedSec((prev) => {
+            const next = prev + 1;
+            if (next >= maxDurationSec) {
+              stopRecording();
+            }
+            return next;
+          });
+        }, 1000);
       } catch {
         onErrorRef.current?.('Unable to start speech recognition. Check microphone permissions.');
       }
       return;
     }
 
-    // MediaRecorder fallback
+    // MediaRecorder chunked fallback (>60s supported via seamless 50s segment rotation)
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
-      chunksRef.current = [];
-
-      recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) chunksRef.current.push(event.data);
-      };
-
-      recorder.onstop = async () => {
-        stream.getTracks().forEach((track) => track.stop());
-        const mimeType = recorder.mimeType || 'audio/webm';
-        const blob = new Blob(chunksRef.current, { type: mimeType });
-        if (blob.size === 0) return;
-
-        setIsTranscribing(true);
-        try {
-          const result = await apiClient.transcribeAudio(blob, languageCode);
-          if (result.transcript) {
-            onTranscriptRef.current(result.transcript, true);
-          }
-        } catch (err) {
-          onErrorRef.current?.(
-            err instanceof Error ? err.message : 'Audio transcription failed.'
-          );
-        } finally {
-          setIsTranscribing(false);
-        }
-      };
-
-      mediaRecorderRef.current = recorder;
-      recorder.start();
+      mediaStreamRef.current = stream;
+      wantContinuousRef.current = true;
+      startRecorderSegment(stream);
       setIsRecording(true);
-      startCountdown();
-    } catch {
-      onErrorRef.current?.('Microphone permission was denied or no microphone was found.');
+
+      clearTimer();
+      timerRef.current = window.setInterval(() => {
+        setElapsedSec((prev) => prev + 1);
+        segmentSecRef.current += 1;
+        if (
+          segmentSecRef.current >= chunkDurationSec &&
+          mediaRecorderRef.current &&
+          mediaRecorderRef.current.state === 'recording'
+        ) {
+          segmentSecRef.current = 0;
+          mediaRecorderRef.current.stop();
+        }
+      }, 1000);
+    } catch (err) {
+      const name = err instanceof DOMException ? err.name : '';
+      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+        onErrorRef.current?.(
+          'Microphone permission denied. Allow microphone access in browser settings and try again.'
+        );
+      } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+        onErrorRef.current?.('No microphone was detected on this device.');
+      } else {
+        onErrorRef.current?.('Could not access microphone. Please check device permissions.');
+      }
     }
-  }, [clearTimer, isRecording, languageCode, maxDurationSec, mode, stopRecording]);
+  }, [
+    chunkDurationSec,
+    clearTimer,
+    isRecording,
+    languageCode,
+    maxDurationSec,
+    mode,
+    startRecorderSegment,
+    stopRecording,
+  ]);
 
   useEffect(() => {
     return () => {
+      wantContinuousRef.current = false;
       clearTimer();
       recognitionRef.current?.stop();
+      stopMediaStream();
     };
-  }, [clearTimer]);
+  }, [clearTimer, stopMediaStream]);
 
   return {
     isRecording,

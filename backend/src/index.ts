@@ -2,31 +2,39 @@ import { createApp } from './app.js';
 import { env } from './config/env.js';
 import { closePool, getPool } from './db/pool.js';
 import {
+  defaultUserRepository,
+  FileUserRepository,
+  type UserRepository
+} from './services/auth.service.js';
+import {
   defaultProjectRepository,
   FileProjectRepository,
   type ProjectRepository
 } from './services/project.repository.js';
 
-async function resolveProjectRepository(): Promise<ProjectRepository> {
+async function resolveRepositories(): Promise<{
+  projectRepo: ProjectRepository;
+  userRepo: UserRepository;
+}> {
   if (env.NODE_ENV === 'production') {
-    return defaultProjectRepository;
+    return { projectRepo: defaultProjectRepository, userRepo: defaultUserRepository };
   }
   try {
     const pool = getPool();
     await pool.query('SELECT 1');
     console.log('Connected to PostgreSQL repository.');
-    return defaultProjectRepository;
+    return { projectRepo: defaultProjectRepository, userRepo: defaultUserRepository };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.warn(
       `PostgreSQL unavailable (${msg}). Using local JSON file repository fallback for dev.`
     );
-    return new FileProjectRepository();
+    return { projectRepo: new FileProjectRepository(), userRepo: new FileUserRepository() };
   }
 }
 
-const projectRepo = await resolveProjectRepository();
-const app = createApp({ projectRepo });
+const { projectRepo, userRepo } = await resolveRepositories();
+const app = createApp({ projectRepo, userRepo });
 
 const server = app.listen(env.PORT, () => {
   console.log(`BriefReady backend listening on http://localhost:${env.PORT}`);
