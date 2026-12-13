@@ -86,7 +86,8 @@ backend/
         ├── sarvamSpeech.service.ts      # Sarvam AI saaras:v4 transcription
         ├── sseHub.service.ts            # Real-time SSE project event broadcaster
         ├── substringVerifier.ts         # Unicode NFC exact, normalized & paraphrased quote matcher
-        ├── urlReference.service.ts      # SSRF-safe live URL reader for unconfirmed reference pills
+        ├── urlReader.service.ts         # Objective-driven URL pipeline: Firecrawl v2 (/v2/scrape, /v2/search) + Vision + cheerio/CSS fallback, SSRF gate, bare www. normalization & 24h cache
+        ├── urlReference.service.ts      # SSRF-safe live URL reader & bare www. URL extractor for unconfirmed reference pills
         ├── versionHistory.service.ts    # Brief version snapshots, structured diff & draft rollback
         └── project.repository.ts        # PostgreSQL JSONB (idempotent schema checks) + File/InMemory fallback
 ```
@@ -95,13 +96,14 @@ backend/
 
 ## 3. Database Schema & Serverless Cold-Start Optimization
 
-1. **`001_init.sql` – `009_shared_chat_attribution.sql`:**
+1. **`001_init.sql` – `011_url_reference_cache.sql`:**
    - **`users`**: `id`, `email (UNIQUE)`, `password_hash`, `name`, `created_at`.
    - **`projects`**: `id`, `session_id`, `user_id (nullable REFERENCES users)`, `title`, `status ('draft'|'locked')`, `version (int)`, `output_language`, `raw_message`, `brief_data (jsonb)`, `locked_snapshot (jsonb)`, `created_at`, `updated_at`.
    - **`project_collaborators` & `project_invites`**: `(project_id, user_id, role)` and 7-day invite tokens (`token`, `project_id`, `created_by`, `expires_at`).
    - **`chats` & `messages`**: `messages` includes `sender_user_id (nullable REFERENCES users)`, `sender_name`, `source_type ('paste'|'dictate'|'ocr'|'instruction'|'clarity_sync')`, and `artifact_meta (jsonb)`.
    - **`brief_versions`**: `id`, `project_id`, `version`, `brief_data (jsonb)`, `summary`, `created_at`.
    - **`clarity_links` & `provenance_logs`**: Multi-round `clarity_links` (`link_type 'clarity'|'change_order'`, `round_number`, `title`, `revoked_at`, `change_order_payload`) and `provenance_logs` (`007_fix_provenance_source_tag.sql` supporting `CLIENT_DELEGATED`, `SCREENSHOT_REFERENCE`, `URL_REFERENCE`, etc.).
+   - **`rate_limit_buckets`, `idempotency_keys` & `url_reference_cache` (`010`–`011`)**: Persistent rate-limit/idempotency tables plus 24-hour `url_reference_cache` (`url_hash`, `payload`, `expires_at`, `created_at`).
 2. **Idempotent `ensureSchema`:** `PostgresProjectRepository.ensureSchema()` checks `to_regclass('public.projects')` and runs lightweight `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` / `CREATE TABLE IF NOT EXISTS` guards for Round 3 columns when upgrading existing databases.
 3. **Dev Fallback:** When `DATABASE_URL` is absent in non-production environments, [index.ts](backend/src/index.ts) mounts `FileBriefRepository` and `FileProjectRepository`.
 
@@ -155,17 +157,17 @@ backend/
 
 ## 5. Environment, Run Commands & Tests
 
-Key variables in [backend/.env.example](backend/.env.example) and [backend/src/config/env.ts](backend/src/config/env.ts): `NODE_ENV`, `PORT` (`4000`), `CORS_ORIGIN`, `PUBLIC_APP_URL`, `DATABASE_URL`, `ADAPTION_API_KEY`, `ADAPTION_BASE_URL` (`https://api.prod.adaptionlabs.ai/api/v1`), `ADAPTION_MODEL` (`deepseek-v4-flash`), `ADAPTION_VISION_MODEL` (`gemma-4-31b-it`), `ADAPTION_VISION_FALLBACK_MODEL` (optional fallback), `ADAPTION_TIMEOUT_MS` (`60000`), `SARVAM_API_KEY`, `SARVAM_STT_MODEL` (`saaras:v4`), `SESSION_SECRET`, rate limit vars, and `TURNSTILE_SECRET_KEY`.
+Key variables in [backend/.env.example](backend/.env.example) and [backend/src/config/env.ts](backend/src/config/env.ts): `NODE_ENV`, `PORT` (`4000`), `CORS_ORIGIN`, `PUBLIC_APP_URL`, `DATABASE_URL`, `ADAPTION_API_KEY`, `ADAPTION_BASE_URL` (`https://api.prod.adaptionlabs.ai/api/v1`), `ADAPTION_MODEL` (`deepseek-v4-flash`), `ADAPTION_VISION_MODEL` (`gemma-4-31b-it`), `ADAPTION_VISION_FALLBACK_MODEL` (optional fallback), `ADAPTION_TIMEOUT_MS` (`60000`), `FIRECRAWL_API_KEY` (optional, enables `/v2/scrape` + `/v2/search`), `FIRECRAWL_BASE_URL` (`https://api.firecrawl.dev`), `SARVAM_API_KEY`, `SARVAM_STT_MODEL` (`saaras:v4`), `SESSION_SECRET`, rate limit vars, and `TURNSTILE_SECRET_KEY`.
 
 ```powershell
 cd d:\hackathon\briefReady\backend
 npm run typecheck   # tsc --noEmit (0 errors)
 npm run build       # Compile dist/
-npm test            # Vitest suite (18 files, 49 tests passing)
+npm test            # Vitest suite (21 files, 83 tests passing)
 npm start           # Run dist/index.js on :4000
 ```
 
-- **Test Suite (`18` files / `49` tests):**
+- **Test Suite (`21` files / `83` tests):**
   - `phase1.test.ts` (4) — Server, CORS, Multer, rate limiter, error envelope
   - `phase2.test.ts` (4) — Sarvam STT & attachment extraction
   - `phase6_guardrails_v2.test.ts` (5) — Guardrails v2, Clarity 2-step, exclusions
@@ -182,5 +184,9 @@ npm start           # Run dist/index.js on :4000
   - `phase14_url_reference.test.ts` (3) — SSRF protection, bounded URL fetch & unconfirmed pill extraction
   - `phase15_collaborators.test.ts` (4) — Collaborator list, idempotent join, owner-only removal & `403` revocation
   - `phase15_round3_backend.test.ts` (1) — Version diff/rollback, Change-Order sign-off + `.docx` addendum, auth + guest migration, SSE
-  - `phase16_production_upgrades.test.ts` (1) — Production upgrade parity checks
+  - `phase16_production_upgrades.test.ts` (3) — Collaborator invites, `409` conflict + SSE, Vision fallback, SSRF
+  - `phase16_shared_chat_sync.test.ts` (1) — Shared chat attribution, auth gate & SSE sync
+  - `phase17_concurrency_and_idempotency.test.ts` (5) — Idempotency-Key replay, concurrent chat/Clarity merge & lock race
+  - `phase18_round3_comprehensive.test.ts` (5) — Version snapshots/restore, Change-Order approve/decline & cross-device SSE
+  - `phase19_objective_url_extraction.test.ts` (18) — Objective-Driven URL Pipeline (SSRF gate, Firecrawl `/v2/scrape` + `/v2/search`, `cheerio`/CSS fallback, bare `www.` & unlinked brand triggers, 24h cache & Clarity/Brief parity)
   - `phase16_shared_chat_sync.test.ts` (3) — Auth-gated project/chat reads (`401`/`403`), shared chat `senderName` attribution & SSE events

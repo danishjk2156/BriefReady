@@ -48,7 +48,7 @@ Collapsible project/chat sidebar on the left, intent-routed chat intake in the c
 ## 3. Core Features & Workflow
 
 - **Smart Intent-Routed Chat (`chat_qa` / `brief_update` / `scope_guard`):** Distinguishes casual conversation and brief Q&A (zero mutation, no fake `Brief.docx` update pill) from requirement pastes/edits, while automatically routing polite post-lock assumptions (*"Quick question — Google SSO is included, right?"*) to **Scope Creep Guard**. Also supports in-chat Clarity Link draft prompts (`"generate a clarity link..."`).
-- **Multimodal, Voice & Live URL Reference Intake:** Supports pasted WhatsApp/email threads, code-mixed Tanglish/Hinglish text, chunked **Sarvam STT** voice dictation (`en-IN`, `ta-IN`, `hi-IN`, including >60s recordings), PDF/DOCX/TXT extraction, `Ctrl+V` / uploaded screenshots (adaptive `<canvas>` JPEG compression + Vision OCR with fallback model & one-click retry), and **Live Website URL Reading** (SSRF-safe bounded fetch that turns scraped sections into unconfirmed confirmation pills without auto-fabricating scope).
+- **Multimodal, Voice & Objective-Driven URL Reference Intake:** Supports pasted WhatsApp/email threads, code-mixed Tanglish/Hinglish text, chunked **Sarvam STT** voice dictation (`en-IN`, `ta-IN`, `hi-IN`, including >60s recordings), PDF/DOCX/TXT extraction, `Ctrl+V` / uploaded screenshots (adaptive `<canvas>` JPEG compression + Vision OCR with fallback model & one-click retry), and **Objective-Driven Website & Brand Reference Reading** (`urlReader.service.ts`: SSRF-safe Firecrawl `/v2/scrape` + Vision screenshot analysis & `/v2/search` unlinked brand lookup with automatic `cheerio`/CSS fallback, bare `www.` normalization, noise-path filtering, 24h `url_reference_cache`, and collapsible **URL Scan Chips** that never auto-fabricate unconfirmed scope).
 - **Live `.docx` Editorial Preview, Version History & Export:** Real-time Claude Docs-style document canvas (`BriefDocxView`) with verbatim quote citations, **Scope Readiness** scoring, inline editing, **Version History, Side-by-Side Diff & One-Click Rollback** (`VersionDiffDrawer`), **3D Scope Atlas** (`Scope Atlas` tab & `/workflow-3d`), and binary `.docx` download (including Section 6 Change-Order Addendums).
 - **Multi-Round Multilingual Clarity & Change-Order Links (`/c/[token]`):** Shareable, zero-login client sign-off links in **English, தமிழ் (Tamil), and हिन्दी (Hindi)** with quick-tap pills, vagueness re-checks, **"Leave to freelancer's discretion"** delegation (`CLIENT_DELEGATED`), **Clarity Link History & Revocation** (`#1, #2...`), post-submission LLM `Formatted Brief` synthesis, and **real-time SSE sync** back to the workspace.
 - **Cross-Device Accounts, Team Collaboration & Scope Creep Guard:** Optional account sign-in/register (`/api/auth/*`) that automatically migrates guest session projects, **Team Collaborators & Invite Links** (`/workspace/join/[token]`), **Shared Chat Attribution** (`senderName` labels + `?chat=<chatId>` auth-gated deep links), **Locked Baseline**, and **Client-Signed Change-Order Links** that append formal `CO-N` addendums directly to the locked brief.
@@ -62,20 +62,20 @@ Next.js Frontend (Vercel) ──▶ /api Proxy + Session/Auth Headers ──▶ 
                                                                                │
        ┌───────────────────────────────────┬───────────────────────────────────┼──────────────────────────────────┐
        ▼                                   ▼                                   ▼                                  ▼
-LLM Intent, Audit & Patch Engine    Vision OCR & URL Reader             Sarvam Speech-to-Text             Real-Time SSE Hub
-(Adaption API: deepseek-v4-flash)   (gemma-4-31b-it + SSRF guard)       (Sarvam API: saaras:v4)           (/api/projects/:id/events)
+LLM Intent, Audit & Patch Engine    Vision OCR & Objective URL Reader   Sarvam Speech-to-Text             Real-Time SSE Hub
+(Adaption API: deepseek-v4-flash)   (gemma-4-31b-it + Firecrawl v2)     (Sarvam API: saaras:v4)           (/api/projects/:id/events)
        │
        ▼
-PostgreSQL JSONB (users, projects, project_collaborators, chats, messages, brief_versions, clarity_links, provenance_logs) + Local JSON Fallback
+PostgreSQL JSONB (users, projects, project_collaborators, chats, messages, brief_versions, clarity_links, provenance_logs, url_reference_cache) + Local JSON Fallback
 ```
 
 | Layer | Technologies |
 | :--- | :--- |
 | **Frontend** | Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS, SWR, Lucide Icons, Three.js / `@react-three/fiber` |
-| **Backend** | Node.js, Express 5, TypeScript, Zod 4, `pdf-parse`, `mammoth`, `multer`, `express-rate-limit` |
-| **AI, Vision & Voice** | Adaption Labs Responses API (`deepseek-v4-flash`, `gemma-4-31b-it` + fallback model), Sarvam AI STT (`saaras:v4`), SSRF-safe URL reader |
+| **Backend** | Node.js, Express 5, TypeScript, Zod 4, `cheerio`, `pdf-parse`, `mammoth`, `multer`, `express-rate-limit` |
+| **AI, Vision & Voice** | Adaption Labs Responses API (`deepseek-v4-flash`, `gemma-4-31b-it` + fallback model), Firecrawl v2 (`/v2/scrape`, `/v2/search`) + `cheerio`/CSS fallback, Sarvam AI STT (`saaras:v4`) |
 | **Document, Auth & Sync** | `docx` binary Word compiler, `scrypt` + HMAC-SHA256 (`br_session`/`br_auth` cookies + `X-BriefReady-Session`/`X-BriefReady-Auth` headers), SSE (`sseHub.service.ts`) |
-| **Database & Hosting** | PostgreSQL (`pg` + JSONB, migrations `001`–`009`) with automatic local JSON fallback, Vercel (`briefready` & `briefready-api`) |
+| **Database & Hosting** | PostgreSQL (`pg` + JSONB, migrations `001`–`011`) with automatic local JSON fallback, Vercel (`briefready` & `briefready-api`) |
 
 ### Key Technical Decisions
 1. **Single Canonical `brief_data` JSONB + Version Snapshots (`brief_versions`):** Unlimited chat threads per project read/patch one shared brief with optimistic locking (`409 VERSION_CONFLICT`), full `v1, v2...` history, side-by-side diffing, and draft rollback.
@@ -131,6 +131,8 @@ npm run dev              # Starts Next.js app on http://localhost:3000
 | `SARVAM_STT_MODEL` | `saaras:v4` | Sarvam Speech-to-Text model |
 | `SESSION_SECRET` | `replace_with_64_char_random_hex_string` | HMAC-SHA256 secret for `br_session` & `X-BriefReady-Session` |
 | `CLARITY_LINK_TTL_DAYS` | `7` | Expiration window for published Clarity Links |
+| `FIRECRAWL_API_KEY` | *(optional)* | Firecrawl v2 API key for `/v2/scrape` (with screenshot) and `/v2/search` (falls back to `cheerio` + CSS if unset) |
+| `FIRECRAWL_BASE_URL` | `https://api.firecrawl.dev` | Firecrawl API base URL |
 
 #### `frontend/.env.local` (from [frontend/.env.example](./frontend/.env.example))
 
@@ -177,20 +179,20 @@ briefReady/
 │       └── lib/                             # apiClient.ts (session/auth fallback), compressImage.ts, readiness.ts
 └── backend/
     ├── src/
-    │   ├── db/migrations/                   # 001_init.sql .. 009_shared_chat_attribution.sql
+    │   ├── db/migrations/                   # 001_init.sql .. 011_url_reference_cache.sql
     │   ├── middleware/                      # session.ts, securityGuard.ts, rateLimiter.ts, upload.ts
-    │   ├── services/                        # adaptionClient, auth, continuousChat, urlReference, versionHistory, sseHub, clarityLink, docxExport, scopeGuard
+    │   ├── services/                        # adaptionClient, auth, continuousChat, urlReader, urlReference, versionHistory, sseHub, clarityLink, docxExport, scopeGuard
     │   └── controllers/ & routes/           # /api/auth, /api/projects, /api/clarity, /api/attachments, /api/speech, /api/briefs
-    └── tests/                               # phase1..phase16 Vitest + Supertest suites
+    └── tests/                               # phase1..phase19 Vitest + Supertest suites
 ```
 
 ### Verification Commands
 
 ```powershell
-# Backend (18 test files, 49 tests passing)
+# Backend (21 test files, 83 tests passing)
 cd backend; npm run typecheck; npm test; npm run build
 
-# Frontend (22 test files, 113 tests passing)
+# Frontend (25 test files, 127 tests passing)
 cd frontend; npx tsc --noEmit; npm test; npm run build
 ```
 

@@ -58,7 +58,7 @@ Comprehensive documentation for the **BriefReady Next.js 15 App Router + React 1
 - **Cross-Device Accounts, Collaborators & Shared Chat ([AuthModal.tsx](frontend/src/components/auth/AuthModal.tsx), [CollaboratorsPopover.tsx](frontend/src/components/claude-workspace/CollaboratorsPopover.tsx)):**
   - Sidebar footer offers **Sign in / Save across devices**, opening `AuthModal` and automatically migrating guest projects on login/register.
   - `CollaboratorsPopover` displays Owner + Editors, allows owners to generate 7-day `/workspace/join/[token]` invite links or remove editors, and syncs live.
-  - `ChatCanvas` & `ProjectSidebar` support `?chat=<chatId>` URL sync, **Copy Chat Link**, and `senderName` attribution labels across collaborators.
+  - `ChatCanvas` & `ProjectSidebar` support `?chat=<chatId>` URL sync, **Copy Chat Link**, `senderName` attribution labels across collaborators, and collapsible **URL Scan Chips** (`UrlReferenceChip` showing scanned/not-found/unverified status, `traversedUrls`, `findings`, and `evidence`).
 - **Real-Time SSE Sync ([useProjectSync.ts](frontend/src/hooks/useProjectSync.ts)):**
   - Subscribes to `/api/projects/:projectId/events` (with automatic fallback to SWR polling if SSE is unavailable) so `project_updated`, `brief_updated`, `chat_created`, `message_created`, and `collaborators_updated` events revalidate the workspace instantaneously.
 - **Version History, Diffing & Multi-Round Clarity History ([VersionDiffDrawer.tsx](frontend/src/components/claude-workspace/VersionDiffDrawer.tsx), [ClarifyEditorTab.tsx](frontend/src/components/claude-workspace/ClarifyEditorTab.tsx)):**
@@ -158,7 +158,7 @@ Key variables in [frontend/.env.example](frontend/.env.example) (and Vercel Envi
 ```powershell
 cd d:\hackathon\briefReady\frontend
 npx tsc --noEmit   # 0 errors
-npm test           # Vitest: 22 test files, 113 tests passing
+npm test           # Vitest: 25 test files, 127 tests passing (incl. urlReferenceChip.test.tsx)
 npm run build      # Next.js 15.5.29 production build
 npm start          # Serve on http://localhost:3000
 ```
