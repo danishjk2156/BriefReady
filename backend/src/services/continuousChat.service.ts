@@ -1390,6 +1390,17 @@ export async function processWorkspaceChatMessage(input: {
         role: m.role,
         content: m.content.slice(0, 400)
       }));
+      const latestUrlRef = [...recentMessages]
+        .reverse()
+        .find((m) => m.artifactMeta && typeof (m.artifactMeta as Record<string, unknown>).urlReference === 'object')
+        ?.artifactMeta?.urlReference as UrlReferenceArtifact | undefined;
+      const recentUrlContext =
+        !urlContextBlock && latestUrlRef && latestUrlRef.findings.length > 0
+          ? `\n\n[Recent URL Scan (${latestUrlRef.domain}): ${latestUrlRef.findings
+              .map((f) => `${f.label}: ${f.summary}`)
+              .join(' | ')}]`
+          : '';
+      const llmInputMessage = `${llmNewMessage}${recentUrlContext}`;
 
       const raw = await runner.generateText({
         model: env.ADAPTION_MODEL,
@@ -1406,8 +1417,8 @@ RULES:
 5. Use category "TECHNICAL" ONLY when the message explicitly specifies tech stack, frameworks, CMS, hosting, APIs, databases, integrations, or performance/security constraints. Never invent or mark technical requirements as missing.
 6. REFERENCE INTENT CLASSIFICATION ("reference_intent"):
    Whenever newMessage includes an attached screenshot (with [Extracted Text], [Visual Style Summary], [Observed UI & Actions]), URL, or brand comparison (e.g. "like Airbnb", "like Zomato"), classify HOW the client refers to it into "reference_intent":
-   - "design_visual" (e.g., "take design inspiration from this", "match this color palette/vibe"):
-     Update/confirm the open DESIGN item in openItems (or add "Design style / inspiration" if none exists) with the observed [Visual Style Summary] tagged "[Screenshot Reference]" + explicit boundary note: "(Visual direction only; interactive features visible in the reference are excluded unless listed in Deliverables.)". Never auto-promote features from [Observed UI & Actions] and never reply "No new explicit facts were stated" when a visual style summary is present.
+   - "design_visual" (e.g., "take design inspiration from this", "match this color palette/vibe", or confirming a recent URL scan with "add it to brief" / "use those colors"):
+     Update/confirm the open DESIGN or Reference item in openItems (or add "Design style / inspiration" if none exists) with the observed [Visual Style Summary] or [Recent URL Scan] visual details (Color Palette, Typography) + explicit boundary note: "(Visual direction only; interactive features visible in the reference are excluded unless listed in Deliverables.)". Also include its item_id in resolve_item_ids. Never auto-promote features from [Observed UI & Actions] or Homepage Sections and never reply "No new explicit facts were stated" when a visual style summary or recent URL scan is present.
    - "specific_feature_or_action" (e.g., "add the booking action/flow shown here", "use this filter/search interaction"):
      Confirm ONLY the explicitly named feature/action backed by verbatim_quote and the relevant detail from [Observed UI & Actions]. Ignore all other unrelated widgets/features. Add a Clarify question in add_questions ONLY if a critical technical/behavioral detail is missing.
    - "layout_or_structure" (e.g., "use this exact 3-column pricing section", "follow this page structure/navigation"):
@@ -1425,7 +1436,7 @@ RULES:
         input: JSON.stringify({
           currentBrief: compactBrief,
           recentChatTurns: recentHistory,
-          newMessage: llmNewMessage
+          newMessage: llmInputMessage
         }),
         textFormat: { type: 'json_object' }
       });
