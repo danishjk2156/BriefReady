@@ -612,3 +612,19 @@ export interface SendWorkspaceMessageResponse {
   intent?: 'chat_qa' | 'brief_update' | 'scope_guard';
   didUpdateBrief?: boolean;
 }
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+  createdAt?: string;
+}
+
+export interface AuthResponse {
+  user: AuthUser;
+  migratedCount?: number;
+}
+
+export interface AuthMeResponse {
+  user: AuthUser | null;
+}

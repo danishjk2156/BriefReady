@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
+import { AuthModal } from '@/components/auth/AuthModal';
 import { BriefSlideOverPanel, type SlideOverTab } from '@/components/claude-workspace/BriefSlideOverPanel';
 import { ChatCanvas } from '@/components/claude-workspace/ChatCanvas';
 import { ProjectSidebar } from '@/components/claude-workspace/ProjectSidebar';
@@ -15,6 +16,7 @@ import { loadPreferences } from '@/lib/preferences';
 import { isEmptyUntitledDraft } from '@/lib/workspaceMetrics';
 import type {
   AcceptanceCriterion,
+  AuthUser,
   ClarityLanguage,
   ClientQuestion,
   ExplicitExclusion,
@@ -92,7 +94,18 @@ export default function ProjectWorkspacePage() {
   const [isPublishingClarity, setIsPublishingClarity] = useState(false);
   const [isLockDialogOpen, setIsLockDialogOpen] = useState(false);
   const [isLocking, setIsLocking] = useState(false);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const lastKnownVersionRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    apiClient
+      .getMe()
+      .then((u) => setAuthUser(u))
+      .catch(() => {
+        // ignore unauthenticated / offline checks
+      });
+  }, []);
 
   const flashChanged = useCallback((ids: string[]) => {
     if (!ids || ids.length === 0) return;
@@ -357,18 +370,38 @@ export default function ProjectWorkspacePage() {
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[var(--bg-canvas)] p-6 text-center">
         <p className="max-w-md text-sm font-semibold text-[var(--danger)]">
           {isForbiddenSession
-            ? 'This private workspace belongs to another browser session. To share with a client or another device, use the Clarity Link.'
+            ? 'This private workspace belongs to another browser session. Sign in to your BriefReady account to access your synced projects across devices, or ask for the Clarity Link.'
             : error instanceof Error
               ? error.message
               : 'Project not found or session expired.'}
         </p>
-        <button
-          type="button"
-          onClick={() => void handleCreateProject()}
-          className="rounded-[8px] bg-[var(--brand)] px-4 py-2 text-xs font-semibold text-[var(--on-brand)]"
-        >
-          Start a New Project
-        </button>
+        <div className="flex flex-wrap items-center justify-center gap-2.5">
+          {isForbiddenSession ? (
+            <button
+              type="button"
+              onClick={() => setIsAuthModalOpen(true)}
+              className="rounded-[8px] border border-[var(--brand)] bg-[var(--brand-soft)] px-4 py-2 text-xs font-semibold text-[var(--brand)] transition-colors hover:bg-[var(--brand)] hover:text-[var(--on-brand)]"
+            >
+              Sign in across devices
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => void handleCreateProject()}
+            className="rounded-[8px] bg-[var(--brand)] px-4 py-2 text-xs font-semibold text-[var(--on-brand)]"
+          >
+            Start a New Project
+          </button>
+        </div>
+        <AuthModal
+          isOpen={isAuthModalOpen}
+          onClose={() => setIsAuthModalOpen(false)}
+          onAuthenticated={async (user) => {
+            setAuthUser(user);
+            await mutate();
+            await refreshProjectsList();
+          }}
+        />
       </div>
     );
   }
@@ -394,6 +427,14 @@ export default function ProjectWorkspacePage() {
           projects={projects}
           activeProject={project}
           activeChatId={activeChatId}
+          authUser={authUser}
+          onOpenAuthModal={() => setIsAuthModalOpen(true)}
+          onSignOut={async () => {
+            await apiClient.logout();
+            setAuthUser(null);
+            showToast('Signed out.', 'success');
+            await refreshProjectsList();
+          }}
           onSelectChat={(cid) => setActiveChatId(cid)}
           onCreateChat={handleCreateChat}
           onCreateProject={handleCreateProject}
@@ -539,6 +580,16 @@ export default function ProjectWorkspacePage() {
         openCriticalCount={openCriticalCount}
         onClose={() => setIsLockDialogOpen(false)}
         onConfirm={(opts) => void handleLockConfirm(opts)}
+      />
+
+      <AuthModal
+        isOpen={isAuthModalOpen}
+        onClose={() => setIsAuthModalOpen(false)}
+        onAuthenticated={async (user) => {
+          setAuthUser(user);
+          await mutate();
+          await refreshProjectsList();
+        }}
       />
     </div>
   );

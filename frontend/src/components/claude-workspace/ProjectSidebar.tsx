@@ -10,6 +10,8 @@ import {
   FolderOpen,
   LayoutGrid,
   Lock,
+  LogIn,
+  LogOut,
   MessageSquare,
   MoreVertical,
   Pencil,
@@ -17,13 +19,16 @@ import {
   Trash2,
 } from 'lucide-react';
 import { partitionSidebarProjects } from '@/lib/workspaceMetrics';
-import type { ProjectSummary, WorkspaceProject } from '@/types/brief';
+import type { AuthUser, ProjectSummary, WorkspaceProject } from '@/types/brief';
 
 export interface ProjectSidebarProps {
   isOpen: boolean;
   projects: ProjectSummary[];
   activeProject: WorkspaceProject;
   activeChatId: string;
+  authUser?: AuthUser | null;
+  onOpenAuthModal?: () => void;
+  onSignOut?: () => Promise<void> | void;
   onSelectChat: (chatId: string) => void;
   onCreateChat: (title: string) => Promise<void>;
   onCreateProject: () => Promise<void>;
@@ -38,6 +43,9 @@ export function ProjectSidebar({
   projects,
   activeProject,
   activeChatId,
+  authUser,
+  onOpenAuthModal,
+  onSignOut,
   onSelectChat,
   onCreateChat,
   onCreateProject,
@@ -395,6 +403,45 @@ export function ProjectSidebar({
           </section>
         ) : null}
       </div>
+
+      {/* Cross-Device Account Strip */}
+      {onOpenAuthModal ? (
+        <div className="border-t border-[var(--border)] px-3 py-2">
+          {authUser ? (
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="truncate font-sans text-xs font-medium text-[var(--text-primary)]">
+                  {authUser.name}
+                </p>
+                <p className="truncate font-mono text-[10px] text-[var(--text-muted)]">
+                  {authUser.email}
+                </p>
+              </div>
+              {onSignOut ? (
+                <button
+                  type="button"
+                  onClick={() => void onSignOut()}
+                  title="Sign out"
+                  aria-label="Sign out"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-[6px] border border-[var(--border)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                >
+                  <LogOut className="h-3 w-3" aria-hidden="true" />
+                  <span>Sign out</span>
+                </button>
+              ) : null}
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenAuthModal}
+              className="flex w-full items-center gap-2 rounded-[8px] px-2 py-1.5 text-left font-sans text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+            >
+              <LogIn className="h-3.5 w-3.5 shrink-0 text-[var(--brand)]" aria-hidden="true" />
+              <span className="truncate">Sign in / Save across devices</span>
+            </button>
+          )}
+        </div>
+      ) : null}
 
       {/* Minimal Footer */}
       <nav

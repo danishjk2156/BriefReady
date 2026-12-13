@@ -3,6 +3,9 @@ import type {
   ActiveClarityLink,
   AttachmentExtractResponse,
   AuditRequestPayload,
+  AuthMeResponse,
+  AuthResponse,
+  AuthUser,
   BackendHealthResponse,
   BriefDetail,
   BriefVersionDiff,
@@ -34,23 +37,38 @@ const IS_EXTERNAL_BACKEND = /^https?:\/\//i.test(API_BASE);
 const BACKEND_ORIGIN = IS_EXTERNAL_BACKEND ? API_BASE.replace(/\/api$/i, '') : '';
 const SESSION_STORAGE_KEY = 'br_session_token';
 const SESSION_HEADER_NAME = 'X-BriefReady-Session';
+const AUTH_STORAGE_KEY = 'br_auth_token';
+const AUTH_HEADER_NAME = 'X-BriefReady-Auth';
 
-function readStoredSessionToken(): string | null {
+function readStoredToken(key: string): string | null {
   if (typeof window === 'undefined') return null;
   try {
-    const token = window.localStorage.getItem(SESSION_STORAGE_KEY);
+    const token = window.localStorage.getItem(key);
     return token && token.trim().length > 0 ? token.trim() : null;
   } catch {
     return null;
   }
 }
 
+export function clearStoredAuthToken(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(AUTH_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors in private browsing or restricted WebViews.
+  }
+}
+
 function persistSessionToken(response: Response): void {
   if (typeof window === 'undefined') return;
   try {
-    const token = response.headers.get(SESSION_HEADER_NAME);
-    if (token && token.trim().length > 0) {
-      window.localStorage.setItem(SESSION_STORAGE_KEY, token.trim());
+    const sessionToken = response.headers.get(SESSION_HEADER_NAME);
+    if (sessionToken && sessionToken.trim().length > 0) {
+      window.localStorage.setItem(SESSION_STORAGE_KEY, sessionToken.trim());
+    }
+    const authToken = response.headers.get(AUTH_HEADER_NAME);
+    if (authToken && authToken.trim().length > 0) {
+      window.localStorage.setItem(AUTH_STORAGE_KEY, authToken.trim());
     }
   } catch {
     // Ignore storage errors in private browsing or restricted WebViews.
@@ -60,12 +78,31 @@ function persistSessionToken(response: Response): void {
 function withSessionHeader(initHeaders?: HeadersInit): Headers {
   const headers = new Headers(initHeaders);
   if (!headers.has(SESSION_HEADER_NAME)) {
-    const token = readStoredSessionToken();
-    if (token) {
-      headers.set(SESSION_HEADER_NAME, token);
+    const sessionToken = readStoredToken(SESSION_STORAGE_KEY);
+    if (sessionToken) {
+      headers.set(SESSION_HEADER_NAME, sessionToken);
+    }
+  }
+  if (!headers.has(AUTH_HEADER_NAME)) {
+    const authToken = readStoredToken(AUTH_STORAGE_KEY);
+    if (authToken) {
+      headers.set(AUTH_HEADER_NAME, authToken);
     }
   }
   return headers;
+}
+
+export function getApiBaseUrl(): string {
+  return API_BASE;
+}
+
+export function getAuthTransportHeaders(): Record<string, string> {
+  const result: Record<string, string> = {};
+  const sessionToken = readStoredToken(SESSION_STORAGE_KEY);
+  if (sessionToken) result[SESSION_HEADER_NAME] = sessionToken;
+  const authToken = readStoredToken(AUTH_STORAGE_KEY);
+  if (authToken) result[AUTH_HEADER_NAME] = authToken;
+  return result;
 }
 
 export class ApiError extends Error {
@@ -747,6 +784,43 @@ export const apiClient = {
       `/projects/${encodeURIComponent(projectId)}/change-orders/publish`,
       { method: 'POST', body: JSON.stringify(payload) }
     );
+  },
+
+  publishChangeOrderLink(
+    projectId: string,
+    payload: PublishChangeOrderPayload
+  ): Promise<PublishedChangeOrderLink> {
+    return this.publishChangeOrder(projectId, payload);
+  },
+
+  register(email: string, password: string, name: string): Promise<AuthResponse> {
+    return request<AuthResponse>('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ email, password, name }),
+    });
+  },
+
+  login(email: string, password: string): Promise<AuthResponse> {
+    return request<AuthResponse>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+  },
+
+  async logout(): Promise<void> {
+    try {
+      await request<void>('/auth/logout', { method: 'POST' });
+    } finally {
+      clearStoredAuthToken();
+    }
+  },
+
+  async getMe(): Promise<AuthUser | null> {
+    const res = await request<AuthMeResponse>('/auth/me', {
+      method: 'GET',
+      cache: 'no-store',
+    });
+    return res.user ?? null;
   },
 
   async downloadProjectDocx(projectId: string, fallbackSlug = 'BriefReady_Scope'): Promise<void> {
