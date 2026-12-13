@@ -206,7 +206,7 @@ export async function planUrlExtraction(
           '- CRITICAL: "objective" MUST describe ONLY what to inspect on the referenced URL (e.g. "Identify visual style, color palette, typography, and key homepage sections"). NEVER copy the client\'s own unrelated industry or product (like "bakery" or "online ordering") into "objective".',
           '- CRITICAL: Only populate "subpageHints" when the user explicitly asks to inspect a specific page/flow of the referenced site (e.g. "copy the pricing page on stripe.com" -> ["pricing"]). Otherwise set "subpageHints": [].',
           '- stance "avoid": negative reference ("don\'t", "avoid", "no popups", "not cluttered") -> targetBriefCategory "EXCLUSIONS".',
-          '- stance "adopt": explicit directive ("use the colors", "match tone of voice", "copy checkout and pricing", "import menu/dishes").',
+          '- stance "adopt": explicit directive ("use the colors", "take design inspiration from ...", "match tone of voice", "copy checkout and pricing", "import menu/dishes"). For design/color/typography inspiration, set targetBriefCategory "DESIGN" and needsVisual: true.',
           '- stance "clarify_first": vague ("make it like URL", "like stripe.com") -> needsVisual:true, needsText:true, subpageHints:[], targetBriefCategory:"OPEN_DECISION".',
           '- needsVisual: true for colors/layout/vibe/clutter or vague; false when only copy/tone/menu/pricing text is requested.',
           '- needsText: true for copy/tone/menus/pricing/flows/FAQs or vague.'

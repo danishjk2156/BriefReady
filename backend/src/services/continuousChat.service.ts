@@ -930,7 +930,9 @@ export function applyObjectiveUrlReferenceGate(
         }
         const mappedCat = mapUrlFindingCategory(finding.category);
         const existingIdx = nextItems.findIndex(
-          (i) => i.label.toLowerCase() === finding.label.toLowerCase() || (mappedCat === 'DESIGN' && /design style/i.test(i.label))
+          (i) =>
+            i.label.toLowerCase() === finding.label.toLowerCase() ||
+            (mappedCat === 'DESIGN' && /design style|design inspiration|reference/i.test(i.label))
         );
         const confirmedItem: VerifiedAuditItem = {
           id: existingIdx >= 0 ? nextItems[existingIdx]!.id : `itm_url_${crypto.randomBytes(3).toString('hex')}`,
@@ -1955,7 +1957,8 @@ RULES:
     acceptanceCriteria: nextAcceptance,
     collisions: linted.collisions,
     rubricCoverage: linted.rubricCoverage,
-    readinessBreakdown: linted.readinessBreakdown
+    readinessBreakdown: linted.readinessBreakdown,
+    formattedDocument: hasMutations || urlArtifacts.length > 0 ? null : (project.briefData.formattedDocument ?? null)
   });
 
   const nextBriefData =
