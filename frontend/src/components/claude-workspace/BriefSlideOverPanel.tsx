@@ -3,11 +3,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box,
+  Check,
   ChevronDown,
+  Copy,
   Download,
+  ExternalLink,
   GripVertical,
   History,
   Link2,
+  Loader2,
   Lock,
   MessageSquare,
   MessageSquareWarning,
@@ -15,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { LazyAtlas } from '@/components/atlas/LazyAtlas';
+import { ActionPopover } from '@/components/ui/ActionPopover';
 import { workspaceProjectToBriefDetail } from '@/lib/apiClient';
 import { briefToAtlas } from '@/lib/atlas/briefToAtlas';
 import { computeWorkspaceMetrics } from '@/lib/workspaceMetrics';
@@ -29,6 +34,7 @@ import type {
 import { BriefDocxView } from './BriefDocxView';
 import { ClarifyEditorTab } from './ClarifyEditorTab';
 import { CollaboratorsPopover } from './CollaboratorsPopover';
+import { deriveActiveBeaconId, GuidanceBeacon } from './GuidanceBeacon';
 import { VersionDiffDrawer } from './VersionDiffDrawer';
 
 export type SlideOverTab = 'brief' | 'clarify' | 'atlas';
@@ -42,13 +48,15 @@ const PROJECT_TYPE_LABELS: { value: ProjectType; label: string }[] = [
   { value: 'CONTENT_CMS', label: 'Content / CMS' },
 ];
 
-const MIN_WIDTH_PX = 360;
+const MIN_WIDTH_PX = 340;
 const SNAP_CLOSE_THRESHOLD_PX = 200;
 const DEFAULT_WIDTH_PX = 540;
+const WIDE_HEADER_THRESHOLD_PX = 740;
+const ULTRA_COMPACT_THRESHOLD_PX = 440;
 const WIDTH_STORAGE_KEY = 'briefready_slide_panel_width';
 
 function clampPanelWidthForViewport(desired: number, viewportWidth: number): number {
-  const maxForThreePane = Math.max(MIN_WIDTH_PX, Math.min(640, Math.round(viewportWidth * 0.45)));
+  const maxForThreePane = Math.max(MIN_WIDTH_PX, Math.round(viewportWidth * 0.72));
   return Math.max(MIN_WIDTH_PX, Math.min(maxForThreePane, desired));
 }
 
@@ -110,10 +118,14 @@ export function BriefSlideOverPanel({
 }: BriefSlideOverPanelProps) {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [panelWidthPx, setPanelWidthPx] = useState<number>(DEFAULT_WIDTH_PX);
+  const [measuredWidthPx, setMeasuredWidthPx] = useState<number>(DEFAULT_WIDTH_PX);
   const [isDragging, setIsDragging] = useState(false);
   const [isDesktop, setIsDesktop] = useState(true);
   const [isEditing, setIsEditing] = useState(true);
   const [showMetaPopover, setShowMetaPopover] = useState(false);
+  const [copiedClarityUrl, setCopiedClarityUrl] = useState(false);
+  const [inlinePublishError, setInlinePublishError] = useState<string | null>(null);
+  const panelRef = useRef<HTMLElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const dragStateRef = useRef<{ startX: number; startWidth: number; opening: boolean } | null>(null);
 
@@ -135,6 +147,19 @@ export function BriefSlideOverPanel({
     window.addEventListener('resize', updateViewport);
     return () => window.removeEventListener('resize', updateViewport);
   }, []);
+
+  useEffect(() => {
+    const el = panelRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect?.width;
+      if (typeof width === 'number' && width > 0) {
+        setMeasuredWidthPx(Math.round(width));
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [isOpen]);
 
   useEffect(() => {
     if (!showMetaPopover) return;
@@ -209,7 +234,10 @@ export function BriefSlideOverPanel({
   };
 
   const isLocked = project.status === 'locked' || Boolean(project.briefData.isLocked);
+  const hasBriefItems = project.briefData.items.length > 0;
   const metrics = computeWorkspaceMetrics(project);
+  const openCount = metrics.unclearItems + metrics.missingItems || metrics.openQuestionsCount;
+  const activeBeacon = deriveActiveBeaconId(project);
   const atlasGraph = useMemo(
     () => briefToAtlas(workspaceProjectToBriefDetail(project)),
     [project]
@@ -220,6 +248,59 @@ export function BriefSlideOverPanel({
     if (el) {
       el.focus();
       el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  };
+
+  const activeClarityLink =
+    project.activeClarityLink && project.activeClarityLink.status === 'ACTIVE'
+      ? project.activeClarityLink
+      : null;
+
+  const handleQuickPublishClarity = async () => {
+    setInlinePublishError(null);
+    const baseQuestions: ClientQuestion[] =
+      project.briefData.questions.length > 0
+        ? project.briefData.questions
+        : project.briefData.items
+            .filter((item) => item.tier !== 'CONFIRMED')
+            .slice(0, 6)
+            .map((item, idx) => ({
+              id: `q_auto_${idx + 1}`,
+              itemId: item.id,
+              priority: 'HIGH' as const,
+              question: `Please confirm details for: ${item.label}`,
+              quotedContext: item.verbatimQuote ?? null,
+              inputType: 'text' as const,
+              options: undefined,
+              whyItMatters: 'Required to confirm scope without guessing.',
+            }));
+
+    if (baseQuestions.length === 0) {
+      setInlinePublishError('No open questions available to publish yet.');
+      return;
+    }
+    try {
+      const link = await onPublishClarity(baseQuestions);
+      if (!link) {
+        setInlinePublishError('Could not publish Clarity Link. Try reviewing questions in the Questions tab.');
+      }
+    } catch (err) {
+      setInlinePublishError(err instanceof Error ? err.message : 'Could not publish Clarity Link.');
+    }
+  };
+
+  const handleCopyQuickClarityUrl = async () => {
+    if (!activeClarityLink) return;
+    const fullUrl =
+      /^https?:\/\//i.test(activeClarityLink.url) || typeof window === 'undefined'
+        ? activeClarityLink.url
+        : `${window.location.origin}${activeClarityLink.url}`;
+    try {
+      await navigator.clipboard.writeText(fullUrl);
+      setCopiedClarityUrl(true);
+      setTimeout(() => setCopiedClarityUrl(false), 1800);
+    } catch {
+      // ignore clipboard errors in restricted environments
     }
   };
 
@@ -248,6 +329,7 @@ export function BriefSlideOverPanel({
       ) : null}
 
       <section
+        ref={panelRef}
         id="brief-artifact-panel"
         aria-label="Live Brief Artifact Panel"
         aria-hidden={!isOpen}
@@ -290,17 +372,33 @@ export function BriefSlideOverPanel({
           </span>
         </div>
 
-        {/* Single Ultra-Minimal Top Chrome Bar (Claude Docs Style) */}
-        <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg-canvas)] px-4">
-          {/* Left: Compact View Switcher + Readiness Pill */}
-          <div className="flex min-w-0 items-center gap-1 sm:gap-2">
-            <nav role="tablist" aria-label="Document views" className="flex items-center gap-1">
+        {/* Responsive Panel-Width-Aware Header (Never overlaps or wraps at 340px..72vw) */}
+        {(() => {
+          const effectiveWidth = measuredWidthPx > 0 ? measuredWidthPx : panelWidthPx;
+          const isWideHeader = effectiveWidth >= WIDE_HEADER_THRESHOLD_PX;
+          const isUltraCompact = effectiveWidth < ULTRA_COMPACT_THRESHOLD_PX;
+
+          const tabPad = isUltraCompact ? 'px-1.5 py-1' : 'px-2 py-1';
+          const rawQCount = metrics.openQuestionsCount;
+          const openItemsCount = project.briefData.items.filter((i) => i.tier !== 'CONFIRMED').length;
+          const cappedQuestionLabel =
+            effectiveWidth < 360 && rawQCount > 9
+              ? 'Questions (9+)'
+              : isUltraCompact && rawQCount > 99
+                ? 'Questions (99+)'
+                : metrics.questionTabLabel;
+          const tabList = (
+            <nav
+              role="tablist"
+              aria-label="Document views"
+              className={`flex min-w-0 items-center ${isUltraCompact ? 'gap-0.5' : 'gap-1'}`}
+            >
               <button
                 type="button"
                 role="tab"
                 aria-selected={activeTab === 'brief'}
                 onClick={() => onTabChange('brief')}
-                className={`rounded-md px-2 py-1 font-sans text-xs font-medium transition-colors ${
+                className={`shrink-0 whitespace-nowrap rounded-md ${tabPad} font-sans text-xs font-medium transition-colors ${
                   activeTab === 'brief'
                     ? 'bg-[var(--bg-subtle)] text-[var(--text-primary)]'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -308,47 +406,84 @@ export function BriefSlideOverPanel({
               >
                 Brief
               </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'clarify'}
-                onClick={() => onTabChange('clarify')}
-                className={`rounded-md px-2 py-1 font-sans text-xs font-medium transition-colors ${
-                  activeTab === 'clarify'
-                    ? 'bg-[var(--bg-subtle)] text-[var(--text-primary)]'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                {metrics.questionTabLabel}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'atlas'}
-                onClick={() => onTabChange('atlas')}
-                className={`hidden rounded-md px-2 py-1 font-sans text-xs font-medium transition-colors sm:inline-flex ${
-                  activeTab === 'atlas'
-                    ? 'bg-[var(--bg-subtle)] text-[var(--text-primary)]'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                Scope Atlas
-              </button>
+              <div className="relative inline-flex shrink-0">
+                <ActionPopover
+                  title="Open Gaps & Clarity Editor"
+                  description="Ambiguous details BriefReady refused to guess."
+                  hint="Turn these into a zero-login client link."
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'clarify'}
+                    onClick={() => onTabChange('clarify')}
+                    className={`shrink-0 whitespace-nowrap rounded-md ${tabPad} font-sans text-xs font-medium tabular-nums transition-colors ${
+                      activeTab === 'clarify'
+                        ? 'bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {cappedQuestionLabel}
+                  </button>
+                </ActionPopover>
+                <GuidanceBeacon
+                  id="review_questions"
+                  activeBeacon={activeBeacon}
+                  title={`BriefReady held back ${openItemsCount} vague ${openItemsCount === 1 ? 'detail' : 'details'}.`}
+                  description="Open Questions to publish a zero-login Clarity Link for your client."
+                  primaryActionLabel="Open Questions"
+                  onPrimaryAction={() => onTabChange('clarify')}
+                />
+              </div>
+              {hasBriefItems ? (
+                <ActionPopover
+                  title="3D Scope Map"
+                  description="Interactive graph of confirmed requirements, open gaps, and citations."
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'atlas'}
+                    onClick={() => onTabChange('atlas')}
+                    className={`shrink-0 whitespace-nowrap rounded-md ${tabPad} font-sans text-xs font-medium transition-colors ${
+                      activeTab === 'atlas'
+                        ? 'bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    Scope Atlas
+                  </button>
+                </ActionPopover>
+              ) : null}
             </nav>
+          );
 
-            <div ref={popoverRef} className="relative">
-              <button
-                type="button"
-                onClick={() => setShowMetaPopover((v) => !v)}
-                aria-expanded={showMetaPopover}
-                className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-subtle)]/80 px-2 py-0.5 font-mono text-[10.5px] font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+          const readinessPopover = (
+            <div ref={popoverRef} className="relative shrink-0">
+              <ActionPopover
+                title="Scope Readiness"
+                description="Shows how much of this brief is backed by quotes vs. still vague."
+                hint="Click to view missing areas & date conflicts."
               >
-                <span>{metrics.scopeReadiness}% ready</span>
-                <ChevronDown className="h-2.5 w-2.5 opacity-70" aria-hidden="true" />
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setShowMetaPopover((v) => !v)}
+                  aria-expanded={showMetaPopover}
+                  className={`inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[var(--bg-subtle)]/80 ${
+                    isUltraCompact ? 'px-1.5 text-[10px]' : 'px-2 text-[10.5px]'
+                  } py-0.5 font-mono font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]`}
+                >
+                  <span>{metrics.scopeReadiness}%{isUltraCompact ? '' : ' ready'}</span>
+                  <ChevronDown className="h-2.5 w-2.5 shrink-0 opacity-70" aria-hidden="true" />
+                </button>
+              </ActionPopover>
 
               {showMetaPopover ? (
-                <div className="absolute left-0 top-8 z-50 w-64 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-3 shadow-lg">
+                <div
+                  className={`absolute top-8 z-50 w-64 max-w-[calc(100vw-24px)] rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-3 shadow-lg ${
+                    isWideHeader ? 'left-0' : 'right-0'
+                  }`}
+                >
                   <div className="space-y-2.5 text-xs">
                     <div>
                       <p className="font-sans text-[11px] font-medium text-[var(--text-muted)]">
@@ -383,63 +518,215 @@ export function BriefSlideOverPanel({
                 </div>
               ) : null}
             </div>
-          </div>
+          );
 
-          {/* Right: Editing Toggle, Clarity Link, Close */}
-          <div className="flex shrink-0 items-center gap-1.5">
-            {activeTab === 'brief' && !isLocked ? (
-              <button
-                type="button"
-                aria-pressed={isEditing}
-                onClick={() => setIsEditing((v) => !v)}
-                className={`inline-flex h-7 items-center gap-1 rounded-md px-2 font-sans text-xs font-medium transition-colors ${
-                  isEditing
-                    ? 'bg-[var(--bg-subtle)] text-[var(--text-primary)]'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-                }`}
+          const editingToggle =
+            activeTab === 'brief' && !isLocked && hasBriefItems ? (
+              <ActionPopover
+                title="Brief Edit Mode"
+                description="Edit wording, add exclusions, or remove items inline."
+                hint="Freezes once you lock the baseline."
               >
-                <Pencil className="h-3 w-3" aria-hidden="true" />
-                <span>{isEditing ? 'Editing' : 'Reading'}</span>
-              </button>
-            ) : null}
+                <button
+                  type="button"
+                  aria-pressed={isEditing}
+                  onClick={() => setIsEditing((v) => !v)}
+                  className={`inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 font-sans text-xs font-medium transition-colors ${
+                    isEditing
+                      ? 'bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Pencil className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  <span>{isEditing ? 'Editing' : 'Reading'}</span>
+                </button>
+              </ActionPopover>
+            ) : null;
 
-            <button
-              type="button"
-              onClick={() => onTabChange('clarify')}
-              className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-sans text-xs font-medium text-[var(--brand)] transition-colors hover:bg-[var(--brand-soft)]"
-            >
-              <Link2 className="h-3 w-3" aria-hidden="true" />
-              <span className="hidden sm:inline">Clarity Link</span>
-            </button>
+          const utilityActions = (
+            <>
+              {hasBriefItems ? (
+                <>
+                  <ActionPopover
+                    title="Zero-Login Client Sign-Off"
+                    description="Publishes a 7-day link your client can answer in English, தமிழ், or हिन्दी."
+                    hint="Signed answers sync back automatically."
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onTabChange('clarify')}
+                      title="Clarity Link"
+                      className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 font-sans text-xs font-medium text-[var(--brand)] transition-colors hover:bg-[var(--brand-soft)]"
+                    >
+                      <Link2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      <span>{isUltraCompact ? 'Clarity' : 'Clarity Link'}</span>
+                    </button>
+                  </ActionPopover>
 
-            <CollaboratorsPopover
-              projectId={project.id}
-              currentUserId={currentUserId}
-              collaboratorsRevision={collaboratorsRevision}
-              onOpenAuthModal={onOpenAuthModal}
-            />
+                  <ActionPopover
+                    title="Team Collaborators"
+                    description="Invite teammates to co-edit this brief and view shared chat history."
+                  >
+                    <div className="inline-flex shrink-0">
+                      <CollaboratorsPopover
+                        projectId={project.id}
+                        currentUserId={currentUserId}
+                        collaboratorsRevision={collaboratorsRevision}
+                        onOpenAuthModal={onOpenAuthModal}
+                        compact={isUltraCompact}
+                      />
+                    </div>
+                  </ActionPopover>
 
-            <button
-              type="button"
-              onClick={() => setIsHistoryOpen(true)}
-              aria-label="Open version history"
-              title="Version history & visual diff"
-              className="inline-flex h-7 items-center gap-1 rounded-md px-2 font-sans text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--brand)]"
-            >
-              <History className="h-3 w-3" aria-hidden="true" />
-              <span className="hidden sm:inline">History</span>
-            </button>
+                  <ActionPopover
+                    title="Version History"
+                    description="Inspect v1, v2… snapshots, compare visual diffs, or roll back drafts."
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setIsHistoryOpen(true)}
+                      aria-label="Open version history"
+                      title="Version history & visual diff"
+                      className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 font-sans text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--brand)]"
+                    >
+                      <History className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      {!isUltraCompact ? <span>History</span> : null}
+                    </button>
+                  </ActionPopover>
+                </>
+              ) : null}
+            </>
+          );
 
+          const closeButton = (
             <button
               type="button"
               onClick={onClose}
               aria-label="Close Live Brief panel"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
             >
               <X className="h-4 w-4" />
             </button>
+          );
+
+          if (isWideHeader) {
+            return (
+              <div className="flex min-h-[44px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg-canvas)] px-4">
+                <div className="flex min-w-0 items-center gap-2">
+                  {tabList}
+                  {readinessPopover}
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {editingToggle}
+                  {utilityActions}
+                  {closeButton}
+                </div>
+              </div>
+            );
+          }
+
+          return (
+            <div className="flex shrink-0 flex-col border-b border-[var(--border)] bg-[var(--bg-canvas)]">
+              {/* Row 1: Navigation + Readiness + Close */}
+              <div className={`flex min-h-[40px] items-center justify-between gap-1.5 ${isUltraCompact ? 'px-2.5' : 'px-3'}`}>
+                {tabList}
+                <div className="flex shrink-0 items-center gap-1">
+                  {readinessPopover}
+                  {closeButton}
+                </div>
+              </div>
+              {/* Row 2: Actions Bar */}
+              <div className={`flex min-h-[38px] items-center justify-between gap-2 border-t border-[var(--border)]/60 ${isUltraCompact ? 'px-2.5' : 'px-3'}`}>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {editingToggle}
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  {utilityActions}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* Direct Publish Clarity Link Action Bar (above scrollable brief) */}
+        {activeTab === 'brief' && !isLocked && hasBriefItems && (openCount > 0 || activeClarityLink) ? (
+          <div className="shrink-0 border-b border-[var(--border)] bg-[var(--bg-surface)] px-4 py-2.5">
+            {activeClarityLink ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--brand)]" aria-hidden="true" />
+                  <span className="shrink-0 font-sans text-xs font-medium text-[var(--text-primary)]">
+                    Clarity Link live
+                  </span>
+                  <span className="truncate font-mono text-[11px] text-[var(--text-muted)]">
+                    {activeClarityLink.url}
+                  </span>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyQuickClarityUrl()}
+                    className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 font-sans text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--brand)]"
+                  >
+                    {copiedClarityUrl ? (
+                      <>
+                        <Check className="h-3 w-3 text-[var(--brand)]" aria-hidden="true" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3" aria-hidden="true" />
+                        <span>Copy Link</span>
+                      </>
+                    )}
+                  </button>
+                  <a
+                    href={activeClarityLink.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md bg-[var(--brand)] px-2.5 font-sans text-xs font-semibold text-[var(--on-brand)] transition-colors hover:bg-[var(--brand-hover)]"
+                  >
+                    <span>Preview as Client</span>
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  </a>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-sans text-xs font-medium text-[var(--text-secondary)]">
+                  {openCount} open gap{openCount === 1 ? '' : 's'} need client input
+                </span>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onTabChange('clarify')}
+                    className="font-sans text-xs font-medium text-[var(--text-muted)] underline-offset-2 hover:text-[var(--text-primary)] hover:underline"
+                  >
+                    Edit questions
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleQuickPublishClarity()}
+                    disabled={isPublishingClarity}
+                    className="inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md bg-[var(--brand)] px-2.5 font-sans text-xs font-semibold text-[var(--on-brand)] transition-colors hover:bg-[var(--brand-hover)] disabled:opacity-60"
+                  >
+                    {isPublishingClarity ? (
+                      <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Link2 className="h-3 w-3" aria-hidden="true" />
+                    )}
+                    <span>{isPublishingClarity ? 'Publishing…' : 'Publish Clarity Link'}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+            {inlinePublishError ? (
+              <p role="alert" className="mt-1.5 font-sans text-xs text-[var(--danger)]">
+                {inlinePublishError}
+              </p>
+            ) : null}
           </div>
-        </div>
+        ) : null}
 
         {/* Full-Bleed Scrollable Canvas + Floating Bottom Action Pill */}
         <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -452,15 +739,42 @@ export function BriefSlideOverPanel({
             ) : null}
             <div className={isUpdating ? 'opacity-70 transition-opacity duration-200' : 'transition-opacity duration-200'}>
               {activeTab === 'brief' ? (
-                <BriefDocxView
-                  project={project}
-                  changedIds={changedIds}
-                  isEditing={isEditing}
-                  onSaveItemEdit={(id, val) => onSaveItemEdit(id, val, 'CLIENT_CONFIRMED')}
-                  onDeleteItem={onDeleteItem}
-                  onAddExclusion={onAddExclusion}
-                  onRemoveExclusion={onRemoveExclusion}
-                />
+                !hasBriefItems ? (
+                  <div className="mx-auto my-8 max-w-md rounded-2xl border border-dashed border-[var(--border)] bg-[var(--bg-surface)] p-6 text-center">
+                    <p className="font-editorial text-lg font-medium text-[var(--text-primary)]">
+                      Your Live Brief will build here
+                    </p>
+                    <p className="mt-2 font-sans text-xs leading-relaxed text-[var(--text-secondary)]">
+                      Once you paste a client message, dictate, or fill the sample brief, BriefReady
+                      will organize:
+                    </p>
+                    <ul className="mt-3 space-y-1.5 text-left font-sans text-xs text-[var(--text-secondary)]">
+                      <li>• <strong className="font-medium text-[var(--text-primary)]">Confirmed Scope</strong> backed by verbatim client quotes</li>
+                      <li>• <strong className="font-medium text-[var(--text-primary)]">Open Decisions</strong> held back from guessing</li>
+                      <li>• <strong className="font-medium text-[var(--text-primary)]">Explicit Exclusions</strong> to defend your baseline</li>
+                    </ul>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        handleAskBriefReady();
+                      }}
+                      className="mt-4 inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--brand)] px-3 font-sans text-xs font-semibold text-[var(--on-brand)] transition-colors hover:bg-[var(--brand-hover)]"
+                    >
+                      Back to Intake
+                    </button>
+                  </div>
+                ) : (
+                  <BriefDocxView
+                    project={project}
+                    changedIds={changedIds}
+                    isEditing={isEditing}
+                    onSaveItemEdit={(id, val) => onSaveItemEdit(id, val, 'CLIENT_CONFIRMED')}
+                    onDeleteItem={onDeleteItem}
+                    onAddExclusion={onAddExclusion}
+                    onRemoveExclusion={onRemoveExclusion}
+                  />
+                )
               ) : activeTab === 'clarify' ? (
                 <div className="p-4 sm:p-5">
                   <ClarifyEditorTab
@@ -496,35 +810,54 @@ export function BriefSlideOverPanel({
             </div>
           </div>
 
-          {/* Floating Centered Pill Toolbar (Claude Docs Style — Brief tab only when open) */}
-          {isOpen && activeTab === 'brief' && (
+          {/* Floating Centered Pill Toolbar (Claude Docs Style — Brief tab only when open and items exist) */}
+          {isOpen && activeTab === 'brief' && hasBriefItems && (
           <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-3">
             <div className="pointer-events-auto inline-flex flex-wrap items-center justify-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)]/92 px-2 py-1.5 shadow-lg backdrop-blur-md">
-              <button
-                type="button"
-                disabled={isDownloadingDocx}
-                onClick={() => void onDownloadDocx()}
-                className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 font-sans text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] disabled:opacity-50"
+              <ActionPopover
+                title="Export Word Baseline"
+                description="Downloads a formatted .docx brief with quotes, receipts, and Change Orders."
               >
-                <Download className="h-3.5 w-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
-                <span>Download .docx</span>
-              </button>
+                <button
+                  type="button"
+                  disabled={isDownloadingDocx}
+                  onClick={() => void onDownloadDocx()}
+                  className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 font-sans text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] disabled:opacity-50"
+                >
+                  <Download className="h-3.5 w-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
+                  <span>Download .docx</span>
+                </button>
+              </ActionPopover>
 
               <span className="h-4 w-px bg-[var(--border)]" aria-hidden="true" />
 
-              <button
-                type="button"
-                disabled={isLocked || project.briefData.items.length === 0}
-                onClick={onOpenLockDialog}
-                className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 font-sans text-xs font-medium transition-colors disabled:opacity-45 ${
-                  isLocked
-                    ? 'text-[var(--brand)]'
-                    : 'text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
-                }`}
-              >
-                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{isLocked ? 'Locked' : 'Lock Baseline'}</span>
-              </button>
+              <div className="relative inline-flex">
+                <ActionPopover
+                  title="Freeze & Activate Scope Guard"
+                  description="Locks agreed scope and turns chat into Scope Creep Guard."
+                  hint="New client asks get checked against locked proof."
+                >
+                  <button
+                    type="button"
+                    disabled={isLocked || project.briefData.items.length === 0}
+                    onClick={onOpenLockDialog}
+                    className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 font-sans text-xs font-medium transition-colors disabled:opacity-45 ${
+                      isLocked
+                        ? 'text-[var(--brand)]'
+                        : 'text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
+                    }`}
+                  >
+                    <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{isLocked ? 'Locked' : 'Lock Baseline'}</span>
+                  </button>
+                </ActionPopover>
+                <GuidanceBeacon
+                  id="lock_baseline"
+                  activeBeacon={activeBeacon}
+                  title="Ready to freeze this scope?"
+                  description="Locking snapshots the brief and activates Scope Creep Guard in chat."
+                />
+              </div>
 
               <span className="h-4 w-px bg-[var(--border)]" aria-hidden="true" />
 

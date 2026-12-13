@@ -50,6 +50,12 @@ import {
   type InspectReferenceUrlsOptions,
   type UrlReferenceSummary
 } from './urlReference.service.js';
+import {
+  hasUnlinkedBrandReference,
+  inspectMessageUrlsWithObjective,
+  type UrlReaderOptions,
+  type UrlReferenceArtifact
+} from './urlReader.service.js';
 
 export const draftPatchOutputSchema = z.object({
   classification: z.enum([
@@ -524,6 +530,9 @@ export type ChatIntent = 'chat_qa' | 'brief_update' | 'scope_guard';
 const GREETING_ACK_REGEX =
   /^(?:(?:hi+|hello+|hey+|helo+)(?:\s+there)?|yo|sup|hiya|good\s+(?:morning|afternoon|evening)|thanks?(?:\s+you)?|thx|ok(?:ay)?|got\s+it|cool|great|awesome|sounds\s+good|sure|nice|bye|goodbye)[!.?,\s]*$/i;
 
+const META_ABOUT_APP_REGEX =
+  /^(?:how\s+does\s+(?:this|briefready)\s+work|what\s+(?:can|does)\s+(?:this|briefready|you)\s+do|who\s+are\s+you|help)\b[?!.\s]*$/i;
+
 const WHATSAPP_EMAIL_PASTE_REGEX =
   /\[\d{1,2}:\d{2}(?:\s*(?:AM|PM))?\]|\d{1,2}\/\d{1,2}\/\d{2,4},?\s+\d{1,2}:\d{2}|\b\d{1,2}:\d{2}\s*(?:AM|PM)\s*[-–]\s*[^:\n]+:|^(?:from|to|subject|sent|dear|hi\s+[a-z]+,|client\s*:|customer\s*:)/im;
 
@@ -560,8 +569,27 @@ export async function classifyMessageIntent(input: {
     return 'chat_qa';
   }
 
+  if (
+    !isLocked &&
+    /\b(?:generate|create|make|send|build|prepare|publish)\b.*\bclarity\s*link\b|\bclarity\s*link\b.*\b(?:above|accept|criteria|question|blocker)/i.test(
+      trimmed
+    )
+  ) {
+    return 'chat_qa';
+  }
+
+  // Empty project: default every non-greeting / non-meta-question message to initial_audit (brief_update)
+  // so short/vague client requests ("make a website", "make a beautiful website", "build an app")
+  // immediately populate Confirmed Scope + Open Decisions instead of falling into chat_qa.
+  if (project.briefData.items.length === 0) {
+    if (META_ABOUT_APP_REGEX.test(trimmed)) {
+      return 'chat_qa';
+    }
+    return isLocked ? 'scope_guard' : 'brief_update';
+  }
+
   const SCOPE_ASSUMPTION_OR_ADDITION_RE =
-    /\b(assume|assuming|included|part of|also add|already building|right\?|throw in|while you're|can we add|could you also|would also like|add(?:ing)?\s+(?:a|an|the)?\s*(?:sso|audit|blog|checkout|payment|login|auth|dark mode|cms|analytics|mobile app|loyalty))\b/i;
+    /\b(assume|assuming|included|part of|also add|already building|right\?|throw in|while you're|can we add|could you also|would also like|use\s+(?:react|next|vue|angular|svelte|node|express|django|flask|rails|laravel|python|php|postgres|mysql|mongo|aws|tailwind|wordpress|shopify|webflow)|tech\s*stack|stack\b|framework\b|host(?:ing)?\s+on\b|add(?:ing)?\s+(?:a|an|the)?\s*(?:sso|audit|blog|checkout|payment|login|auth|dark mode|cms|analytics|mobile app|loyalty))\b/i;
   const READ_ONLY_META_QUESTION_RE =
     /^(?:what|which|summarize|list|show|tell me)\b.*\b(exclud|excluded|missing|unclear|risks?|brief|baseline|status|blocker)\b/i;
 
@@ -774,6 +802,190 @@ export interface ContinuousChatResult {
   appliedChangeOrder?: boolean;
   artifactType?: 'clarity_draft_ready';
   questionIds?: string[];
+  urlReference?: UrlReferenceArtifact;
+}
+
+function mapUrlFindingCategory(cat: UrlReferenceArtifact['findings'][number]['category']): VerifiedAuditItem['category'] {
+  if (cat === 'DESIGN') return 'DESIGN';
+  if (cat === 'TECHNICAL') return 'TECHNICAL';
+  return 'FEATURE';
+}
+
+export function applyObjectiveUrlReferenceGate(
+  briefData: AuditPayload,
+  artifacts: UrlReferenceArtifact[],
+  clientMessage: string,
+  timestamp: string,
+  sourceTag: 'Original Request' | 'Manual Edit'
+): AuditPayload {
+  const artifact = artifacts[0];
+  if (!artifact) return briefData;
+
+  let nextItems = [...briefData.items];
+  let nextQuestions = [...briefData.questions];
+  let nextExclusions = [...(briefData.explicitExclusions ?? [])];
+
+  if (artifact.stance === 'clarify_first') {
+    const findingLabels = new Set(artifact.findings.map((f) => f.label.toLowerCase()));
+    nextItems = nextItems.filter((item) => {
+      if (item.tier !== 'CONFIRMED') return true;
+      const lowerLabel = item.label.toLowerCase();
+      if (findingLabels.has(lowerLabel) && !clientMessage.toLowerCase().includes(lowerLabel)) {
+        return false;
+      }
+      return true;
+    });
+
+    const refItemId =
+      nextItems.find((i) => i.tier !== 'CONFIRMED' && /reference|design style/i.test(i.label))?.id ??
+      `itm_url_${crypto.randomBytes(3).toString('hex')}`;
+
+    const existingRefIdx = nextItems.findIndex((i) => i.id === refItemId);
+    if (existingRefIdx === -1) {
+      nextItems.push({
+        id: refItemId,
+        category: 'DESIGN',
+        label: `Reference website (${artifact.domain})`,
+        value: 'To be confirmed',
+        tier: 'UNCLEAR',
+        confirmationState: 'CLIENT_CONFIRMED',
+        verbatimQuote: artifact.url,
+        translatedGloss: artifact.visualSummary ?? null,
+        vagueTerm: artifact.domain,
+        verifiedOffset: null,
+        matchStatus: null,
+        provenance: { source: sourceTag, timestamp }
+      });
+    } else if (artifact.visualSummary && !nextItems[existingRefIdx]!.translatedGloss) {
+      nextItems[existingRefIdx] = {
+        ...nextItems[existingRefIdx]!,
+        translatedGloss: artifact.visualSummary
+      };
+    }
+
+    const pills: string[] = [];
+    if (artifact.findings.some((f) => f.category === 'DESIGN') || artifact.visualSummary) {
+      pills.push('Visual style & colors only');
+    }
+    for (const f of artifact.findings) {
+      if (f.category !== 'DESIGN' && !pills.includes(f.label)) {
+        pills.push(f.label);
+      }
+    }
+    if (pills.length === 0) {
+      pills.push('Visual style & colors only', 'Copy & tone');
+    }
+
+    const existingUrlQIdx = nextQuestions.findIndex((q) =>
+      q.question.toLowerCase().includes(artifact.domain.toLowerCase()) ||
+      /is this what you want|reference/i.test(q.question)
+    );
+    const existingOpts = existingUrlQIdx >= 0 ? (nextQuestions[existingUrlQIdx]?.options ?? []) : [];
+    const mergedPills =
+      artifact.findings.length > 0
+        ? pills
+        : Array.from(new Set([...existingOpts, ...pills]));
+    const urlQuestion: ClarifyingQuestion = {
+      id: existingUrlQIdx >= 0 ? nextQuestions[existingUrlQIdx]!.id : `q_url_${crypto.randomBytes(3).toString('hex')}`,
+      itemId: refItemId,
+      priority: 'HIGH',
+      question: `You referenced ${artifact.domain} — is this what you want?`,
+      quotedContext: artifact.url,
+      inputType: 'option_pills',
+      options: mergedPills.slice(0, 8),
+      whyItMatters: 'Prevents copying unrequested features or pages from the reference site.'
+    };
+    if (existingUrlQIdx >= 0) {
+      nextQuestions[existingUrlQIdx] = urlQuestion;
+    } else {
+      nextQuestions.unshift(urlQuestion);
+    }
+  } else if (artifact.stance === 'adopt') {
+    if (!artifact.found || artifact.findings.length === 0) {
+      const missingId = `itm_url_missing_${crypto.randomBytes(3).toString('hex')}`;
+      nextItems.push({
+        id: missingId,
+        category: 'FEATURE',
+        label: `Reference detail (${artifact.domain})`,
+        value: 'To be confirmed',
+        tier: 'UNCLEAR',
+        confirmationState: 'CLIENT_CONFIRMED',
+        verbatimQuote: clientMessage.slice(0, 140),
+        translatedGloss: `Requested detail not found on ${artifact.domain}`,
+        vagueTerm: artifact.objective,
+        verifiedOffset: null,
+        matchStatus: null,
+        provenance: { source: sourceTag, timestamp }
+      });
+    } else {
+      for (const finding of artifact.findings) {
+        if (finding.category === 'EXCLUSIONS') {
+          nextExclusions.push({
+            id: `exc_${crypto.randomBytes(3).toString('hex')}`,
+            text: `${finding.label}: ${finding.summary}`,
+            origin: sourceTag === 'Original Request' ? 'Original Request' : 'Manual Edit',
+            locked: false
+          });
+          continue;
+        }
+        const mappedCat = mapUrlFindingCategory(finding.category);
+        const existingIdx = nextItems.findIndex(
+          (i) => i.label.toLowerCase() === finding.label.toLowerCase() || (mappedCat === 'DESIGN' && /design style/i.test(i.label))
+        );
+        const confirmedItem: VerifiedAuditItem = {
+          id: existingIdx >= 0 ? nextItems[existingIdx]!.id : `itm_url_${crypto.randomBytes(3).toString('hex')}`,
+          category: mappedCat,
+          label: finding.label,
+          value: finding.summary,
+          tier: 'CONFIRMED',
+          confirmationState: 'CLIENT_CONFIRMED',
+          verbatimQuote: clientMessage.slice(0, 140),
+          translatedGloss: `Source: ${finding.sourceUrl} — ${finding.evidence}`,
+          vagueTerm: null,
+          verifiedOffset: { start: 0, end: Math.min(clientMessage.length, 140) },
+          matchStatus: 'exact',
+          provenance: { source: sourceTag, timestamp }
+        };
+        if (existingIdx >= 0) {
+          nextItems[existingIdx] = confirmedItem;
+        } else {
+          nextItems.push(confirmedItem);
+        }
+      }
+    }
+  } else if (artifact.stance === 'avoid') {
+    const antiPatterns =
+      artifact.findings.length > 0
+        ? artifact.findings.map((f) => `${f.label}: ${f.summary}`)
+        : [artifact.objective];
+    for (const text of antiPatterns) {
+      if (!nextExclusions.some((e) => e.text.toLowerCase() === text.toLowerCase())) {
+        nextExclusions.push({
+          id: `exc_${crypto.randomBytes(3).toString('hex')}`,
+          text,
+          origin: sourceTag === 'Original Request' ? 'Original Request' : 'Manual Edit',
+          locked: false
+        });
+      }
+    }
+  }
+
+  const linted = evaluateRubricAndLint({
+    items: nextItems,
+    acceptanceCriteria: briefData.acceptanceCriteria ?? [],
+    existingCollisions: briefData.collisions ?? [],
+    projectType: briefData.projectType ?? 'GENERAL'
+  });
+
+  return auditPayloadSchema.parse({
+    ...briefData,
+    items: nextItems,
+    questions: nextQuestions,
+    explicitExclusions: nextExclusions,
+    collisions: linted.collisions,
+    rubricCoverage: linted.rubricCoverage,
+    readinessBreakdown: linted.readinessBreakdown
+  });
 }
 
 export async function processWorkspaceChatMessage(input: {
@@ -787,6 +999,7 @@ export async function processWorkspaceChatMessage(input: {
   applyChangeOrder?: boolean;
   llmRunner?: StreamingTextRunner;
   urlReferenceOptions?: InspectReferenceUrlsOptions;
+  urlReaderOptions?: UrlReaderOptions;
 }): Promise<ContinuousChatResult> {
   const { project, recentMessages, content, sourceType } = input;
   const runner = input.llmRunner ?? defaultAdaptionClient;
@@ -906,6 +1119,7 @@ export async function processWorkspaceChatMessage(input: {
       acceptanceCriteria: baselinePayload.acceptanceCriteria,
       readinessBreakdown: baselinePayload.readinessBreakdown,
       clarityDraft: baselinePayload.clarityDraft ?? null,
+      formattedDocument: baselinePayload.formattedDocument ?? project.briefData.formattedDocument ?? null,
       activeClarityLink: project.activeClarityLink,
       scopeChecks: baselinePayload.scopeChecks ?? []
     };
@@ -926,10 +1140,15 @@ export async function processWorkspaceChatMessage(input: {
           newValue: diff.requestedText,
           englishGloss: null
         });
+        const cleanTitle = diff.requestedText
+          .replace(/^(?:please\s+|just\s+|we\s+want\s+to\s+|can\s+you\s+)?(?:use|add)\s+/i, '')
+          .replace(/\s*,\s*/g, ', ')
+          .trim()
+          .slice(0, 48);
         return {
           id,
           category: 'FEATURE',
-          label: `Change Order: ${diff.requestedText.slice(0, 48)}`,
+          label: `Change Order: ${cleanTitle || diff.requestedText.slice(0, 48)}`,
           value: diff.requestedText,
           tier: 'CONFIRMED',
           confirmationState: 'CLIENT_CONFIRMED',
@@ -1012,7 +1231,7 @@ export async function processWorkspaceChatMessage(input: {
 
   // MODE A: Initial Audit (brief currently empty)
   if (project.briefData.items.length === 0) {
-    if (nfcContent.length < 10) {
+    if (nfcContent.length < 6) {
       return {
         mode: 'initial_audit',
         intent: 'chat_qa',
@@ -1027,6 +1246,21 @@ export async function processWorkspaceChatMessage(input: {
       };
     }
 
+    const hasUrls = extractReferenceUrls(nfcContent).length > 0;
+    const shouldInspectRefs =
+      hasUrls ||
+      hasUnlinkedBrandReference(nfcContent) ||
+      Boolean((input.urlReaderOptions?.firecrawlApiKey ?? env.FIRECRAWL_API_KEY ?? '').trim());
+    const urlArtifacts = shouldInspectRefs
+      ? await inspectMessageUrlsWithObjective(nfcContent, {
+          llmRunner: runner,
+          useLlm,
+          fetchImpl: input.urlReferenceOptions?.fetchImpl,
+          dnsLookupImpl: input.urlReferenceOptions?.dnsLookupImpl,
+          ...input.urlReaderOptions
+        })
+      : [];
+
     const audit = await runStreamingAuditPipeline(
       {
         rawMessage: nfcContent,
@@ -1039,7 +1273,7 @@ export async function processWorkspaceChatMessage(input: {
       { urlReferenceOptions: input.urlReferenceOptions }
     );
 
-    const nextBriefData = auditPayloadSchema.parse({
+    const baseBriefData = auditPayloadSchema.parse({
       projectType: audit.projectType,
       items: audit.verified.items,
       vagueTerms: audit.verified.vagueTerms,
@@ -1056,6 +1290,11 @@ export async function processWorkspaceChatMessage(input: {
       lockedAt: null,
       scopeChecks: []
     });
+
+    const nextBriefData =
+      urlArtifacts.length > 0
+        ? applyObjectiveUrlReferenceGate(baseBriefData, urlArtifacts, nfcContent, now, 'Original Request')
+        : baseBriefData;
 
     const newProv: Array<Omit<ProvenanceEntry, 'id' | 'createdAt'>> = audit.verified.items.map((item) => ({
       itemId: item.id,
@@ -1087,12 +1326,26 @@ export async function processWorkspaceChatMessage(input: {
       nextOutputLanguage: outLang,
       nextBriefData,
       incrementVersion: false,
-      newProvenance: newProv
+      newProvenance: newProv,
+      ...(urlArtifacts[0] ? { urlReference: urlArtifacts[0] } : {})
     };
   }
 
   // MODE B: Continuous Draft Patch (brief exists and status === 'draft')
   const hasUrls = extractReferenceUrls(nfcContent).length > 0;
+  const shouldInspectRefs =
+    hasUrls ||
+    hasUnlinkedBrandReference(nfcContent) ||
+    Boolean((input.urlReaderOptions?.firecrawlApiKey ?? env.FIRECRAWL_API_KEY ?? '').trim());
+  const urlArtifacts = shouldInspectRefs
+    ? await inspectMessageUrlsWithObjective(nfcContent, {
+        llmRunner: runner,
+        useLlm,
+        fetchImpl: input.urlReferenceOptions?.fetchImpl,
+        dnsLookupImpl: input.urlReferenceOptions?.dnsLookupImpl,
+        ...input.urlReaderOptions
+      })
+    : [];
   const urlSummaries: UrlReferenceSummary[] = hasUrls
     ? await inspectReferenceUrls(nfcContent, input.urlReferenceOptions)
     : [];
@@ -1680,7 +1933,7 @@ RULES:
   const changedArr = [...changedIds];
   const hasMutations = changedArr.length > 0;
 
-  const nextBriefData = auditPayloadSchema.parse({
+  const basePatchBriefData = auditPayloadSchema.parse({
     ...project.briefData,
     projectType: effectiveProjectType,
     items: nextItems,
@@ -1694,16 +1947,22 @@ RULES:
     readinessBreakdown: linted.readinessBreakdown
   });
 
+  const nextBriefData =
+    urlArtifacts.length > 0
+      ? applyObjectiveUrlReferenceGate(basePatchBriefData, urlArtifacts, nfcContent, now, 'Manual Edit')
+      : basePatchBriefData;
+
   return {
     mode: 'draft_patch',
     intent: 'brief_update',
-    didUpdateBrief: hasMutations,
+    didUpdateBrief: hasMutations || urlArtifacts.length > 0,
     assistantContent: patch.chat_reply_summary,
     classification: patch.classification,
     changedIds: changedArr,
     nextRawMessage: combinedRawMessage,
     nextBriefData,
-    incrementVersion: hasMutations,
-    newProvenance: newProv
+    incrementVersion: hasMutations || urlArtifacts.length > 0,
+    newProvenance: newProv,
+    ...(urlArtifacts[0] ? { urlReference: urlArtifacts[0] } : {})
   };
 }

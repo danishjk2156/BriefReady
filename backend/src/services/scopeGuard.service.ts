@@ -10,7 +10,7 @@ const GREETING_FILLER_REGEX =
   /^(?:hey|hi|hello|dear\b.*|good\s+(?:morning|afternoon|evening)|quick\s+update|hey\s+quick\s+update|just\s+(?:checking|following)\s+in|hope\s+(?:you(?:'re|\s+are)\s+(?:doing\s+)?well|all\s+is\s+well|this\s+finds\s+you\s+well)|thanks(?:\s+(?:so\s+much|in\s+advance|a\s+lot))?|thank\s+you(?:\s+(?:so\s+much|very\s+much))?|best(?:\s+regards)?|warm\s+regards|cheers|talk\s+soon|let\s+me\s+know)[!,.\s:-]*$/i;
 
 const ACTION_CUE_REGEX =
-  /\b(add|build|create|include|need|want|change|update\s+(?:the|our|to|with)|move|extend|remove|page|feature|form|app|blog|cms|menu|seo|payment|tax|shipping|deadline|launch|design|logo|photo)\b/i;
+  /\b(add|build|create|include|need|want|change|update\s+(?:the|our|to|with)|move|extend|remove|page|feature|form|app|blog|cms|menu|seo|payment|tax|shipping|deadline|launch|design|logo|photo|use|switch|migrate|stack|react|node|express|hosting|database|auth)\b/i;
 
 export function isConversationalFiller(clause: string): boolean {
   const cleaned = clause.trim();
@@ -88,6 +88,85 @@ function isWebsiteOnlyBaseline(brief: BriefDetail): boolean {
   return WEBSITE_BASELINE_REGEX.test(combined) && !MOBILE_BASELINE_REGEX.test(combined);
 }
 
+const TECHNICAL_CONSTRAINT_REGEX =
+  /\b(react|next\.?js|vue|angular|svelte|node(?:\.?js)?|express|nest\.?js|django|flask|fastapi|rails|laravel|php|python|java|spring|go|golang|rust|ruby|typescript|javascript|postgres(?:ql)?|mysql|mongodb|redis|sqlite|firebase|supabase|aws|azure|gcp|vercel|netlify|docker|kubernetes|graphql|rest\s+api|tailwind|bootstrap|wordpress|webflow|shopify|wix|squarespace|tech\s*stack|stack|framework|backend|frontend|database|hosting|server|architecture)\b/i;
+
+const DESIGN_CONSTRAINT_REGEX =
+  /\b(color|palette|theme|dark\s*mode|light\s*mode|font|typography|minimalist|brutalist|modern|retro|luxury|playful|layout|redesign|ui|ux|figma)\b/i;
+
+const TIMELINE_CONSTRAINT_REGEX =
+  /\b(deadline|launch|deliver|earlier|weeks?|days?|months?)\b/i;
+
+const DOMAIN_HOSTING_REGEX =
+  /\b(domain|dns|ssl|cloudflare|godaddy|namecheap|hosting|vps|cpanel)\b/i;
+
+function formatTechChoiceLabel(clause: string): string {
+  const cleaned = clause
+    .replace(/^(?:please\s+|just\s+|we\s+want\s+to\s+|want\s+to\s+|must\s+|should\s+)?(?:use|switch\s+to|build\s+(?:it\s+)?(?:with|in|on)|migrate\s+to)\s+/i, '')
+    .replace(/\s*,\s*/g, ', ')
+    .trim();
+  if (!cleaned) return 'the requested stack';
+  const normalized = cleaned
+    .replace(/\breact\b/gi, 'React')
+    .replace(/\bnext\.?js\b/gi, 'Next.js')
+    .replace(/\bnode(?:\.?js)?\b/gi, 'Node')
+    .replace(/\bexpress\b/gi, 'Express')
+    .replace(/\btypescript\b/gi, 'TypeScript')
+    .replace(/\bjavascript\b/gi, 'JavaScript')
+    .replace(/\bpostgres(?:ql)?\b/gi, 'PostgreSQL')
+    .replace(/\bmongodb\b/gi, 'MongoDB')
+    .replace(/\bmysql\b/gi, 'MySQL')
+    .replace(/\baws\b/gi, 'AWS')
+    .replace(/\bdjango\b/gi, 'Django')
+    .replace(/\bpython\b/gi, 'Python')
+    .replace(/\bvue\b/gi, 'Vue')
+    .replace(/\bangular\b/gi, 'Angular')
+    .replace(/\btailwind\b/gi, 'Tailwind');
+  return normalized.slice(0, 60);
+}
+
+function getSignerAttribution(brief: BriefDetail): string | null {
+  const docSigner = brief.formattedDocument?.clientSignOff?.signerName?.trim();
+  if (docSigner) return docSigner;
+  const linkSigner = (brief.activeClarityLink as { signerName?: string | null } | null | undefined)?.signerName?.trim();
+  return linkSigner || null;
+}
+
+function findDelegatedOverride(
+  clause: string,
+  delegatedItems: BriefDetail['items']
+): BriefDetail['items'][number] | null {
+  if (delegatedItems.length === 0) return null;
+  const clauseWords = tokenizeScope(clause);
+
+  for (const item of delegatedItems) {
+    const meta = `${item.category} ${item.label} ${item.value}`.toLowerCase();
+    const isTechDelegated = item.category === 'TECHNICAL' || /\b(tech|stack|framework|database|hosting|architecture|platform)\b/.test(meta);
+    if (isTechDelegated && TECHNICAL_CONSTRAINT_REGEX.test(clause)) {
+      return item;
+    }
+    const isDesignDelegated = item.category === 'DESIGN' || /\b(design|style|theme|aesthetic|color|font|typography|layout|ui|ux|visual)\b/.test(meta);
+    if (isDesignDelegated && DESIGN_CONSTRAINT_REGEX.test(clause)) {
+      return item;
+    }
+    const isTimelineDelegated = item.category === 'DATE' || /\b(timeline|deadline|launch|schedule)\b/.test(meta);
+    if (isTimelineDelegated && TIMELINE_CONSTRAINT_REGEX.test(clause)) {
+      return item;
+    }
+    const isHostingDelegated = /\b(domain|hosting|dns|ssl)\b/.test(meta);
+    if (isHostingDelegated && DOMAIN_HOSTING_REGEX.test(clause)) {
+      return item;
+    }
+    const labelTokens = tokenizeScope(item.label).filter(
+      (t) => !['requirements', 'requirement', 'details', 'ownership'].includes(t)
+    );
+    if (labelTokens.some((t) => clauseWords.includes(t))) {
+      return item;
+    }
+  }
+  return null;
+}
+
 function isSeparateProductRequest(clause: string, websiteOnly: boolean): boolean {
   return websiteOnly && SEPARATE_PLATFORM_REGEX.test(clause);
 }
@@ -111,7 +190,21 @@ export function buildThreeOptionReply(
   const hasSeparateProduct = outDiffs.some((d) =>
     isSeparateProductRequest(d.requestedText, websiteOnly)
   );
-  const flaggedLines = [...outDiffs, ...greyDiffs]
+  const flaggedDiffs = [...outDiffs, ...greyDiffs];
+  const isSingleFlagged = flaggedDiffs.length === 1;
+  const itemWord = isSingleFlagged ? 'this item' : 'these items';
+  const thoseItemsWord = isSingleFlagged ? 'this item' : 'those items';
+  const techFlaggedDiff = flaggedDiffs.find(
+    (d) =>
+      TECHNICAL_CONSTRAINT_REGEX.test(d.requestedText) ||
+      (d.baselineQuote ?? '').toLowerCase().includes('technical')
+  );
+  const hasTechnicalOverride = Boolean(techFlaggedDiff);
+  const techChoiceLabel = techFlaggedDiff
+    ? formatTechChoiceLabel(techFlaggedDiff.requestedText)
+    : 'the requested stack';
+
+  const flaggedLines = flaggedDiffs
     .map((d) =>
       d.matchedExclusionText
         ? `- "${d.newMessageQuote}" (Explicitly excluded: "${d.matchedExclusionText}")`
@@ -121,13 +214,15 @@ export function buildThreeOptionReply(
 
   const option1Phase2 = hasSeparateProduct
     ? 'Option 1 — Scope as a separate project proposal: Keep our approved website baseline and launch schedule completely untouched, and prepare a standalone scope and quote for the separate product.'
-    : 'Option 1 — Park as a Phase 2 add-on: We keep our current launch date and locked budget untouched, and schedule these items right after v1 ships.';
+    : `Option 1 — Park as a Phase 2 add-on: We keep our current launch date and locked budget untouched, and schedule ${itemWord} right after v1 ships.`;
   const option2Swap = hasSeparateProduct
     ? 'Option 2 — Defer to a future roadmap phase: Complete and launch the approved website baseline first, then plan the separate application as its own engagement afterward.'
-    : 'Option 2 — Trade-off swap: We fit one new request into the existing timeline by swapping out an equal-effort feature from the current sprint.';
+    : hasTechnicalOverride
+      ? `Option 2 — Protect the agreed stack: Keep the originally planned stack to protect the locked launch date and fee, or approve a Change Order for ${techChoiceLabel} with updated effort and hosting.`
+      : 'Option 2 — Trade-off swap: We fit one new request into the existing timeline by swapping out an equal-effort feature from the current sprint.';
   const option3AddNow = hasSeparateProduct
     ? 'Option 3 — Pause & draft a separate agreement: Hold the current schedule if you want to formally scope and contract this separate platform before continuing.'
-    : 'Option 3 — Add to Phase 1 now: I will send a brief Change Order with updated fee and target launch date before starting those items.';
+    : `Option 3 — Add to Phase 1 now: I will send a brief Change Order with updated fee and target launch date before starting ${thoseItemsWord}.`;
 
   const header =
     tone === 'concise'
@@ -197,8 +292,13 @@ export function evaluateScopeDiff(
     (i) => i.tier === 'CONFIRMED' && i.category === 'DELIVERABLE'
   ) ?? brief.items.find((i) => i.tier === 'CONFIRMED');
 
+  const delegatedItems = brief.items.filter(
+    (i) => i.tier === 'CONFIRMED' && i.confirmationState === 'CLIENT_DELEGATED'
+  );
+  const signerName = getSignerAttribution(brief);
+
   const normalizedBaseline = brief.items
-    .filter((i) => i.tier === 'CONFIRMED')
+    .filter((i) => i.tier === 'CONFIRMED' && i.confirmationState !== 'CLIENT_DELEGATED')
     .map((i) => ({
       item: i,
       tokens: tokenizeScope(`${i.label} ${i.value} ${i.verbatimQuote ?? ''}`)
@@ -267,6 +367,24 @@ export function evaluateScopeDiff(
       continue;
     }
 
+    const delegatedOverride = findDelegatedOverride(clause, delegatedItems);
+    if (delegatedOverride) {
+      const signerSuffix = signerName ? ` — signed by ${signerName}` : '';
+      diffs.push({
+        id: `dif_${crypto.randomBytes(4).toString('hex')}`,
+        requestedText: clause,
+        verdict: 'OUT_OF_SCOPE',
+        newMessageQuote: clause,
+        baselineQuote: `${delegatedOverride.label}: ${delegatedOverride.value} [Client Delegated]${signerSuffix}`,
+        matchedExclusionId: null,
+        matchedExclusionText: null,
+        rationale: `"${delegatedOverride.label}" was formally delegated to the freelancer's discretion in the locked baseline. Mandating a specific choice overrides that signed agreement and requires a Change Order.`,
+        suggestedImpact:
+          'Keep the originally planned approach to protect the locked launch date and fee, or approve a Change Order.'
+      });
+      continue;
+    }
+
     let bestMatch: { item: BriefDetail['items'][number]; overlap: number } | null = null;
     for (const entry of normalizedBaseline) {
       const overlap = clauseWords.filter((w) => entry.tokens.includes(w)).length;
@@ -297,6 +415,13 @@ export function evaluateScopeDiff(
         bestMatch.item.verbatimQuote ?? `${bestMatch.item.label}: ${bestMatch.item.value}`;
       rationale = `Touches existing requirement "${bestMatch.item.label}", but adds details not explicitly confirmed.`;
       suggestedImpact = 'Confirm effort boundary before starting.';
+    } else if (TECHNICAL_CONSTRAINT_REGEX.test(clause)) {
+      verdict = 'GREY_AREA';
+      baselineQuote = null;
+      rationale =
+        'This technical constraint was left unspecified and not delegated in the locked baseline, and may affect implementation effort or cost.';
+      suggestedImpact =
+        'Confirm technical feasibility and effort impact before starting, or issue a Change Order if effort increases.';
     } else {
       verdict = 'OUT_OF_SCOPE';
       baselineQuote = null;

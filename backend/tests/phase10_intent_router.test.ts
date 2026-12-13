@@ -162,4 +162,90 @@ describe('Phase 10 — Smart Intent Router (chat_qa vs brief_update vs scope_gua
     expect(creepRes.body.intent).toBe('scope_guard');
     expect(creepRes.body.assistantMessage.artifactMeta.scopeCheck.diffs[0].matchedExclusionId).toBe('exc_1');
   });
+
+  it('routes short/vague build prompts on an empty project to brief_update (initial_audit) while keeping greetings and meta-questions in chat_qa', async () => {
+    const projectRepo = new InMemoryProjectRepository();
+    const shortPromptRunner: StreamingTextRunner = {
+      async generateText() {
+        return JSON.stringify({ intent: 'chat_qa' });
+      },
+      async streamText(params) {
+        const quote = params.input;
+        const payload: LlmAuditOutput = {
+          title: 'Website Project',
+          detectedLanguage: 'en',
+          projectType: 'PORTFOLIO_BROCHURE',
+          items: [
+            {
+              id: 'itm_1',
+              category: 'DELIVERABLE',
+              label: 'Website Deliverable',
+              value: quote,
+              tier: 'CONFIRMED',
+              verbatimQuote: quote,
+              translatedGloss: null,
+              vagueTerm: null
+            },
+            {
+              id: 'itm_2',
+              category: 'DATE',
+              label: 'Target Launch Date',
+              value: 'To be confirmed',
+              tier: 'MISSING',
+              verbatimQuote: null,
+              translatedGloss: null,
+              vagueTerm: null
+            }
+          ],
+          vagueTerms: [],
+          unsettledDecisions: [],
+          checklist: [{ id: 'chk_1', text: 'Website Deliverable', isConfirmed: true }],
+          questions: [
+            {
+              id: 'q_1',
+              itemId: 'itm_2',
+              priority: 'HIGH',
+              question: 'What is your target launch date?',
+              quotedContext: null,
+              inputType: 'text',
+              options: null,
+              whyItMatters: 'Protects schedule.'
+            }
+          ]
+        };
+        return JSON.stringify(payload);
+      }
+    };
+    const app = createApp({ projectRepo, streamingRunner: shortPromptRunner });
+    const agent = request.agent(app);
+
+    for (const prompt of ['make a website', 'make a beautiful website', 'build me a sleek app']) {
+      const createRes = await agent.post('/api/projects').send({ title: 'Untitled Scope Brief' });
+      expect(createRes.status).toBe(201);
+      const projectId = createRes.body.id as string;
+      const chatId = createRes.body.chats[0].id as string;
+
+      // Greetings & app meta-questions stay in chat_qa
+      const metaRes = await agent.post(`/api/projects/${projectId}/chats/${chatId}/message`).send({
+        content: 'what does BriefReady do?'
+      });
+      expect(metaRes.status).toBe(200);
+      expect(metaRes.body.intent).toBe('chat_qa');
+      expect(metaRes.body.didUpdateBrief).toBe(false);
+      expect(metaRes.body.briefData.items).toHaveLength(0);
+
+      // Short/vague build prompt runs initial_audit and populates brief + open gaps
+      const buildRes = await agent.post(`/api/projects/${projectId}/chats/${chatId}/message`).send({
+        content: prompt
+      });
+      expect(buildRes.status).toBe(200);
+      expect(buildRes.body.intent).toBe('brief_update');
+      expect(buildRes.body.didUpdateBrief).toBe(true);
+      expect(buildRes.body.briefData.items.length).toBeGreaterThan(0);
+      const openItems = (buildRes.body.briefData.items as Array<{ tier: string }>).filter(
+        (i) => i.tier !== 'CONFIRMED'
+      );
+      expect(openItems.length).toBeGreaterThan(0);
+    }
+  });
 });

@@ -15,6 +15,7 @@ import { BrandMark } from '@/components/ui/BrandMark';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { computeWorkspaceMetrics } from '@/lib/workspaceMetrics';
 import type { WorkspaceProject } from '@/types/brief';
+import { WorkspaceGuidePopover } from './WorkspaceGuidePopover';
 
 export interface WorkspaceHeaderProps {
   project: WorkspaceProject;
@@ -176,6 +177,8 @@ export function WorkspaceHeader({
           <FileText className="hidden h-4 w-4 shrink-0 sm:inline" aria-hidden="true" />
           <span>{isBriefOpen ? 'Hide Brief' : 'Brief'}</span>
         </button>
+
+        <WorkspaceGuidePopover project={project} />
       </div>
     </header>
   );

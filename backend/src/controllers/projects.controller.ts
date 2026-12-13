@@ -40,6 +40,40 @@ export interface ProjectsControllerDeps {
   streamingRunner: StreamingTextRunner;
 }
 
+function deriveChangeOrderTitle(rawTitle: string | undefined, scopeItems: string[]): string {
+  const trimmed = (rawTitle ?? '').trim();
+  if (trimmed && !/^(extra|change order|untitled|addition)$/i.test(trimmed)) {
+    return trimmed.slice(0, 80);
+  }
+  const source = (scopeItems[0] ?? '').trim();
+  if (!source) return 'Scope Change Order';
+  const normalized = source
+    .replace(/\s*,\s*/g, ', ')
+    .replace(/\breact\b/gi, 'React')
+    .replace(/\bnext\.?js\b/gi, 'Next.js')
+    .replace(/\bnode(?:\.?js)?\b/gi, 'Node')
+    .replace(/\bexpress\b/gi, 'Express')
+    .replace(/\btypescript\b/gi, 'TypeScript')
+    .replace(/\bpostgres(?:ql)?\b/gi, 'PostgreSQL')
+    .replace(/\bmongodb\b/gi, 'MongoDB')
+    .replace(/\baws\b/gi, 'AWS')
+    .replace(/\bsso\b/gi, 'SSO')
+    .replace(/\bseo\b/gi, 'SEO')
+    .replace(/\bcms\b/gi, 'CMS')
+    .replace(/\bios\b/gi, 'iOS');
+  const techMatch = normalized.match(
+    /^(?:please\s+|just\s+|we\s+want\s+to\s+|must\s+)?(?:use|switch\s+to|migrate\s+to|build\s+(?:it\s+)?(?:with|in|on))\s+(.+)$/i
+  );
+  if (techMatch?.[1]) {
+    return `Tech Stack: ${techMatch[1].trim()}`.slice(0, 60);
+  }
+  const stripped = normalized
+    .replace(/^(?:please\s+|just\s+|can\s+you\s+|could\s+you\s+|we\s+(?:also\s+)?(?:need|want)\s+(?:to\s+)?)/i, '')
+    .trim();
+  const titled = stripped ? stripped.charAt(0).toUpperCase() + stripped.slice(1) : 'Scope Change Order';
+  return titled.slice(0, 60);
+}
+
 export function createProjectsController(deps: ProjectsControllerDeps) {
   const getOwner = (req: Request, sessionId?: string) => ({
     sessionId: sessionId ?? getSessionIdFromRequest(req) ?? '',
@@ -51,7 +85,8 @@ export function createProjectsController(deps: ProjectsControllerDeps) {
     if (!userId) return { userId: null, name: 'Guest' };
     const uRepo = deps.userRepo ?? defaultUserRepository;
     const user = await uRepo.findById(userId).catch(() => null);
-    return { userId, name: user?.name ?? 'Teammate' };
+    if (!user) return { userId: null, name: 'Guest' };
+    return { userId: user.id, name: user.name };
   };
 
   return {
@@ -66,7 +101,11 @@ export function createProjectsController(deps: ProjectsControllerDeps) {
 
     createProject: async (req: Request, res: Response): Promise<void> => {
       const sessionId = getOrCreateSessionId(req, res);
-      const userId = getAuthUserIdFromRequest(req);
+      const rawUserId = getAuthUserIdFromRequest(req);
+      const existingUser = rawUserId
+        ? await (deps.userRepo ?? defaultUserRepository).findById(rawUserId).catch(() => null)
+        : null;
+      const userId = existingUser ? existingUser.id : null;
       const body = createProjectBodySchema.parse(req.body ?? {});
       const project = await deps.projectRepo.createProject({
         sessionId,
@@ -195,7 +234,8 @@ export function createProjectsController(deps: ProjectsControllerDeps) {
             didUpdateBrief: result.didUpdateBrief,
             classification: result.classification,
             scopeCheck: result.scopeCheck,
-            appliedChangeOrder: result.appliedChangeOrder
+            appliedChangeOrder: result.appliedChangeOrder,
+            ...(result.urlReference ? { urlReference: result.urlReference } : {})
           }
         },
         nextTitle: result.nextTitle,
@@ -423,6 +463,7 @@ export function createProjectsController(deps: ProjectsControllerDeps) {
       }
       assertSessionOwner(req, record.sessionId, record.userId, record.collaboratorUserIds);
       const body = publishChangeOrderBodySchema.parse(req.body ?? {});
+      const resolvedTitle = deriveChangeOrderTitle(body.title, body.scopeItems);
       if (!deps.projectRepo.publishProjectChangeOrderLink) {
         throw new AppError(501, 'NOT_IMPLEMENTED', 'Change-Order links not supported.');
       }
@@ -431,26 +472,26 @@ export function createProjectsController(deps: ProjectsControllerDeps) {
         owner,
         env.CLARITY_LINK_TTL_DAYS,
         {
-          title: body.title,
+          title: resolvedTitle,
           scopeItems: body.scopeItems,
           costDelta: body.costDelta,
           timelineDelta: body.timelineDelta,
           scopeCheckId: body.scopeCheckId ?? null,
           translations: {
             en: {
-              title: body.title,
+              title: resolvedTitle,
               scopeItems: body.scopeItems,
               costDelta: body.costDelta,
               timelineDelta: body.timelineDelta
             },
             ta: {
-              title: body.title,
+              title: resolvedTitle,
               scopeItems: body.scopeItems,
               costDelta: body.costDelta,
               timelineDelta: body.timelineDelta
             },
             hi: {
-              title: body.title,
+              title: resolvedTitle,
               scopeItems: body.scopeItems,
               costDelta: body.costDelta,
               timelineDelta: body.timelineDelta
@@ -459,7 +500,7 @@ export function createProjectsController(deps: ProjectsControllerDeps) {
         }
       );
       const whatsAppInviteText = [
-        `Hi! Please review and sign off Change Order "${body.title}" (${body.costDelta} · ${body.timelineDelta}):`,
+        `Hi! Please review and sign off Change Order "${resolvedTitle}" (${body.costDelta} · ${body.timelineDelta}):`,
         link.url
       ].join('\n');
       res.status(201).json({ ...link, whatsAppInviteText });

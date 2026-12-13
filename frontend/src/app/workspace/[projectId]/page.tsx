@@ -109,6 +109,8 @@ export default function ProjectWorkspacePage() {
     latestProject?: WorkspaceProject;
   } | null>(null);
   const lastKnownVersionRef = useRef<number | null>(null);
+  const prevItemCountRef = useRef<{ projectId: string; count: number } | null>(null);
+  const autoOpenedProjectRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     apiClient
@@ -222,6 +224,29 @@ export default function ProjectWorkspacePage() {
     }
   }, [lastSseEvent, project, authUser?.name, showToast]);
 
+  // Auto-open BriefSlideOverPanel once on desktop when project transitions 0 -> >=1 items after initial load settles
+  useEffect(() => {
+    if (isLoading || !project) return;
+    const count = project.briefData.items.length;
+    const prev = prevItemCountRef.current;
+    if (!prev || prev.projectId !== project.id) {
+      prevItemCountRef.current = { projectId: project.id, count };
+      return;
+    }
+    if (
+      prev.count === 0 &&
+      count > 0 &&
+      !autoOpenedProjectRef.current.has(project.id) &&
+      typeof window !== 'undefined' &&
+      window.innerWidth >= 1024
+    ) {
+      autoOpenedProjectRef.current.add(project.id);
+      setPanelTab('brief');
+      setIsBriefOpen(true);
+    }
+    prevItemCountRef.current = { projectId: project.id, count };
+  }, [project, isLoading]);
+
   // Notify cleanly when Clarity Link or teammate SSE update arrives
   useEffect(() => {
     if (!project) return;
@@ -272,7 +297,9 @@ export default function ProjectWorkspacePage() {
       lastKnownVersionRef.current = res.project.version;
 
       const shouldOpenBrief =
-        res.didUpdateBrief === true || (res.intent !== 'chat_qa' && res.changedIds.length > 0);
+        res.didUpdateBrief === true ||
+        (res.intent !== 'chat_qa' && res.changedIds.length > 0) ||
+        (project.briefData.items.length === 0 && res.project.briefData.items.length > 0);
       if (shouldOpenBrief) {
         setPanelTab('brief');
         setIsBriefOpen(true);
@@ -565,7 +592,7 @@ export default function ProjectWorkspacePage() {
         </div>
       ) : null}
 
-      <div className="relative flex h-[calc(100vh-56px)] overflow-hidden sm:h-[calc(100vh-64px)]">
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <ProjectSidebar
           isOpen={isSidebarOpen}
           projects={projects}

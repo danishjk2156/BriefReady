@@ -12,6 +12,7 @@ export interface CollaboratorsPopoverProps {
   currentUserId?: string | null;
   collaboratorsRevision?: number;
   onOpenAuthModal?: () => void;
+  compact?: boolean;
 }
 
 function getInitials(name: string): string {
@@ -26,6 +27,7 @@ export function CollaboratorsPopover({
   currentUserId,
   collaboratorsRevision = 0,
   onOpenAuthModal,
+  compact = false,
 }: CollaboratorsPopoverProps) {
   const { showToast } = useToast();
   const [isOpen, setIsOpen] = useState(false);
@@ -114,20 +116,21 @@ export function CollaboratorsPopover({
   const memberCount = isGuestProject ? 1 : Math.max(1, collaborators.length);
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} className="relative shrink-0">
       <button
         type="button"
         aria-expanded={isOpen}
-        aria-label="Collaborators and invite"
+        aria-label={`Collaborators and invite (${memberCount})`}
+        title={`Team (${memberCount})`}
         onClick={() => setIsOpen((v) => !v)}
-        className={`inline-flex h-7 items-center gap-1.5 rounded-md px-2 font-sans text-xs font-medium transition-colors ${
+        className={`inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 font-sans text-xs font-medium transition-colors ${
           isOpen
             ? 'bg-[var(--bg-subtle)] text-[var(--text-primary)]'
             : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--brand)]'
         }`}
       >
-        <Users className="h-3.5 w-3.5" aria-hidden="true" />
-        <span className="hidden md:inline">Team</span>
+        <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        {!compact ? <span>Team</span> : null}
         <span className="rounded-full bg-[var(--bg-subtle)] px-1.5 py-0.2 font-mono text-[10px] text-[var(--text-primary)]">
           {memberCount}
         </span>
@@ -137,7 +140,7 @@ export function CollaboratorsPopover({
         <div
           role="dialog"
           aria-label="Project collaborators"
-          className="absolute right-0 top-9 z-40 w-80 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-3.5 shadow-xl"
+          className="absolute right-0 top-9 z-50 w-72 max-w-[calc(100vw-24px)] rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-3.5 shadow-xl sm:w-80"
         >
           <div className="mb-2.5 flex items-center justify-between gap-2">
             <h3 className="font-sans text-xs font-semibold text-[var(--text-primary)]">

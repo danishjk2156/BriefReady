@@ -22,6 +22,7 @@ import {
 import { Button } from '@/components/ui/Button';
 import { apiClient } from '@/lib/apiClient';
 import { copyToClipboard } from '@/lib/clipboard';
+import { deriveActiveBeaconId, GuidanceBeacon } from './GuidanceBeacon';
 import type {
   ActiveClarityLink,
   AuditItem,
@@ -264,14 +265,22 @@ export function ClarifyEditorTab({
             >
               Clarity Link: {activeLink.status}
             </span>
-            <Link
-              href={`/c/${activeLink.token}`}
-              target="_blank"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)] hover:underline"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-              Open Client Form
-            </Link>
+            <div className="relative inline-flex">
+              <Link
+                href={`/c/${activeLink.token}`}
+                target="_blank"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand)] hover:underline"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                Open Client Form
+              </Link>
+              <GuidanceBeacon
+                id="preview_clarity"
+                activeBeacon={deriveActiveBeaconId(project)}
+                title="Your client link is live."
+                description="Share it with your client—or preview the EN / தமிழ் / हिन्दी sign-off flow yourself."
+              />
+            </div>
           </div>
           <div className="flex items-center gap-2 rounded-[8px] border border-[var(--border)] bg-[var(--bg-subtle)] p-2">
             <code className="flex-1 truncate font-mono text-[11px] text-[var(--text-primary)]">

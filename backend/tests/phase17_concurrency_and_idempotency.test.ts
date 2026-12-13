@@ -1,7 +1,9 @@
 import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { type DbQueryClient } from '../src/db/pool.js';
 import { clearInMemoryIdempotencyStore } from '../src/middleware/idempotency.js';
+import { executePostgresRateLimitCheck, RATE_LIMIT_UPSERT_SQL } from '../src/middleware/rateLimiter.js';
 import { type StreamingTextRunner } from '../src/services/adaptionClient.js';
 import { InMemoryUserRepository } from '../src/services/auth.service.js';
 import { InMemoryProjectRepository } from '../src/services/project.repository.js';
@@ -489,5 +491,70 @@ describe('Phase 17: Concurrency, Idempotency & Conditional Sync Cursor', () => {
       .set('X-BriefReady-Session', sessionCookie);
     const codes = ((projAfterCos.body.briefData.changeOrders ?? []) as Array<{ code: string }>).map((c) => c.code);
     expect(codes).toEqual(['CO-1', 'CO-2']);
+  });
+
+  it('executes persistent Postgres rate-limit upsert SQL (increment, 429 trigger, and automatic window reset)', async () => {
+    const buckets = new Map<string, { windowStartMs: number; hitCount: number }>();
+    let fakeNowMs = 1_700_000_000_000;
+
+    const fakePgClient: DbQueryClient = {
+      async query<T>(text: string, values?: unknown[]) {
+        expect(text).toBe(RATE_LIMIT_UPSERT_SQL);
+        const bucketKey = String(values?.[0]);
+        const windowMs = Number(values?.[1]);
+        const existing = buckets.get(bucketKey);
+
+        if (!existing || existing.windowStartMs <= fakeNowMs - windowMs) {
+          const next = { windowStartMs: fakeNowMs, hitCount: 1 };
+          buckets.set(bucketKey, next);
+          return {
+            rows: [{ hit_count: next.hitCount, window_start: new Date(next.windowStartMs) } as unknown as T],
+            rowCount: 1,
+            command: 'INSERT',
+            oid: 0,
+            fields: []
+          };
+        }
+
+        existing.hitCount += 1;
+        return {
+          rows: [
+            {
+              hit_count: existing.hitCount,
+              window_start: new Date(existing.windowStartMs)
+            } as unknown as T
+          ],
+          rowCount: 1,
+          command: 'INSERT',
+          oid: 0,
+          fields: []
+        };
+      }
+    };
+
+    const windowMs = 15 * 60 * 1000;
+    const max = 2;
+
+    const r1 = await executePostgresRateLimitCheck(fakePgClient, 'ai:user:1', windowMs, max, fakeNowMs);
+    expect(r1.allowed).toBe(true);
+    expect(r1.hitCount).toBe(1);
+    expect(r1.remaining).toBe(1);
+
+    const r2 = await executePostgresRateLimitCheck(fakePgClient, 'ai:user:1', windowMs, max, fakeNowMs + 1000);
+    expect(r2.allowed).toBe(true);
+    expect(r2.hitCount).toBe(2);
+    expect(r2.remaining).toBe(0);
+
+    const r3 = await executePostgresRateLimitCheck(fakePgClient, 'ai:user:1', windowMs, max, fakeNowMs + 2000);
+    expect(r3.allowed).toBe(false);
+    expect(r3.hitCount).toBe(3);
+    expect(r3.remaining).toBe(0);
+
+    // Advance past window expiry -> resets cleanly back to hitCount = 1
+    fakeNowMs += windowMs + 1;
+    const r4 = await executePostgresRateLimitCheck(fakePgClient, 'ai:user:1', windowMs, max, fakeNowMs);
+    expect(r4.allowed).toBe(true);
+    expect(r4.hitCount).toBe(1);
+    expect(r4.remaining).toBe(1);
   });
 });

@@ -634,14 +634,29 @@ function applyClaritySubmissionToBriefData(
   const matchedQuestionIds = new Set(matched.map((m) => m.questionId));
   let updatedItemCount = 0;
 
-  const updatedItems = payload.items.map((item) => {
+  const hasVisualOnlySelection = matched.some(
+    (m) => !m.delegatedToFreelancer && /visual style\s*&\s*colors(?:\s*only)?/i.test(m.answer)
+  );
+  const filteredBaseItems = hasVisualOnlySelection
+    ? payload.items.filter(
+        (item) =>
+          updatesByItemId.has(item.id) ||
+          item.tier === 'CONFIRMED' ||
+          !/^https?:\/\/|^[a-z0-9-]+\.(com|org|net|io|test)\b/i.test((item.verbatimQuote ?? '').trim())
+      )
+    : payload.items;
+
+  const updatedItems = filteredBaseItems.map((item) => {
     const ans = updatesByItemId.get(item.id);
     if (!ans) return item;
     updatedItemCount += 1;
     const isDelegated = Boolean(ans.delegatedToFreelancer);
+    const isVisualOnlyChoice = !isDelegated && /visual style\s*&\s*colors(?:\s*only)?/i.test(ans.answer);
     const resolvedValue = isDelegated
       ? "Delegated to freelancer's professional discretion"
-      : ans.answer;
+      : isVisualOnlyChoice && item.translatedGloss
+        ? `${ans.answer}: ${item.translatedGloss}`
+        : ans.answer;
     const tag: SourceTag =
       item.value && item.value !== 'To be confirmed' && item.value !== resolvedValue
         ? 'Superseded via Clarity Link'
@@ -706,9 +721,17 @@ function applyClaritySubmissionToBriefData(
   const updatedQuestions = payload.questions.filter(
     (q) => !resolvedItemIds.has(q.itemId) && !matchedQuestionIds.has(q.id)
   );
-  const updatedDecisions = payload.unsettledDecisions.filter(
-    (d) => !d.relatedItemId || !resolvedItemIds.has(d.relatedItemId)
-  );
+  const updatedDecisions = payload.unsettledDecisions.filter((d) => {
+    if (d.relatedItemId && resolvedItemIds.has(d.relatedItemId)) return false;
+    const topicLower = d.topic.toLowerCase();
+    if (hasVisualOnlySelection && /\b(design|visual|style|color|reference)\b/i.test(topicLower)) {
+      return false;
+    }
+    for (const [lbl] of updatedByLabel) {
+      if (topicLower.includes(lbl) || lbl.includes(topicLower)) return false;
+    }
+    return true;
+  });
 
   const resolvedCollisionIds = new Set(
     questions.filter((q) => matchedQuestionIds.has(q.id) && q.collisionId).map((q) => q.collisionId!)
@@ -2163,6 +2186,46 @@ export class PostgresProjectRepository implements ProjectRepository {
                 'Chat Reply Sync',
                 'References Mentioned'
               ));
+            CREATE TABLE IF NOT EXISTS rate_limit_buckets (
+              bucket_key   TEXT PRIMARY KEY,
+              window_start TIMESTAMPTZ NOT NULL,
+              hit_count    INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS idempotency_keys (
+              idempotency_key TEXT NOT NULL,
+              scope           TEXT NOT NULL,
+              request_hash    TEXT NOT NULL,
+              status          TEXT NOT NULL CHECK (status IN ('IN_PROGRESS', 'COMPLETED')),
+              response_code   INTEGER,
+              response_body   JSONB,
+              created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+              expires_at      TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '24 hours'),
+              PRIMARY KEY (idempotency_key, scope)
+            );
+            CREATE TABLE IF NOT EXISTS change_orders (
+              id              TEXT PRIMARY KEY,
+              project_id      TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+              co_number       INTEGER NOT NULL,
+              code            TEXT NOT NULL,
+              title           TEXT NOT NULL,
+              scope_items     JSONB NOT NULL DEFAULT '[]'::jsonb,
+              cost_delta      TEXT NOT NULL DEFAULT '',
+              timeline_delta  TEXT NOT NULL DEFAULT '',
+              decision        TEXT NOT NULL DEFAULT 'approved' CHECK (decision IN ('approved', 'deferred')),
+              signer_name     TEXT NOT NULL DEFAULT 'Client',
+              signer_role     TEXT NOT NULL DEFAULT 'Client',
+              signed_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+              scope_check_id  TEXT,
+              UNIQUE (project_id, co_number)
+            );
+            CREATE TABLE IF NOT EXISTS url_reference_cache (
+              url_hash   TEXT PRIMARY KEY,
+              payload    JSONB NOT NULL,
+              expires_at TIMESTAMPTZ NOT NULL,
+              created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+            CREATE INDEX IF NOT EXISTS idx_url_reference_cache_expires_at
+              ON url_reference_cache (expires_at);
           `);
         })
         .catch((err) => {
@@ -2880,6 +2943,26 @@ export class PostgresProjectRepository implements ProjectRepository {
       );
       const updated = upd.rows[0]!;
       await this.recordPgVersionSnapshot(client, projectId, updated.version, nextPayload, 'Baseline locked');
+
+      const latestChatRes = await client.query<{ id: string }>(
+        'SELECT id FROM chats WHERE project_id = $1 ORDER BY updated_at DESC LIMIT 1',
+        [projectId]
+      );
+      const latestChatId = latestChatRes.rows[0]?.id;
+      if (latestChatId) {
+        const msgId = `msg_${crypto.randomBytes(6).toString('base64url')}`;
+        await client.query(
+          `INSERT INTO messages (id, chat_id, role, content, source_type, artifact_meta)
+           VALUES ($1, $2, 'system', $3, 'instruction', $4::jsonb)`,
+          [
+            msgId,
+            latestChatId,
+            `Baseline locked at v${updated.version} — Scope Creep Guard is now active.`,
+            JSON.stringify({ version: updated.version, mode: 'system' })
+          ]
+        );
+      }
+
       return updated;
     });
 

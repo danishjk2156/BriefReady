@@ -47,6 +47,29 @@ export const messageAttachmentMetaSchema = z.object({
 
 export type MessageAttachmentMeta = z.infer<typeof messageAttachmentMetaSchema>;
 
+export const urlFindingMetaSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  summary: z.string().min(1),
+  category: z.enum(['DESIGN', 'FEATURES', 'CONTENT', 'TECHNICAL', 'EXCLUSIONS']),
+  sourceUrl: z.string().min(1),
+  evidence: z.string().min(1)
+});
+
+export const urlReferenceArtifactSchema = z.object({
+  url: z.string().min(1),
+  domain: z.string().min(1),
+  pageTitle: z.string(),
+  objective: z.string().min(1),
+  stance: z.enum(['adopt', 'avoid', 'clarify_first']),
+  traversedUrls: z.array(z.string()),
+  found: z.boolean(),
+  findings: z.array(urlFindingMetaSchema),
+  status: z.enum(['scanned', 'unverified']),
+  visualSummary: z.string().nullable().optional(),
+  error: z.string().optional()
+});
+
 export const messageArtifactMetaSchema = z
   .object({
     version: z.number().int().positive().optional(),
@@ -61,7 +84,8 @@ export const messageArtifactMetaSchema = z
     appliedChangeOrder: z.boolean().optional(),
     signerName: z.string().nullable().optional(),
     signerRole: z.string().nullable().optional(),
-    attachments: z.array(messageAttachmentMetaSchema).max(3).optional()
+    attachments: z.array(messageAttachmentMetaSchema).max(3).optional(),
+    urlReference: urlReferenceArtifactSchema.optional()
   })
   .nullable()
   .optional();

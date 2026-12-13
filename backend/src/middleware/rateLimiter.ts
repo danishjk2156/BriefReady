@@ -1,7 +1,7 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { env } from '../config/env.js';
-import { getPool } from '../db/pool.js';
+import { getPool, type DbQueryClient } from '../db/pool.js';
 import { getAuthUserIdFromRequest } from './session.js';
 
 export interface PersistentRateLimiterOptions {
@@ -13,11 +13,85 @@ export interface PersistentRateLimiterOptions {
   keyGenerator?: (req: Request) => string;
 }
 
+export interface RateLimitCheckResult {
+  allowed: boolean;
+  hitCount: number;
+  remaining: number;
+  retryAfterSeconds: number;
+}
+
 function shouldUsePostgresLimiter(): boolean {
   return (
     process.env.NODE_ENV !== 'test' &&
     Boolean(process.env.DATABASE_URL || process.env.PGDATABASE)
   );
+}
+
+function isLocalDevBypass(req: Request): boolean {
+  if (process.env.NODE_ENV !== 'development') return false;
+  if (req.header('x-test-rate-limit') === '1') return false;
+  const ip = req.ip ?? req.socket?.remoteAddress ?? '';
+  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+}
+
+export const RATE_LIMIT_UPSERT_SQL = `INSERT INTO rate_limit_buckets (bucket_key, window_start, hit_count)
+VALUES ($1, NOW(), 1)
+ON CONFLICT (bucket_key) DO UPDATE SET
+  window_start = CASE
+    WHEN rate_limit_buckets.window_start <= NOW() - ($2::bigint * INTERVAL '1 millisecond') THEN NOW()
+    ELSE rate_limit_buckets.window_start
+  END,
+  hit_count = CASE
+    WHEN rate_limit_buckets.window_start <= NOW() - ($2::bigint * INTERVAL '1 millisecond') THEN 1
+    ELSE rate_limit_buckets.hit_count + 1
+  END
+RETURNING hit_count, window_start`;
+
+const ENSURE_RATE_LIMIT_TABLE_SQL = `
+CREATE TABLE IF NOT EXISTS rate_limit_buckets (
+  bucket_key   TEXT PRIMARY KEY,
+  window_start TIMESTAMPTZ NOT NULL,
+  hit_count    INTEGER NOT NULL
+);`;
+
+export async function executePostgresRateLimitCheck(
+  queryable: DbQueryClient,
+  bucketKey: string,
+  windowMs: number,
+  max: number,
+  nowMs: number = Date.now()
+): Promise<RateLimitCheckResult> {
+  let result;
+  try {
+    result = await queryable.query<{ hit_count: number; window_start: Date | string }>(
+      RATE_LIMIT_UPSERT_SQL,
+      [bucketKey, windowMs]
+    );
+  } catch (err) {
+    const pgErr = err as { code?: string };
+    if (pgErr?.code === '42P01') {
+      await queryable.query(ENSURE_RATE_LIMIT_TABLE_SQL);
+      result = await queryable.query<{ hit_count: number; window_start: Date | string }>(
+        RATE_LIMIT_UPSERT_SQL,
+        [bucketKey, windowMs]
+      );
+    } else {
+      throw err;
+    }
+  }
+
+  const row = result.rows[0];
+  const hitCount = Number(row?.hit_count ?? 1);
+  const remaining = Math.max(0, max - hitCount);
+  const windowStartMs = row?.window_start ? new Date(row.window_start).getTime() : nowMs;
+  const retryAfterSeconds = Math.max(1, Math.ceil((windowStartMs + windowMs - nowMs) / 1000));
+
+  return {
+    allowed: hitCount <= max,
+    hitCount,
+    remaining,
+    retryAfterSeconds
+  };
 }
 
 export function createPersistentRateLimiter(options: PersistentRateLimiterOptions): RequestHandler {
@@ -29,6 +103,7 @@ export function createPersistentRateLimiter(options: PersistentRateLimiterOption
       max: options.max,
       standardHeaders: true,
       legacyHeaders: false,
+      skip: (req) => req.method === 'OPTIONS' || isLocalDevBypass(req),
       ...(options.keyGenerator ? { keyGenerator: options.keyGenerator } : {}),
       handler: (_req, res) => {
         res.setHeader('Retry-After', String(options.windowMinutes * 60));
@@ -44,6 +119,11 @@ export function createPersistentRateLimiter(options: PersistentRateLimiterOption
   }
 
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    if (req.method === 'OPTIONS' || isLocalDevBypass(req)) {
+      next();
+      return;
+    }
+
     try {
       const rawKey = options.keyGenerator
         ? options.keyGenerator(req)
@@ -52,32 +132,13 @@ export function createPersistentRateLimiter(options: PersistentRateLimiterOption
             return uid ? `user:${uid}` : `ip:${ipKeyGenerator(req.ip ?? '127.0.0.1')}`;
           })();
       const bucketKey = `${options.prefix}:${rawKey}`;
-      const pool = getPool();
-      const result = await pool.query<{ hit_count: number; window_start: Date | string }>(
-        `INSERT INTO rate_limit_buckets (bucket_key, window_start, hit_count)
-         VALUES ($1, NOW(), 1)
-         ON CONFLICT (bucket_key) DO UPDATE SET
-           window_start = CASE
-             WHEN rate_limit_buckets.window_start <= NOW() - ($2 * INTERVAL '1 millisecond') THEN NOW()
-             ELSE rate_limit_buckets.window_start
-           END,
-           hit_count = CASE
-             WHEN rate_limit_buckets.window_start <= NOW() - ($2 * INTERVAL '1 millisecond') THEN 1
-             ELSE rate_limit_buckets.hit_count + 1
-           END
-         RETURNING hit_count, window_start`,
-        [bucketKey, windowMs]
-      );
+      const check = await executePostgresRateLimitCheck(getPool(), bucketKey, windowMs, options.max);
 
-      const hitCount = Number(result.rows[0]?.hit_count ?? 1);
-      const remaining = Math.max(0, options.max - hitCount);
       res.setHeader('RateLimit-Limit', String(options.max));
-      res.setHeader('RateLimit-Remaining', String(remaining));
+      res.setHeader('RateLimit-Remaining', String(check.remaining));
 
-      if (hitCount > options.max) {
-        const windowStartMs = new Date(result.rows[0]!.window_start).getTime();
-        const retrySec = Math.max(1, Math.ceil((windowStartMs + windowMs - Date.now()) / 1000));
-        res.setHeader('Retry-After', String(retrySec));
+      if (!check.allowed) {
+        res.setHeader('Retry-After', String(check.retryAfterSeconds));
         res.status(429).json({
           error: {
             code: options.code,

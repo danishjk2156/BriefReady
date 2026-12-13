@@ -28,6 +28,7 @@ const nextConfig: NextConfig = {
     return {
       beforeFiles: [
         { source: '/api/health', destination: `${backendUrl}/api/health` },
+        { source: '/api/auth/:path*', destination: `${backendUrl}/api/auth/:path*` },
         { source: '/api/projects', destination: `${backendUrl}/api/projects` },
         { source: '/api/projects/:path*', destination: `${backendUrl}/api/projects/:path*` },
         { source: '/api/clarity/:path*', destination: `${backendUrl}/api/clarity/:path*` },

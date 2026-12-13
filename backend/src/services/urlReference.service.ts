@@ -25,10 +25,12 @@ const DEFAULT_MAX_URLS = 2;
 const DEFAULT_MAX_REDIRECTS = 3;
 const USER_AGENT = 'BriefReadyBot/1.0 (+https://briefready.app; reference-inspector)';
 
-const URL_REGEX = /\bhttps?:\/\/[^\s<>"'`]+/gi;
+const URL_REGEX =
+  /\b(?:https?:\/\/[^\s<>"'`]+|www\.[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*(?:\.[a-zA-Z]{2,})(?:\/[^\s<>"'`]*)?)/gi;
 
 /**
  * Extract up to `maxUrls` unique http(s) URLs from free-form client text.
+ * Automatically prepends `https://` to bare `www.` domains.
  */
 export function extractReferenceUrls(text: string, maxUrls = DEFAULT_MAX_URLS): string[] {
   if (!text) return [];
@@ -38,8 +40,9 @@ export function extractReferenceUrls(text: string, maxUrls = DEFAULT_MAX_URLS): 
 
   for (const raw of matches) {
     const cleaned = raw.replace(/[.,;:!?)\]}'"]+$/, '');
+    const withProtocol = /^www\./i.test(cleaned) ? `https://${cleaned}` : cleaned;
     try {
-      const parsed = new URL(cleaned);
+      const parsed = new URL(withProtocol);
       if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue;
       const normalized = parsed.toString();
       if (seen.has(normalized)) continue;
@@ -153,12 +156,12 @@ function isBlockedHostname(hostname: string): boolean {
   return false;
 }
 
-async function defaultDnsLookup(hostname: string): Promise<Array<{ address: string; family: number }>> {
+export async function defaultDnsLookup(hostname: string): Promise<Array<{ address: string; family: number }>> {
   const records = await dns.lookup(hostname, { all: true, verbatim: true });
   return records.map((r) => ({ address: r.address, family: r.family }));
 }
 
-async function assertSafeUrl(
+export async function assertSafeUrl(
   rawUrl: string,
   dnsLookupImpl: (hostname: string) => Promise<Array<{ address: string; family: number }>>
 ): Promise<URL> {
@@ -201,7 +204,7 @@ async function assertSafeUrl(
   return parsed;
 }
 
-async function readLimitedText(response: Response, maxBytes: number): Promise<string> {
+export async function readLimitedText(response: Response, maxBytes: number): Promise<string> {
   if (!response.body || typeof response.body.getReader !== 'function') {
     const buf = new Uint8Array(await response.arrayBuffer());
     const sliced = buf.byteLength > maxBytes ? buf.subarray(0, maxBytes) : buf;

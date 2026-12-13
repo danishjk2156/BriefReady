@@ -407,6 +407,7 @@ export class AdaptionResponsesClient implements VisionOcrRunner, StreamingTextRu
     buffer: Buffer;
     mimeType: string;
     includeVisualStyle?: boolean;
+    objective?: string;
   }): Promise<VisionOcrResult> {
     const validMime =
       input.mimeType === 'image/png' ||
@@ -434,7 +435,9 @@ export class AdaptionResponsesClient implements VisionOcrRunner, StreamingTextRu
           content: [
             {
               type: 'input_text' as const,
-              text: 'Return the three strictly observational blocks: [Extracted Text], [Visual Style Summary], and [Observed UI & Actions].'
+              text: input.objective
+                ? `Objective: ${input.objective}\nReturn the three strictly observational blocks ([Extracted Text], [Visual Style Summary], and [Observed UI & Actions]) focused specifically on this objective.`
+                : 'Return the three strictly observational blocks: [Extracted Text], [Visual Style Summary], and [Observed UI & Actions].'
             },
             {
               type: 'input_image' as const,

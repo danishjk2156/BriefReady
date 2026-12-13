@@ -512,6 +512,29 @@ export interface FormattedDocument {
   synthesizedAt: string;
 }
 
+export interface UrlFindingMeta {
+  id: string;
+  label: string;
+  summary: string;
+  category: 'DESIGN' | 'FEATURES' | 'CONTENT' | 'TECHNICAL' | 'EXCLUSIONS';
+  sourceUrl: string;
+  evidence: string;
+}
+
+export interface UrlReferenceArtifact {
+  url: string;
+  domain: string;
+  pageTitle: string;
+  objective: string;
+  stance: 'adopt' | 'avoid' | 'clarify_first';
+  traversedUrls: string[];
+  found: boolean;
+  findings: UrlFindingMeta[];
+  status: 'scanned' | 'unverified';
+  visualSummary?: string | null;
+  error?: string;
+}
+
 export interface MessageArtifactMeta {
   version?: number;
   changedIds?: string[];
@@ -533,6 +556,7 @@ export interface MessageArtifactMeta {
   signerName?: string | null;
   signerRole?: string | null;
   attachments?: MessageAttachmentMeta[];
+  urlReference?: UrlReferenceArtifact;
 }
 
 export interface WorkspaceChat {

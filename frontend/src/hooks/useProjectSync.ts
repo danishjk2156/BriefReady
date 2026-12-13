@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import useSWR from 'swr';
 import { apiClient } from '@/lib/apiClient';
 import type { WorkspaceProject } from '@/types/brief';
@@ -13,7 +13,17 @@ export interface ProjectSseNotification {
   source?: string;
 }
 
-const ACTIVE_POLL_INTERVAL_MS = 3000;
+export const ACTIVE_POLL_INTERVAL_MS = 3_000;
+export const WARM_POLL_INTERVAL_MS = 10_000;
+export const IDLE_POLL_INTERVAL_MS = 30_000;
+export const WARM_IDLE_THRESHOLD_MS = 60_000;
+export const DEEP_IDLE_THRESHOLD_MS = 180_000;
+
+export function computeSyncPollIntervalMs(idleElapsedMs: number): number {
+  if (idleElapsedMs >= DEEP_IDLE_THRESHOLD_MS) return IDLE_POLL_INTERVAL_MS;
+  if (idleElapsedMs >= WARM_IDLE_THRESHOLD_MS) return WARM_POLL_INTERVAL_MS;
+  return ACTIVE_POLL_INTERVAL_MS;
+}
 
 export function useProjectSync(projectId: string | undefined) {
   const validId = projectId && projectId !== 'new' ? projectId : null;
@@ -34,6 +44,18 @@ export function useProjectSync(projectId: string | undefined) {
     mutateRef.current = mutate;
   }, [mutate]);
 
+  const lastActivityMsRef = useRef<number>(Date.now());
+  const scheduleResetRef = useRef<(() => void) | null>(null);
+
+  const wrappedMutate = useCallback(
+    ((...args: Parameters<typeof mutate>) => {
+      lastActivityMsRef.current = Date.now();
+      scheduleResetRef.current?.();
+      return mutate(...args);
+    }) as typeof mutate,
+    [mutate]
+  );
+
   useEffect(() => {
     if (!validId) return;
 
@@ -48,6 +70,8 @@ export function useProjectSync(projectId: string | undefined) {
       collaboratorCount: number;
       activeClarityCount: number;
     } | null = null;
+
+    lastActivityMsRef.current = Date.now();
 
     const clearTimer = () => {
       if (timerId !== null) {
@@ -105,11 +129,20 @@ export function useProjectSync(projectId: string | undefined) {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
         return;
       }
+      const idleElapsedMs = Date.now() - lastActivityMsRef.current;
+      const delayMs = computeSyncPollIntervalMs(idleElapsedMs);
       timerId = window.setTimeout(() => {
         void pollOnce().finally(() => {
           scheduleNext();
         });
-      }, ACTIVE_POLL_INTERVAL_MS);
+      }, delayMs);
+    };
+
+    scheduleResetRef.current = scheduleNext;
+
+    const handleUserActivity = () => {
+      lastActivityMsRef.current = Date.now();
+      scheduleNext();
     };
 
     const handleVisibilityOrFocus = () => {
@@ -118,18 +151,20 @@ export function useProjectSync(projectId: string | undefined) {
         clearTimer();
         return;
       }
+      lastActivityMsRef.current = Date.now();
       void pollOnce().finally(() => {
         scheduleNext();
       });
     };
 
-    // Initial cursor prime + start visibility-aware polling
     void pollOnce().finally(() => {
       scheduleNext();
     });
 
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+      document.addEventListener('pointerdown', handleUserActivity, { passive: true });
+      document.addEventListener('keydown', handleUserActivity, { passive: true });
     }
     if (typeof window !== 'undefined') {
       window.addEventListener('focus', handleVisibilityOrFocus);
@@ -137,9 +172,12 @@ export function useProjectSync(projectId: string | undefined) {
 
     return () => {
       cancelled = true;
+      scheduleResetRef.current = null;
       clearTimer();
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+        document.removeEventListener('pointerdown', handleUserActivity);
+        document.removeEventListener('keydown', handleUserActivity);
       }
       if (typeof window !== 'undefined') {
         window.removeEventListener('focus', handleVisibilityOrFocus);
@@ -151,7 +189,7 @@ export function useProjectSync(projectId: string | undefined) {
     project: data,
     error,
     isLoading,
-    mutate,
+    mutate: wrappedMutate,
     collaboratorsRevision,
     messagesRevision,
     lastSseEvent,

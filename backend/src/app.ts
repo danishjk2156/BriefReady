@@ -31,7 +31,11 @@ export interface AppDependencies {
 
 export function createApp(deps: AppDependencies = {}): Express {
   const app = express();
-  app.set('trust proxy', 1);
+  const trustProxyHops = Number(process.env.TRUST_PROXY_HOPS ?? 1);
+  app.set(
+    'trust proxy',
+    Number.isFinite(trustProxyHops) && trustProxyHops >= 0 ? trustProxyHops : 1
+  );
   const projectRepo = deps.projectRepo ?? defaultProjectRepository;
   const streamingRunner = deps.streamingRunner ?? defaultAdaptionClient;
 

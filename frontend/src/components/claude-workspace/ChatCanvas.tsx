@@ -5,7 +5,9 @@ import {
   ArrowUp,
   ArrowUpRight,
   CheckCircle2,
+  ChevronDown,
   FileText,
+  Globe,
   Image as ImageIcon,
   Link2,
   Loader2,
@@ -21,13 +23,76 @@ import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/Toast';
 import { apiClient } from '@/lib/apiClient';
 import { compressImage } from '@/lib/compressImage';
+import {
+  deriveActiveBeaconId,
+  GuidanceBeacon,
+  SAMPLE_SCOPE_CREEP_ASK,
+} from './GuidanceBeacon';
 import type {
   ClarityLanguage,
   MessageAttachmentMeta,
   MessageSourceType,
+  UrlReferenceArtifact,
   WorkspaceMessage,
   WorkspaceProject,
 } from '@/types/brief';
+
+export function UrlReferenceChip({
+  urlRef,
+  defaultExpanded = false,
+}: {
+  urlRef: UrlReferenceArtifact;
+  defaultExpanded?: boolean;
+}) {
+  const [expanded, setExpanded] = useState(defaultExpanded);
+  const pageCount = urlRef.traversedUrls.length || 1;
+  const label =
+    urlRef.status === 'unverified'
+      ? `Could not read ${urlRef.domain} — logged as unverified`
+      : !urlRef.found
+        ? `Scanned ${urlRef.domain} — requested detail not found`
+        : `Scanned ${urlRef.domain} (${pageCount} page${pageCount === 1 ? '' : 's'}) · ${urlRef.objective}`;
+
+  return (
+    <div className="mt-2 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-xs">
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        aria-expanded={expanded}
+        className="flex w-full items-center justify-between gap-2 text-left font-sans text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+      >
+        <span className="inline-flex min-w-0 items-center gap-1.5">
+          <Globe className="h-3.5 w-3.5 shrink-0 text-[var(--brand)]" aria-hidden="true" />
+          <span className="truncate">{label}</span>
+        </span>
+        <ChevronDown
+          className={`h-3.5 w-3.5 shrink-0 transition-transform ${expanded ? 'rotate-180' : ''}`}
+          aria-hidden="true"
+        />
+      </button>
+      {expanded ? (
+        <div className="mt-2 space-y-1.5 border-t border-[var(--border)] pt-2 text-[11.5px] text-[var(--text-secondary)]">
+          {urlRef.traversedUrls.length > 0 ? (
+            <p className="font-mono text-[10.5px] text-[var(--text-muted)]">
+              Traversed: {urlRef.traversedUrls.join(', ')}
+            </p>
+          ) : null}
+          {urlRef.findings.length > 0 ? (
+            <ul className="space-y-1">
+              {urlRef.findings.map((f) => (
+                <li key={f.id}>
+                  <span className="font-medium text-[var(--text-primary)]">{f.label}:</span>{' '}
+                  {f.summary}{' '}
+                  <span className="text-[var(--text-muted)]">(“{f.evidence}”)</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 const MAX_CHARS = 8000;
 
@@ -150,20 +215,8 @@ function createImageThumbnailDataUrl(file: File): Promise<string | undefined> {
   });
 }
 
-const QUICK_STARTER_ROWS = [
-  {
-    label: 'Portfolio Website',
-    text: 'Need a modern portfolio website ASAP with five pages and a contact form.',
-  },
-  {
-    label: 'Bakery Storefront (Paradox)',
-    text: 'Build a modern online bakery store with product catalog, Stripe checkout, launch 2026-12-15, photos ready 2026-12-20.',
-  },
-  {
-    label: 'Tamil Client Request',
-    text: 'எனக்கு ஒரு portfolio website வேணும், 5 pages மற்றும் contact form இருக்கணும்.',
-  },
-] as const;
+export const SAMPLE_BAKERY_BRIEF =
+  'We need a modern, sleek online bakery store built quickly for Crumb & Co. 12 product pages, Instagram gallery feed, and a fast checkout flow. Target launch: December 20, 2026. Our photographer will send all product photos and menu copy by December 28, 2026. Do not include automated GST/tax calculation. Make sure it converts really well and feels premium.';
 
 const PROGRESS_STAGES = [
   { pct: 15, label: 'Thinking…' },
@@ -213,6 +266,26 @@ export function ChatCanvas({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const isLocked = project.status === 'locked' || Boolean(project.briefData.isLocked);
+
+  const focusComposer = () => {
+    textareaRef.current?.focus();
+    textareaRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
+  useEffect(() => {
+    const onFillComposer = (e: Event) => {
+      const detail = (e as CustomEvent<{ text?: string }>).detail;
+      if (typeof detail?.text === 'string') {
+        setDraft(detail.text.slice(0, MAX_CHARS));
+        setSourceType('paste');
+        window.setTimeout(() => {
+          textareaRef.current?.focus();
+        }, 20);
+      }
+    };
+    window.addEventListener('briefready:fill-composer', onFillComposer);
+    return () => window.removeEventListener('briefready:fill-composer', onFillComposer);
+  }, []);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -599,44 +672,41 @@ export function ChatCanvas({
 
   if (isEmpty) {
     return (
-      <div className="flex min-w-0 flex-1 flex-col items-center justify-center overflow-y-auto bg-[var(--bg-canvas)] px-4 py-10 sm:px-8">
-        <div className="w-full max-w-2xl space-y-6">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-start overflow-y-auto bg-[var(--bg-canvas)] px-4 py-8 sm:px-8">
+        <div className="mx-auto my-auto w-full max-w-2xl space-y-6">
           <div className="space-y-1.5 text-center">
-            <h2 className="font-editorial text-[30px] font-medium tracking-[-0.02em] text-[var(--text-primary)] sm:text-[36px]">
-              Ready when you are.
+            <h2 className="font-editorial text-[28px] font-medium tracking-[-0.02em] text-[var(--text-primary)] sm:text-[34px]">
+              Drop the messy client chat. Separate facts from guesses.
             </h2>
             <p className="font-sans text-[13.5px] text-[var(--text-secondary)]">
-              Paste a client request, dictate, or attach a file to build a verified scope brief.
+              Confirmed scope gets quoted verbatim. Vague gaps become a client sign-off link.
             </p>
           </div>
 
           {composerCapsule}
 
-          <div className="mx-auto max-w-xl divide-y divide-[var(--border)]/60 pt-1">
-            {QUICK_STARTER_ROWS.map((sample) => (
-              <button
-                key={sample.label}
-                type="button"
-                onClick={() => {
-                  setDraft(sample.text);
-                  setSourceType('paste');
-                }}
-                className="group flex w-full items-center justify-between gap-3 px-2 py-2.5 text-left transition-colors hover:bg-[var(--bg-subtle)]/45"
-              >
-                <div className="min-w-0 flex-1">
-                  <span className="font-sans text-xs font-medium text-[var(--text-primary)]">
-                    {sample.label}
-                  </span>
-                  <p className="truncate font-sans text-xs text-[var(--text-muted)]">
-                    {sample.text}
-                  </p>
-                </div>
-                <ArrowUpRight
-                  className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[var(--brand)]"
-                  aria-hidden="true"
-                />
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setDraft(SAMPLE_BAKERY_BRIEF);
+                setSourceType('paste');
+                focusComposer();
+              }}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-1.5 font-sans text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--brand)] hover:text-[var(--brand)]"
+            >
+              <span>Fill sample bakery brief</span>
+              <ArrowUpRight className="h-3 w-3 text-[var(--text-muted)]" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-1.5 font-sans text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--brand)] hover:text-[var(--text-primary)]"
+            >
+              <ImageIcon className="h-3 w-3" aria-hidden="true" />
+              <span>Attach reference screenshot</span>
+            </button>
           </div>
         </div>
       </div>
@@ -822,6 +892,8 @@ export function ChatCanvas({
                     </div>
                   ) : null}
 
+                  {meta?.urlReference ? <UrlReferenceChip urlRef={meta.urlReference} /> : null}
+
                   {meta?.type === 'clarity_draft_ready' && onOpenTab ? (
                     <div className="mt-2.5 flex flex-wrap items-center gap-2">
                       <button
@@ -875,9 +947,12 @@ export function ChatCanvas({
                       tone={scopeCheck.tone}
                       optionsReply={scopeCheck.optionsReply}
                       projectId={project.id}
-                      canCreateLink={scopeCheck.summary.outOfScopeCount > 0}
+                      canCreateLink={
+                        (project.status === 'locked' || Boolean(project.briefData.isLocked)) &&
+                        (scopeCheck.summary.outOfScopeCount > 0 || scopeCheck.summary.greyAreaCount > 0)
+                      }
                       defaultSummary={scopeCheck.diffs
-                        .filter((d) => d.verdict === 'OUT_OF_SCOPE')
+                        .filter((d) => d.verdict === 'OUT_OF_SCOPE' || d.verdict === 'GREY_AREA')
                         .map((d) => d.requestedText)
                         .join('; ')}
                     />
@@ -917,7 +992,22 @@ export function ChatCanvas({
 
       {/* Bottom Floating Capsule Composer */}
       <div className="shrink-0 bg-[var(--bg-canvas)] px-4 pb-5 pt-2 sm:px-8">
-        <div className="mx-auto max-w-2xl">{composerCapsule}</div>
+        <div className="relative mx-auto max-w-2xl">
+          <GuidanceBeacon
+            id="test_scope_guard"
+            activeBeacon={deriveActiveBeaconId(project)}
+            title="Scope Creep Guard is active."
+            description="Paste any mid-project client ask to diff it against your locked brief."
+            primaryActionLabel="Fill sample scope-creep ask"
+            onPrimaryAction={() => {
+              setDraft(SAMPLE_SCOPE_CREEP_ASK);
+              setSourceType('paste');
+              focusComposer();
+            }}
+            className="right-3 -top-1"
+          />
+          {composerCapsule}
+        </div>
       </div>
     </div>
   );

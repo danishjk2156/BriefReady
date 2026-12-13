@@ -16,6 +16,8 @@ const envSchema = z.object({
   ADAPTION_VISION_MODEL: z.string().min(1).default('gemma-4-31b-it'),
   ADAPTION_VISION_FALLBACK_MODEL: z.string().optional().default(''),
   ADAPTION_TIMEOUT_MS: z.coerce.number().int().positive().default(60000),
+  FIRECRAWL_API_KEY: z.string().optional().default(''),
+  FIRECRAWL_BASE_URL: z.string().url().default('https://api.firecrawl.dev'),
   SARVAM_API_KEY: z.string().default(''),
   SARVAM_STT_MODEL: z.string().min(1).default('saaras:v4'),
   SESSION_SECRET: z

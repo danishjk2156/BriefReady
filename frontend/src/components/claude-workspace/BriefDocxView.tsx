@@ -154,22 +154,29 @@ export function BriefDocxView({
                       {group.groupTitle}
                     </h3>
                     <ul className="list-disc space-y-2 pl-5 text-[14.5px] leading-relaxed">
-                      {group.items.map((it, idx) => (
-                        <li key={`${it.label}-${idx}`}>
-                          <span className="font-medium text-[var(--text-primary)]">{it.label}</span>
-                          <span className="text-[var(--text-secondary)]"> — {it.detail}</span>
-                          {it.isClientDelegated ? (
-                            <span className="ml-2 inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-400">
-                              (Client delegated)
-                            </span>
-                          ) : null}
-                          {it.quote ? (
-                            <span className="block text-xs text-[var(--text-muted)]">
-                              &ldquo;{it.quote}&rdquo;
-                            </span>
-                          ) : null}
-                        </li>
-                      ))}
+                      {group.items
+                        .filter((it) => it.detail.trim() && it.detail.trim().toLowerCase() !== 'to be confirmed')
+                        .map((it, idx) => {
+                          const showDetail = it.detail.trim().toLowerCase() !== it.label.trim().toLowerCase();
+                          return (
+                            <li key={`${it.label}-${idx}`}>
+                              <span className="font-medium text-[var(--text-primary)]">{it.label}</span>
+                              {showDetail ? (
+                                <span className="text-[var(--text-secondary)]"> — {it.detail}</span>
+                              ) : null}
+                              {it.isClientDelegated ? (
+                                <span className="ml-2 inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-400">
+                                  (Client delegated)
+                                </span>
+                              ) : null}
+                              {it.quote ? (
+                                <span className="block text-xs text-[var(--text-muted)]">
+                                  &ldquo;{it.quote}&rdquo;
+                                </span>
+                              ) : null}
+                            </li>
+                          );
+                        })}
                     </ul>
                   </div>
                 ))}

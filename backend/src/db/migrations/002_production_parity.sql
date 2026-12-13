@@ -9,5 +9,9 @@ ALTER TABLE provenance_logs
     'Clarity Link',
     'Manual Edit',
     'Freelancer Draft',
-    'Change Order'
+    'Change Order',
+    'Manual Waiver',
+    'Superseded via Clarity Link',
+    'Chat Reply Sync',
+    'References Mentioned'
   ));

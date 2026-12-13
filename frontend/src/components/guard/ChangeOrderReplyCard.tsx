@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Check, ChevronDown, Copy, GitBranch, Link2, MessageSquareQuote } from 'lucide-react';
+import { Check, ChevronDown, Copy, ExternalLink, GitBranch, Link2, MessageSquareQuote } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { apiClient } from '@/lib/apiClient';
@@ -24,6 +24,36 @@ export interface ChangeOrderReplyCardProps {
   defaultSummary?: string;
 }
 
+function deriveChangeOrderTitle(summary: string): string {
+  const firstClause = (summary.split(/[\n;]+/)[0] ?? '').trim();
+  if (!firstClause) return '';
+  const normalized = firstClause
+    .replace(/\s*,\s*/g, ', ')
+    .replace(/\breact\b/gi, 'React')
+    .replace(/\bnext\.?js\b/gi, 'Next.js')
+    .replace(/\bnode(?:\.?js)?\b/gi, 'Node')
+    .replace(/\bexpress\b/gi, 'Express')
+    .replace(/\btypescript\b/gi, 'TypeScript')
+    .replace(/\bpostgres(?:ql)?\b/gi, 'PostgreSQL')
+    .replace(/\bmongodb\b/gi, 'MongoDB')
+    .replace(/\baws\b/gi, 'AWS')
+    .replace(/\bsso\b/gi, 'SSO')
+    .replace(/\bseo\b/gi, 'SEO')
+    .replace(/\bcms\b/gi, 'CMS')
+    .replace(/\bios\b/gi, 'iOS');
+  const techMatch = normalized.match(
+    /^(?:please\s+|just\s+|we\s+want\s+to\s+|must\s+)?(?:use|switch\s+to|migrate\s+to|build\s+(?:it\s+)?(?:with|in|on))\s+(.+)$/i
+  );
+  if (techMatch?.[1]) {
+    return `Tech Stack: ${techMatch[1].trim()}`.slice(0, 60);
+  }
+  const stripped = normalized
+    .replace(/^(?:please\s+|just\s+|can\s+you\s+|could\s+you\s+|we\s+(?:also\s+)?(?:need|want)\s+(?:to\s+)?)/i, '')
+    .trim();
+  const titled = stripped ? stripped.charAt(0).toUpperCase() + stripped.slice(1) : '';
+  return titled.slice(0, 60);
+}
+
 export function ChangeOrderReplyCard({
   initialReply,
   tone = 'collaborative',
@@ -38,7 +68,7 @@ export function ChangeOrderReplyCard({
   const [showAlternatives, setShowAlternatives] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showLinkForm, setShowLinkForm] = useState(false);
-  const [coTitle, setCoTitle] = useState('');
+  const [coTitle, setCoTitle] = useState(() => deriveChangeOrderTitle(defaultSummary));
   const [coSummary, setCoSummary] = useState(defaultSummary.split('; ').join('\n'));
   const [coFee, setCoFee] = useState('');
   const [coTimeline, setCoTimeline] = useState('');
@@ -49,6 +79,7 @@ export function ChangeOrderReplyCard({
 
   useEffect(() => {
     setCoSummary((prev) => (prev ? prev : defaultSummary.split('; ').join('\n')));
+    setCoTitle((prev) => (prev ? prev : deriveChangeOrderTitle(defaultSummary)));
   }, [defaultSummary]);
 
   const absoluteUrl = (url: string) =>
@@ -71,7 +102,7 @@ export function ChangeOrderReplyCard({
     setLinkError(null);
     try {
       const res = await apiClient.publishChangeOrder(projectId, {
-        title: coTitle.trim() || scopeItems[0]!.slice(0, 120),
+        title: coTitle.trim() || deriveChangeOrderTitle(scopeItems[0] ?? '') || scopeItems[0]!.slice(0, 120),
         scopeItems,
         costDelta: coFee.trim(),
         timelineDelta: coTimeline.trim(),
@@ -284,6 +315,15 @@ export function ChangeOrderReplyCard({
                 >
                   {copiedLink === 'invite' ? 'Invite copied' : 'Copy WhatsApp invite'}
                 </Button>
+                <a
+                  href={absoluteUrl(published.url)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[32px] items-center gap-1.5 rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--brand)] transition-colors hover:border-[var(--brand)]"
+                >
+                  <span>Preview as Client</span>
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                </a>
                 <Button
                   size="sm"
                   variant="ghost"

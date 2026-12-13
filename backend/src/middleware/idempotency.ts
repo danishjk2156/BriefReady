@@ -109,13 +109,37 @@ export function createIdempotencyMiddleware(scopePrefix?: string): RequestHandle
     }
 
     const pool = getPool();
+    const ensureIdempotencyTable = async () => {
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS idempotency_keys (
+          idempotency_key TEXT NOT NULL,
+          scope           TEXT NOT NULL,
+          request_hash    TEXT NOT NULL,
+          status          TEXT NOT NULL CHECK (status IN ('IN_PROGRESS', 'COMPLETED')),
+          response_code   INTEGER,
+          response_body   JSONB,
+          created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          expires_at      TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '24 hours'),
+          PRIMARY KEY (idempotency_key, scope)
+        );
+      `);
+    };
+
     try {
       // Purge expired row for this key+scope if any, then try atomic insert
-      await pool.query(
-        `DELETE FROM idempotency_keys
-         WHERE idempotency_key = $1 AND scope = $2 AND expires_at <= NOW()`,
-        [idempotencyKey, scope]
-      );
+      try {
+        await pool.query(
+          `DELETE FROM idempotency_keys
+           WHERE idempotency_key = $1 AND scope = $2 AND expires_at <= NOW()`,
+          [idempotencyKey, scope]
+        );
+      } catch (err) {
+        if ((err as { code?: string })?.code === '42P01') {
+          await ensureIdempotencyTable();
+        } else {
+          throw err;
+        }
+      }
 
       const ins = await pool.query<{
         request_hash: string;

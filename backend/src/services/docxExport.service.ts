@@ -118,14 +118,17 @@ export async function buildProjectBriefDocxBuffer(project: WorkspaceProject): Pr
             children: [new TextRun({ text: grp.groupTitle, bold: true })]
           })
         );
-        for (const it of grp.items) {
+        for (const it of grp.items.filter(
+          (entry) => entry.detail.trim() && entry.detail.trim().toLowerCase() !== 'to be confirmed'
+        )) {
+          const showDetail = it.detail.trim().toLowerCase() !== it.label.trim().toLowerCase();
           children.push(
             new Paragraph({
               bullet: { level: 0 },
               spacing: { after: 80 },
               children: [
-                new TextRun({ text: `${it.label}: `, bold: true }),
-                new TextRun({ text: it.detail }),
+                new TextRun({ text: showDetail ? `${it.label}: ` : it.label, bold: true }),
+                ...(showDetail ? [new TextRun({ text: it.detail })] : []),
                 ...(it.isClientDelegated
                   ? [new TextRun({ text: '  (Client delegated)', bold: true, color: '047857' })]
                   : [])

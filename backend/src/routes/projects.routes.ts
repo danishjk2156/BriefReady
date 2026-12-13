@@ -62,6 +62,7 @@ export function createProjectsRouter(deps: {
   router.get('/:projectId/versions', asyncHandler(controller.listVersions));
   router.get('/:projectId/versions/compare', asyncHandler(controller.compareVersions));
   router.post('/:projectId/versions/:version/rollback', asyncHandler(controller.rollbackVersion));
+  router.post('/:projectId/versions/:version/restore', asyncHandler(controller.rollbackVersion));
   router.get('/:projectId/sync-cursor', asyncHandler(controller.getSyncCursor));
   router.get('/:projectId/events', asyncHandler(controller.streamEvents));
   router.get('/:projectId/collaborators', asyncHandler(controller.listCollaborators));

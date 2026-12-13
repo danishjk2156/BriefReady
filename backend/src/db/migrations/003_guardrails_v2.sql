@@ -12,5 +12,6 @@ ALTER TABLE provenance_logs
     'Change Order',
     'Manual Waiver',
     'Superseded via Clarity Link',
-    'Chat Reply Sync'
+    'Chat Reply Sync',
+    'References Mentioned'
   ));
