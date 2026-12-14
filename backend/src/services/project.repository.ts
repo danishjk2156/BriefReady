@@ -2189,82 +2189,121 @@ export class PostgresProjectRepository implements ProjectRepository {
     if (!this.schemaReadyPromise) {
       const pool = getPool();
       this.schemaReadyPromise = pool
-        .query<{ tbl: string | null }>("SELECT to_regclass('public.project_invites') AS tbl")
+        .query<{
+          invites_tbl: string | null;
+          cache_tbl: string | null;
+          sessions_tbl: string | null;
+          has_revoked_at: boolean;
+          has_invite_role: boolean;
+        }>(
+          `SELECT
+            to_regclass('public.project_invites') AS invites_tbl,
+            to_regclass('public.url_reference_cache') AS cache_tbl,
+            to_regclass('public.auth_sessions') AS sessions_tbl,
+            EXISTS (
+              SELECT 1 FROM information_schema.columns
+              WHERE table_schema = 'public' AND table_name = 'clarity_links' AND column_name = 'revoked_at'
+            ) AS has_revoked_at,
+            EXISTS (
+              SELECT 1 FROM information_schema.columns
+              WHERE table_schema = 'public' AND table_name = 'project_invites' AND column_name = 'role'
+            ) AS has_invite_role`
+        )
         .then(async (res) => {
-          if (!res.rows[0]?.tbl) {
-            await pool.query(WORKSPACE_SCHEMA_BOOTSTRAP_SQL);
+          const row = res.rows[0];
+          if (
+            row?.invites_tbl &&
+            row?.cache_tbl &&
+            row?.sessions_tbl &&
+            row?.has_revoked_at &&
+            row?.has_invite_role
+          ) {
+            return;
           }
-          await pool.query(`
-            ALTER TABLE clarity_links ADD COLUMN IF NOT EXISTS label TEXT;
-            ALTER TABLE clarity_links ADD COLUMN IF NOT EXISTS revoked_at TIMESTAMPTZ;
-            ALTER TABLE messages ADD COLUMN IF NOT EXISTS sender_user_id TEXT REFERENCES users(id) ON DELETE SET NULL;
-            ALTER TABLE messages ADD COLUMN IF NOT EXISTS sender_name TEXT;
-            ALTER TABLE provenance_logs DROP CONSTRAINT IF EXISTS provenance_logs_source_tag_check;
-            ALTER TABLE provenance_logs ADD CONSTRAINT provenance_logs_source_tag_check
-              CHECK (source_tag IN (
-                'Original Request',
-                'Clarity Link',
-                'Manual Edit',
-                'Freelancer Draft',
-                'Change Order',
-                'Manual Waiver',
-                'Superseded via Clarity Link',
-                'Chat Reply Sync',
-                'References Mentioned'
-              ));
-            CREATE TABLE IF NOT EXISTS rate_limit_buckets (
-              bucket_key   TEXT PRIMARY KEY,
-              window_start TIMESTAMPTZ NOT NULL,
-              hit_count    INTEGER NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS idempotency_keys (
-              idempotency_key TEXT NOT NULL,
-              scope           TEXT NOT NULL,
-              request_hash    TEXT NOT NULL,
-              status          TEXT NOT NULL CHECK (status IN ('IN_PROGRESS', 'COMPLETED')),
-              response_code   INTEGER,
-              response_body   JSONB,
-              created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-              expires_at      TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '24 hours'),
-              PRIMARY KEY (idempotency_key, scope)
-            );
-            CREATE TABLE IF NOT EXISTS change_orders (
-              id              TEXT PRIMARY KEY,
-              project_id      TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-              co_number       INTEGER NOT NULL,
-              code            TEXT NOT NULL,
-              title           TEXT NOT NULL,
-              scope_items     JSONB NOT NULL DEFAULT '[]'::jsonb,
-              cost_delta      TEXT NOT NULL DEFAULT '',
-              timeline_delta  TEXT NOT NULL DEFAULT '',
-              decision        TEXT NOT NULL DEFAULT 'approved' CHECK (decision IN ('approved', 'deferred')),
-              signer_name     TEXT NOT NULL DEFAULT 'Client',
-              signer_role     TEXT NOT NULL DEFAULT 'Client',
-              signed_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-              scope_check_id  TEXT,
-              UNIQUE (project_id, co_number)
-            );
-            CREATE TABLE IF NOT EXISTS url_reference_cache (
-              url_hash   TEXT PRIMARY KEY,
-              payload    JSONB NOT NULL,
-              expires_at TIMESTAMPTZ NOT NULL,
-              created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-            );
-            CREATE INDEX IF NOT EXISTS idx_url_reference_cache_expires_at
-              ON url_reference_cache (expires_at);
-            ALTER TABLE project_collaborators
-              DROP CONSTRAINT IF EXISTS project_collaborators_role_check;
-            ALTER TABLE project_collaborators
-              ADD CONSTRAINT project_collaborators_role_check
-              CHECK (role IN ('owner', 'editor', 'viewer'));
-            ALTER TABLE project_invites
-              ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'editor';
-            ALTER TABLE project_invites
-              DROP CONSTRAINT IF EXISTS project_invites_role_check;
-            ALTER TABLE project_invites
-              ADD CONSTRAINT project_invites_role_check
-              CHECK (role IN ('editor', 'viewer'));
-          `);
+          try {
+            if (!row?.invites_tbl) {
+              await pool.query(WORKSPACE_SCHEMA_BOOTSTRAP_SQL);
+            }
+            await pool.query(`
+              ALTER TABLE clarity_links ADD COLUMN IF NOT EXISTS label TEXT;
+              ALTER TABLE clarity_links ADD COLUMN IF NOT EXISTS revoked_at TIMESTAMPTZ;
+              ALTER TABLE messages ADD COLUMN IF NOT EXISTS sender_user_id TEXT REFERENCES users(id) ON DELETE SET NULL;
+              ALTER TABLE messages ADD COLUMN IF NOT EXISTS sender_name TEXT;
+              ALTER TABLE provenance_logs DROP CONSTRAINT IF EXISTS provenance_logs_source_tag_check;
+              ALTER TABLE provenance_logs ADD CONSTRAINT provenance_logs_source_tag_check
+                CHECK (source_tag IN (
+                  'Original Request',
+                  'Clarity Link',
+                  'Manual Edit',
+                  'Freelancer Draft',
+                  'Change Order',
+                  'Manual Waiver',
+                  'Superseded via Clarity Link',
+                  'Chat Reply Sync',
+                  'References Mentioned'
+                ));
+              CREATE TABLE IF NOT EXISTS rate_limit_buckets (
+                bucket_key   TEXT PRIMARY KEY,
+                window_start TIMESTAMPTZ NOT NULL,
+                hit_count    INTEGER NOT NULL
+              );
+              CREATE TABLE IF NOT EXISTS idempotency_keys (
+                idempotency_key TEXT NOT NULL,
+                scope           TEXT NOT NULL,
+                request_hash    TEXT NOT NULL,
+                status          TEXT NOT NULL CHECK (status IN ('IN_PROGRESS', 'COMPLETED')),
+                response_code   INTEGER,
+                response_body   JSONB,
+                created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                expires_at      TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '24 hours'),
+                PRIMARY KEY (idempotency_key, scope)
+              );
+              CREATE TABLE IF NOT EXISTS change_orders (
+                id              TEXT PRIMARY KEY,
+                project_id      TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+                co_number       INTEGER NOT NULL,
+                code            TEXT NOT NULL,
+                title           TEXT NOT NULL,
+                scope_items     JSONB NOT NULL DEFAULT '[]'::jsonb,
+                cost_delta      TEXT NOT NULL DEFAULT '',
+                timeline_delta  TEXT NOT NULL DEFAULT '',
+                decision        TEXT NOT NULL DEFAULT 'approved' CHECK (decision IN ('approved', 'deferred')),
+                signer_name     TEXT NOT NULL DEFAULT 'Client',
+                signer_role     TEXT NOT NULL DEFAULT 'Client',
+                signed_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                scope_check_id  TEXT,
+                UNIQUE (project_id, co_number)
+              );
+              CREATE TABLE IF NOT EXISTS url_reference_cache (
+                url_hash   TEXT PRIMARY KEY,
+                payload    JSONB NOT NULL,
+                expires_at TIMESTAMPTZ NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_url_reference_cache_expires_at
+                ON url_reference_cache (expires_at);
+              ALTER TABLE project_collaborators
+                DROP CONSTRAINT IF EXISTS project_collaborators_role_check;
+              ALTER TABLE project_collaborators
+                ADD CONSTRAINT project_collaborators_role_check
+                CHECK (role IN ('owner', 'editor', 'viewer'));
+              ALTER TABLE project_invites
+                ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'editor';
+              ALTER TABLE project_invites
+                DROP CONSTRAINT IF EXISTS project_invites_role_check;
+              ALTER TABLE project_invites
+                ADD CONSTRAINT project_invites_role_check
+                CHECK (role IN ('editor', 'viewer'));
+            `);
+          } catch (ddlErr) {
+            if ((ddlErr as { code?: string })?.code === '42501') {
+              console.warn(
+                '[PostgresProjectRepository] Skipping runtime DDL (role is not table owner); assuming migrations are applied.'
+              );
+              return;
+            }
+            throw ddlErr;
+          }
         })
         .catch((err) => {
           this.schemaReadyPromise = null;

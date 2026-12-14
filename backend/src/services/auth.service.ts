@@ -383,39 +383,63 @@ export class PostgresUserRepository implements UserRepository {
   private async ensureSchema(): Promise<void> {
     if (this.schemaReady) return;
     const pool = getPool();
-    const probe = await pool.query<{ exists: string | null }>(
-      `SELECT to_regclass('public.users') AS exists`
+    const probe = await pool.query<{
+      users_tbl: string | null;
+      sessions_tbl: string | null;
+      has_token_version: boolean;
+    }>(
+      `SELECT
+        to_regclass('public.users') AS users_tbl,
+        to_regclass('public.auth_sessions') AS sessions_tbl,
+        EXISTS (
+          SELECT 1 FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'token_version'
+        ) AS has_token_version`
     );
-    if (!probe.rows[0]?.exists) {
-      await pool.query(`
-        CREATE TABLE IF NOT EXISTS users (
-          id TEXT PRIMARY KEY,
-          email TEXT UNIQUE NOT NULL,
-          password_hash TEXT NOT NULL,
-          name TEXT NOT NULL,
-          token_version INTEGER NOT NULL DEFAULT 1,
-          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        );
-        CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
-      `);
+    const row = probe.rows[0];
+    if (row?.users_tbl && row?.sessions_tbl && row?.has_token_version) {
+      this.schemaReady = true;
+      return;
     }
-    await pool.query(`
-      ALTER TABLE users
-        ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 1,
-        ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
-      CREATE TABLE IF NOT EXISTS auth_sessions (
-        id TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        user_agent TEXT,
-        ip_address TEXT,
-        expires_at TIMESTAMPTZ NOT NULL,
-        revoked_at TIMESTAMPTZ,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    try {
+      if (!row?.users_tbl) {
+        await pool.query(`
+          CREATE TABLE IF NOT EXISTS users (
+            id TEXT PRIMARY KEY,
+            email TEXT UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL,
+            name TEXT NOT NULL,
+            token_version INTEGER NOT NULL DEFAULT 1,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          );
+          CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+        `);
+      }
+      await pool.query(`
+        ALTER TABLE users
+          ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 1,
+          ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+        CREATE TABLE IF NOT EXISTS auth_sessions (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          user_agent TEXT,
+          ip_address TEXT,
+          expires_at TIMESTAMPTZ NOT NULL,
+          revoked_at TIMESTAMPTZ,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS idx_auth_sessions_user_expires
+          ON auth_sessions (user_id, expires_at);
+      `);
+    } catch (ddlErr) {
+      if ((ddlErr as { code?: string })?.code !== '42501') {
+        throw ddlErr;
+      }
+      console.warn(
+        '[PostgresUserRepository] Skipping runtime DDL (role is not table owner); assuming migrations are applied.'
       );
-      CREATE INDEX IF NOT EXISTS idx_auth_sessions_user_expires
-        ON auth_sessions (user_id, expires_at);
-    `);
+    }
     this.schemaReady = true;
   }
 
