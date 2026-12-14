@@ -4,6 +4,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { BriefSlideOverPanel } from '@/components/claude-workspace/BriefSlideOverPanel';
 import { ChatCanvas, SAMPLE_BAKERY_BRIEF } from '@/components/claude-workspace/ChatCanvas';
 import { ChangeOrderReplyCard } from '@/components/guard/ChangeOrderReplyCard';
+import { ClientPhoneSimulator } from '@/components/onboarding/ClientPhoneSimulator';
+import { EXPLAIN_GLOSSARY } from '@/components/onboarding/ExplainScreenOverlay';
+import { TOUR_STOPS } from '@/components/onboarding/GuidedTourOverlay';
+import { OnboardingChecklistWidget } from '@/components/onboarding/OnboardingChecklistWidget';
+import { WelcomeSetupModal } from '@/components/onboarding/WelcomeSetupModal';
 import {
   deriveActiveBeaconId,
   readTipsMuted,
@@ -181,7 +186,7 @@ describe('Zero-Chrome Walkthrough, Progressive Disclosure & Polling Backoff', ()
     expect(computeSyncPollIntervalMs(DEEP_IDLE_THRESHOLD_MS)).toBe(IDLE_POLL_INTERVAL_MS);
   });
 
-  it('renders minimalist empty state with Fill sample bakery brief pill and hides clutter when items.length === 0', () => {
+  it('renders minimalist empty state with Try a sample bakery chat pill and hides clutter when items.length === 0', () => {
     const noop = async () => {};
     const onSendMessage = vi.fn(async () => true);
 
@@ -196,9 +201,11 @@ describe('Zero-Chrome Walkthrough, Progressive Disclosure & Polling Backoff', ()
         />
       </ToastProvider>
     );
-    expect(chatHtml).toContain('Drop the messy client chat. Separate facts from guesses.');
-    expect(chatHtml).toContain('Fill sample bakery brief');
-    expect(chatHtml).toContain('Attach reference screenshot');
+    expect(chatHtml).toContain('Turn messy client messages into locked scope.');
+    expect(chatHtml).toContain('Paste client chat');
+    expect(chatHtml).toContain('Try the 60-second bakery demo');
+    expect(chatHtml).toContain('Test website reference reading');
+    expect(chatHtml).toContain('Upload a client screenshot or doc');
     expect(SAMPLE_BAKERY_BRIEF).toContain('December 28, 2026');
     expect(onSendMessage).not.toHaveBeenCalled();
 
@@ -230,12 +237,12 @@ describe('Zero-Chrome Walkthrough, Progressive Disclosure & Polling Backoff', ()
     expect(emptyPanelHtml).toContain('Once you paste a client message, dictate, or fill the sample brief');
     expect(emptyPanelHtml).not.toContain('title="Clarity Link"');
     expect(emptyPanelHtml).not.toContain('Download .docx');
-    expect(emptyPanelHtml).not.toContain('Lock Baseline');
+    expect(emptyPanelHtml).not.toContain('Lock &amp; Defend Scope');
     expect(emptyPanelHtml).not.toContain('Open version history');
     expect(emptyPanelHtml).not.toContain('Scope Atlas');
   });
 
-  it('renders Publish Clarity Link action bar above the brief when draft has open gaps, and shows Copy Link once active', () => {
+  it('highlights a single adaptive primary CTA across clarify -> lock -> download states', () => {
     const noop = async () => {};
     const draftWithGaps = makeProject({
       items: [
@@ -304,8 +311,10 @@ describe('Zero-Chrome Walkthrough, Progressive Disclosure & Polling Backoff', ()
         />
       </ToastProvider>
     );
-    expect(draftPanelHtml).toContain('1 open gap need client input');
-    expect(draftPanelHtml).toContain('Publish Clarity Link');
+    expect(draftPanelHtml).toContain('Send Clarity Link (1)');
+    expect(draftPanelHtml).toContain('Lock &amp; Defend Scope');
+    expect(draftPanelHtml).not.toContain('1 open gap need client input');
+    expect(draftPanelHtml).not.toContain('Publish Clarity Link');
 
     const activePanelHtml = renderToStaticMarkup(
       <ToastProvider>
@@ -343,6 +352,61 @@ describe('Zero-Chrome Walkthrough, Progressive Disclosure & Polling Backoff', ()
     expect(activePanelHtml).toContain('/c/tok_abc');
     expect(activePanelHtml).toContain('Copy Link');
     expect(activePanelHtml).toContain('Preview as Client');
+    expect(activePanelHtml).toContain('View Clarity Link');
+
+    const readyToLockHtml = renderToStaticMarkup(
+      <ToastProvider>
+        <BriefSlideOverPanel
+          project={makeProject({ items: [makeItem('i1', 'CONFIRMED')] })}
+          isOpen={true}
+          activeTab="brief"
+          onTabChange={vi.fn()}
+          onOpen={vi.fn()}
+          onClose={vi.fn()}
+          changedIds={new Set()}
+          isDownloadingDocx={false}
+          isPublishingClarity={false}
+          onDownloadDocx={noop}
+          onOpenLockDialog={vi.fn()}
+          onSaveItemEdit={noop}
+          onDeleteItem={noop}
+          onAddExclusion={noop}
+          onRemoveExclusion={noop}
+          onSaveAcceptance={noop}
+          onPublishClarity={async () => null}
+          onChangeProjectType={noop}
+        />
+      </ToastProvider>
+    );
+    expect(readyToLockHtml).toContain('bg-[var(--brand)] text-[var(--on-brand)] hover:bg-[var(--brand-hover)]');
+    expect(readyToLockHtml).toContain('Lock &amp; Defend Scope');
+
+    const lockedHtml = renderToStaticMarkup(
+      <ToastProvider>
+        <BriefSlideOverPanel
+          project={makeProject({ items: [makeItem('i1', 'CONFIRMED')], isLocked: true }, { status: 'locked' })}
+          isOpen={true}
+          activeTab="brief"
+          onTabChange={vi.fn()}
+          onOpen={vi.fn()}
+          onClose={vi.fn()}
+          changedIds={new Set()}
+          isDownloadingDocx={false}
+          isPublishingClarity={false}
+          onDownloadDocx={noop}
+          onOpenLockDialog={vi.fn()}
+          onSaveItemEdit={noop}
+          onDeleteItem={noop}
+          onAddExclusion={noop}
+          onRemoveExclusion={noop}
+          onSaveAcceptance={noop}
+          onPublishClarity={async () => null}
+          onChangeProjectType={noop}
+        />
+      </ToastProvider>
+    );
+    expect(lockedHtml).toContain('Download .docx');
+    expect(lockedHtml).toContain('Locked');
   });
 
   it('renders Create Change-Order Link visibly on locked Scope Creep Guard results for both OUT_OF_SCOPE and GREY_AREA clauses', () => {
@@ -426,5 +490,81 @@ describe('Zero-Chrome Walkthrough, Progressive Disclosure & Polling Backoff', ()
     );
     expect(cardHtml).toContain('Create Change-Order Link');
     expect(cardHtml).toContain('Copy Recommended Reply');
+  });
+
+  it('renders 4-tab WelcomeSetupModal, ClientPhoneSimulator, TOUR_STOPS, EXPLAIN_GLOSSARY, and collapsed OnboardingChecklistWidget', () => {
+    const welcomeHtml = renderToStaticMarkup(
+      <WelcomeSetupModal
+        isOpen={true}
+        initialLanguage="ta"
+        onSkip={vi.fn()}
+        onStartDemo={vi.fn()}
+        onStartOwnProject={vi.fn()}
+      />
+    );
+    expect(welcomeHtml).toContain('How BriefReady works');
+    expect(welcomeHtml).toContain('1. Messy Intake');
+    expect(welcomeHtml).toContain('2. Zero-Fabrication Brief');
+    expect(welcomeHtml).toContain('3. Client Clarity Link');
+    expect(welcomeHtml).toContain('4. Lock &amp; Scope Guard');
+    expect(welcomeHtml).toContain('Start 60-Second Guided Tour');
+    expect(welcomeHtml).toContain('EN');
+    expect(welcomeHtml).toContain('தமிழ்');
+    expect(welcomeHtml).toContain('हिन्दी');
+
+    const phoneWaitingHtml = renderToStaticMarkup(
+      <ClientPhoneSimulator
+        isOpen={true}
+        token="tok_sim_1"
+        isSubmitted={false}
+        onClose={vi.fn()}
+      />
+    );
+    expect(phoneWaitingHtml).toContain('src="/c/tok_sim_1"');
+    expect(phoneWaitingHtml).toContain('Waiting for client sign-off');
+
+    const phoneSyncedHtml = renderToStaticMarkup(
+      <ClientPhoneSimulator
+        isOpen={true}
+        token="tok_sim_1"
+        isSubmitted={true}
+        onClose={vi.fn()}
+      />
+    );
+    expect(phoneSyncedHtml).toContain('Signed &amp; synced!');
+
+    expect(TOUR_STOPS).toHaveLength(6);
+    expect(TOUR_STOPS[0]?.title).toBe('Evidence Intake Box');
+    expect(TOUR_STOPS[2]?.title).toBe('The Fabrication Firewall');
+    expect(Object.keys(EXPLAIN_GLOSSARY)).toEqual(
+      expect.arrayContaining([
+        'readiness',
+        'confirmed-scope',
+        'open-decisions',
+        'exclusions',
+        'clarity-link',
+        'scope-atlas',
+        'version-history',
+        'scope-guard',
+        'locked-baseline',
+        'brief-toggle',
+        'live-brief-link',
+        'change-order-link',
+      ])
+    );
+
+    const auditedProject = makeProject({ items: [makeItem('i1', 'CONFIRMED')] });
+    const collapsedChecklistHtml = renderToStaticMarkup(
+      <OnboardingChecklistWidget
+        project={auditedProject}
+        collapsed={true}
+        dismissed={false}
+        onToggleCollapse={vi.fn()}
+        onDismiss={vi.fn()}
+        onActionStep={vi.fn()}
+        onStartFreshProject={vi.fn()}
+      />
+    );
+    expect(collapsedChecklistHtml).toContain('Getting started · 1/4');
   });
 });

@@ -24,6 +24,7 @@ export interface WorkspaceHeaderProps {
   isBriefOpen: boolean;
   onToggleBrief: () => void;
   onRenameProject: (nextTitle: string) => Promise<void>;
+  isExplainMode?: boolean;
 }
 
 export function WorkspaceHeader({
@@ -33,6 +34,7 @@ export function WorkspaceHeader({
   isBriefOpen,
   onToggleBrief,
   onRenameProject,
+  isExplainMode = false,
 }: WorkspaceHeaderProps) {
   const [editing, setEditing] = useState(false);
   const [titleDraft, setTitleDraft] = useState(project.title);
@@ -136,12 +138,16 @@ export function WorkspaceHeader({
 
       <div className="flex shrink-0 items-center gap-2.5">
         {isLocked ? (
-          <span className="inline-flex h-9 items-center gap-1.5 rounded-full border px-3 font-mono text-[11.5px] font-semibold tier-confirmed">
+          <span
+            data-explain="locked-baseline"
+            className="inline-flex h-9 items-center gap-1.5 rounded-full border px-3 font-mono text-[11.5px] font-semibold tier-confirmed"
+          >
             <Lock className="h-3.5 w-3.5" aria-hidden="true" />
             Locked Baseline
           </span>
         ) : (
           <div
+            data-explain="readiness"
             title={formulaTooltip}
             className={`hidden h-9 cursor-help items-center gap-1.5 rounded-full border px-3.5 font-sans text-[13px] font-medium tabular-nums tracking-[-0.01em] md:inline-flex ${
               score >= 85
@@ -160,6 +166,7 @@ export function WorkspaceHeader({
 
         <button
           type="button"
+          data-explain="brief-toggle"
           onClick={onToggleBrief}
           aria-expanded={isBriefOpen}
           aria-controls="brief-artifact-panel"
@@ -178,7 +185,7 @@ export function WorkspaceHeader({
           <span>{isBriefOpen ? 'Hide Brief' : 'Brief'}</span>
         </button>
 
-        <WorkspaceGuidePopover project={project} />
+        <WorkspaceGuidePopover project={project} isExplainMode={isExplainMode} />
       </div>
     </header>
   );

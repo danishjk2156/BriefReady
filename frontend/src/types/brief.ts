@@ -601,6 +601,7 @@ export interface ProjectBriefData {
 export interface WorkspaceProject {
   id: string;
   userId?: string | null;
+  currentUserRole?: 'owner' | 'editor' | 'viewer';
   title: string;
   status: 'draft' | 'locked';
   version: number;
@@ -620,6 +621,7 @@ export interface ProjectSummary {
   id: string;
   title: string;
   status: 'draft' | 'locked';
+  role?: 'owner' | 'editor' | 'viewer';
   version: number;
   outputLanguage: ClarityLanguage;
   readinessScore: number;
@@ -646,7 +648,18 @@ export interface AuthUser {
   id: string;
   email: string;
   name: string;
+  tokenVersion?: number;
   createdAt?: string;
+}
+
+export interface AuthSessionInfo {
+  id: string;
+  userId: string;
+  userAgent: string | null;
+  ipAddress: string | null;
+  expiresAt: string;
+  revokedAt: string | null;
+  createdAt: string;
 }
 
 export interface AuthResponse {
@@ -679,7 +692,7 @@ export interface ProjectCollaborator {
   userId: string;
   name: string;
   email: string;
-  role: 'owner' | 'editor';
+  role: 'owner' | 'editor' | 'viewer';
   joinedAt: string;
 }
 

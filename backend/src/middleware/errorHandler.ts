@@ -80,12 +80,21 @@ export function errorHandler(
     return;
   }
 
+  console.error('[ErrorHandler] 500:', err);
+
+  const rawErrorMessage =
+    err instanceof Error
+      ? err.message.trim() ||
+        (Array.isArray((err as { errors?: unknown[] }).errors) &&
+        (err as { errors?: unknown[] }).errors!.length > 0
+          ? String((err as { errors?: unknown[] }).errors![0])
+          : err.name)
+      : 'Unknown internal error.';
+
   const message =
     env.NODE_ENV === 'production'
       ? 'An unexpected internal error occurred.'
-      : err instanceof Error
-        ? err.message
-        : 'Unknown internal error.';
+      : rawErrorMessage || 'Unknown internal error.';
 
   res.status(500).json({
     error: {

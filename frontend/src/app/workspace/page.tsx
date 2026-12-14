@@ -15,6 +15,7 @@ import {
   MessageSquareWarning,
   Plus,
 } from 'lucide-react';
+import { useAuth } from '@/components/auth/AuthProvider';
 import { BrandMark } from '@/components/ui/BrandMark';
 import { Button } from '@/components/ui/Button';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
@@ -116,12 +117,14 @@ function ScopeAtlasMiniIllustration() {
 
 export default function WorkspaceDashboardPage() {
   const router = useRouter();
+  const { user, isLoading: isAuthLoading, openAuthModal, logout } = useAuth();
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (isAuthLoading) return;
     let cancelled = false;
     setIsLoading(true);
     setLoadError(null);
@@ -142,7 +145,7 @@ export default function WorkspaceDashboardPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [user?.id, isAuthLoading]);
 
   const handleCreateProject = async (title = 'Untitled Scope Brief', starterPrompt?: string) => {
     setIsCreating(true);
@@ -200,6 +203,27 @@ export default function WorkspaceDashboardPage() {
               <Box className="h-3.5 w-3.5 text-[var(--brand)]" aria-hidden="true" />
               3D Scope Atlas
             </Link>
+            {user ? (
+              <button
+                type="button"
+                onClick={async () => {
+                  await logout();
+                  setProjects([]);
+                }}
+                title={`Signed in as ${user.email}`}
+                className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-[var(--border)] bg-[var(--bg-canvas)] px-3 text-xs font-semibold text-[var(--text-secondary)] transition-colors hover:border-[var(--brand)] hover:text-[var(--text-primary)]"
+              >
+                <span>{user.name} · Sign out</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openAuthModal('login', () => router.refresh())}
+                className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-[var(--border)] bg-[var(--bg-canvas)] px-3 text-xs font-semibold text-[var(--text-secondary)] transition-colors hover:border-[var(--brand)] hover:text-[var(--text-primary)]"
+              >
+                <span>Sign in</span>
+              </button>
+            )}
             <ThemeToggle />
             <Button
               size="sm"

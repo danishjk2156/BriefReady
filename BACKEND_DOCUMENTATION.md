@@ -77,7 +77,7 @@ backend/
         ├── attachment.service.ts        # PDF / DOCX / TXT / Vision OCR with unverified fallback
         ├── auditStream.service.ts       # Streaming audit prompt, verifier & MISSING synthesis
         ├── auth.service.ts              # scrypt registration/login, guest project migration
-        ├── continuousChat.service.ts    # Intent router + 3-mode brief patch / scope guard
+        ├── continuousChat.service.ts    # Context-aware intent router (incl. version/diff chat_qa), 3-mode brief patch (with recent URL scan forwarding & stale formattedDocument invalidation) & scope guard
         ├── docxExport.service.ts        # Real binary .docx generator + Change-Order Addendum
         ├── clarityLink.service.ts       # Multi-round Clarity & Change-Order prep, history & sync
         ├── clarityTranslation.service.ts# EN/TA/HI translation

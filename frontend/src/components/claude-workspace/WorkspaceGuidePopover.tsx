@@ -2,14 +2,18 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, HelpCircle } from 'lucide-react';
+import { Check, HelpCircle, Sparkles } from 'lucide-react';
 import { readHoverTipsHidden, writeHoverTipsHidden } from '@/components/ui/ActionPopover';
+import { resetOnboardingState } from '@/lib/onboardingState';
 import type { WorkspaceProject } from '@/types/brief';
-import { SAMPLE_BAKERY_BRIEF } from './ChatCanvas';
 import { writeTipsMuted } from './GuidanceBeacon';
 
 export interface WorkspaceGuidePopoverProps {
   project: WorkspaceProject;
+  isExplainMode?: boolean;
+  onReplayOnboarding?: () => void;
+  onStartInteractiveDemo?: () => void;
+  onToggleExplainMode?: () => void;
 }
 
 function getCurrentStepNumber(project: WorkspaceProject): 1 | 2 | 3 | 4 {
@@ -30,7 +34,13 @@ const STEPS = [
   { num: 4 as const, label: '4. Defend with Scope Creep Guard' },
 ];
 
-export function WorkspaceGuidePopover({ project }: WorkspaceGuidePopoverProps) {
+export function WorkspaceGuidePopover({
+  project,
+  isExplainMode = false,
+  onReplayOnboarding,
+  onStartInteractiveDemo,
+  onToggleExplainMode,
+}: WorkspaceGuidePopoverProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [hoverHidden, setHoverHidden] = useState(false);
   const [coords, setCoords] = useState({ top: 56, left: 12 });
@@ -86,7 +96,7 @@ export function WorkspaceGuidePopover({ project }: WorkspaceGuidePopoverProps) {
           setIsOpen((v) => !v);
         }}
         className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] border transition-colors ${
-          isOpen
+          isOpen || isExplainMode
             ? 'border-[var(--brand)] bg-[var(--brand-soft)] text-[var(--brand)]'
             : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
         }`}
@@ -142,29 +152,52 @@ export function WorkspaceGuidePopover({ project }: WorkspaceGuidePopoverProps) {
                 <button
                   type="button"
                   onClick={() => {
-                    window.dispatchEvent(
-                      new CustomEvent('briefready:fill-composer', {
-                        detail: { text: SAMPLE_BAKERY_BRIEF },
-                      })
-                    );
+                    if (onToggleExplainMode) {
+                      onToggleExplainMode();
+                    } else {
+                      window.dispatchEvent(new CustomEvent('briefready:toggle-explain'));
+                    }
                     setIsOpen(false);
                   }}
-                  className="flex h-7 w-full items-center justify-center rounded-lg bg-[var(--brand)] px-2.5 font-sans text-[11.5px] font-semibold text-[var(--on-brand)] transition-colors hover:bg-[var(--brand-hover)]"
+                  className="flex h-7 w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--brand)] px-2.5 font-sans text-[11.5px] font-semibold text-[var(--on-brand)] transition-colors hover:bg-[var(--brand-hover)]"
                 >
-                  Fill sample bakery brief
+                  <Sparkles className="h-3 w-3" aria-hidden="true" />
+                  <span>{isExplainMode ? 'Exit Explain Mode' : 'Explain this screen (X-Ray pins)'}</span>
                 </button>
 
-                <div className="flex items-center justify-between gap-2 pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      writeTipsMuted(false);
-                      setIsOpen(false);
-                    }}
-                    className="font-sans text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--brand)]"
-                  >
-                    Replay tips
-                  </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onStartInteractiveDemo) {
+                      onStartInteractiveDemo();
+                    } else {
+                      window.dispatchEvent(new CustomEvent('briefready:start-demo'));
+                    }
+                    setIsOpen(false);
+                  }}
+                  className="flex h-7 w-full items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 font-sans text-[11.5px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--brand)] hover:text-[var(--brand)]"
+                >
+                  Start 60-second guided tour
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetOnboardingState();
+                    writeTipsMuted(false);
+                    if (onReplayOnboarding) {
+                      onReplayOnboarding();
+                    } else {
+                      window.dispatchEvent(new CustomEvent('briefready:replay-onboarding'));
+                    }
+                    setIsOpen(false);
+                  }}
+                  className="flex h-7 w-full items-center justify-center rounded-lg border border-[var(--border)] bg-transparent px-2.5 font-sans text-[11.5px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                >
+                  Replay welcome overview
+                </button>
+
+                <div className="flex items-center justify-end gap-2 pt-0.5">
                   <button
                     type="button"
                     onClick={() => {

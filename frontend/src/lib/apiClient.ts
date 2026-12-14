@@ -5,6 +5,7 @@ import type {
   AuditRequestPayload,
   AuthMeResponse,
   AuthResponse,
+  AuthSessionInfo,
   AuthUser,
   BackendHealthResponse,
   BriefDetail,
@@ -61,16 +62,33 @@ export function clearStoredAuthToken(): void {
   }
 }
 
+function clearStoredSessionToken(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(SESSION_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors in private browsing or restricted WebViews.
+  }
+}
+
 function persistSessionToken(response: Response): void {
   if (typeof window === 'undefined') return;
   try {
     const sessionToken = response.headers.get(SESSION_HEADER_NAME);
-    if (sessionToken && sessionToken.trim().length > 0) {
-      window.localStorage.setItem(SESSION_STORAGE_KEY, sessionToken.trim());
+    if (sessionToken !== null) {
+      if (sessionToken.trim().length > 0) {
+        window.localStorage.setItem(SESSION_STORAGE_KEY, sessionToken.trim());
+      } else {
+        window.localStorage.removeItem(SESSION_STORAGE_KEY);
+      }
     }
     const authToken = response.headers.get(AUTH_HEADER_NAME);
-    if (authToken && authToken.trim().length > 0) {
-      window.localStorage.setItem(AUTH_STORAGE_KEY, authToken.trim());
+    if (authToken !== null) {
+      if (authToken.trim().length > 0) {
+        window.localStorage.setItem(AUTH_STORAGE_KEY, authToken.trim());
+      } else {
+        window.localStorage.removeItem(AUTH_STORAGE_KEY);
+      }
     }
   } catch {
     // Ignore storage errors in private browsing or restricted WebViews.
@@ -132,15 +150,22 @@ export class ApiError extends Error {
 function extractErrorMessage(data: unknown, fallback: string): { message: string; code?: string } {
   if (!data || typeof data !== 'object') return { message: fallback };
   const record = data as Record<string, unknown>;
-  if (typeof record.error === 'string') return { message: record.error };
+  if (typeof record.error === 'string' && record.error.trim()) {
+    return { message: record.error.trim() };
+  }
   if (record.error && typeof record.error === 'object') {
     const nested = record.error as Record<string, unknown>;
     return {
-      message: typeof nested.message === 'string' ? nested.message : fallback,
+      message:
+        typeof nested.message === 'string' && nested.message.trim()
+          ? nested.message.trim()
+          : fallback,
       code: typeof nested.code === 'string' ? nested.code : undefined,
     };
   }
-  if (typeof record.message === 'string') return { message: record.message };
+  if (typeof record.message === 'string' && record.message.trim()) {
+    return { message: record.message.trim() };
+  }
   return { message: fallback };
 }
 
@@ -255,6 +280,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       details = data;
     } catch {
       // ignore non-json error bodies
+    }
+
+    if (response.status === 401 && code === 'AUTH_REQUIRED') {
+      clearStoredAuthToken();
     }
 
     throw new ApiError(
@@ -836,11 +865,15 @@ export const apiClient = {
   },
 
   createCollaboratorInvite(
-    projectId: string
-  ): Promise<{ token: string; url: string; expiresAt: string }> {
-    return request<{ token: string; url: string; expiresAt: string }>(
+    projectId: string,
+    role: 'editor' | 'viewer' = 'editor'
+  ): Promise<{ token: string; url: string; expiresAt: string; role?: 'editor' | 'viewer' }> {
+    return request<{ token: string; url: string; expiresAt: string; role?: 'editor' | 'viewer' }>(
       `/projects/${encodeURIComponent(projectId)}/collaborators/invite`,
-      { method: 'POST' }
+      {
+        method: 'POST',
+        body: JSON.stringify({ role }),
+      }
     );
   },
 
@@ -884,7 +917,31 @@ export const apiClient = {
       await request<void>('/auth/logout', { method: 'POST' });
     } finally {
       clearStoredAuthToken();
+      clearStoredSessionToken();
     }
+  },
+
+  async logoutAll(): Promise<void> {
+    try {
+      await request<void>('/auth/logout-all', { method: 'POST' });
+    } finally {
+      clearStoredAuthToken();
+      clearStoredSessionToken();
+    }
+  },
+
+  changePassword(currentPassword: string, newPassword: string): Promise<{ ok: boolean; tokenVersion?: number }> {
+    return request<{ ok: boolean; tokenVersion?: number }>('/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+  },
+
+  listSessions(): Promise<{ sessions: AuthSessionInfo[]; currentSessionId: string | null }> {
+    return request<{ sessions: AuthSessionInfo[]; currentSessionId: string | null }>('/auth/sessions', {
+      method: 'GET',
+      cache: 'no-store',
+    });
   },
 
   async getMe(): Promise<AuthUser | null> {

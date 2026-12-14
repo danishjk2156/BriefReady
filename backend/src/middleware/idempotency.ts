@@ -11,12 +11,101 @@ interface IdempotencyRecord {
 }
 
 const inMemoryStore = new Map<string, IdempotencyRecord>();
+let pgUnavailableFallback = false;
+
+function isPgConnectionError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = (err as { code?: string }).code;
+  if (
+    code === 'ECONNREFUSED' ||
+    code === 'ENOTFOUND' ||
+    code === 'ETIMEDOUT' ||
+    code === 'ECONNRESET' ||
+    code === '57P03'
+  ) {
+    return true;
+  }
+  const nested = (err as { errors?: unknown[] }).errors;
+  return Array.isArray(nested) && nested.some((e) => isPgConnectionError(e));
+}
 
 function shouldUsePostgresIdempotency(): boolean {
   return (
+    !pgUnavailableFallback &&
     process.env.NODE_ENV !== 'test' &&
     Boolean(process.env.DATABASE_URL || process.env.PGDATABASE)
   );
+}
+
+function handleInMemoryIdempotency(
+  res: Response,
+  next: NextFunction,
+  params: { idempotencyKey: string; scope: string; requestHash: string }
+): void {
+  const { idempotencyKey, scope, requestHash } = params;
+  const mapKey = `${scope}::${idempotencyKey}`;
+  const existing = inMemoryStore.get(mapKey);
+  const now = Date.now();
+  if (existing && existing.expiresAtMs > now) {
+    if (existing.requestHash !== requestHash) {
+      res.status(422).json({
+        error: {
+          code: 'IDEMPOTENCY_KEY_REUSED',
+          message: 'Idempotency-Key was reused with a different request payload.',
+          details: null
+        }
+      });
+      return;
+    }
+    if (existing.status === 'IN_PROGRESS') {
+      res.status(409).json({
+        error: {
+          code: 'REQUEST_IN_PROGRESS',
+          message: 'A request with this Idempotency-Key is currently in progress.',
+          details: null
+        }
+      });
+      return;
+    }
+    res.status(existing.responseCode ?? 200).json(existing.responseBody);
+    return;
+  }
+
+  inMemoryStore.set(mapKey, {
+    requestHash,
+    status: 'IN_PROGRESS',
+    responseCode: null,
+    responseBody: null,
+    expiresAtMs: now + 24 * 60 * 60 * 1000
+  });
+
+  const originalJson = res.json.bind(res);
+  let finalized = false;
+  res.json = ((body: unknown) => {
+    if (!finalized) {
+      finalized = true;
+      if (res.statusCode < 500) {
+        inMemoryStore.set(mapKey, {
+          requestHash,
+          status: 'COMPLETED',
+          responseCode: res.statusCode,
+          responseBody: body,
+          expiresAtMs: Date.now() + 24 * 60 * 60 * 1000
+        });
+      } else {
+        inMemoryStore.delete(mapKey);
+      }
+    }
+    return originalJson(body);
+  }) as Response['json'];
+
+  res.on('close', () => {
+    if (!finalized) {
+      inMemoryStore.delete(mapKey);
+    }
+  });
+
+  next();
 }
 
 function stableHash(body: unknown): string {
@@ -42,69 +131,7 @@ export function createIdempotencyMiddleware(scopePrefix?: string): RequestHandle
     const usePg = shouldUsePostgresIdempotency();
 
     if (!usePg) {
-      const mapKey = `${scope}::${idempotencyKey}`;
-      const existing = inMemoryStore.get(mapKey);
-      const now = Date.now();
-      if (existing && existing.expiresAtMs > now) {
-        if (existing.requestHash !== requestHash) {
-          res.status(422).json({
-            error: {
-              code: 'IDEMPOTENCY_KEY_REUSED',
-              message: 'Idempotency-Key was reused with a different request payload.',
-              details: null
-            }
-          });
-          return;
-        }
-        if (existing.status === 'IN_PROGRESS') {
-          res.status(409).json({
-            error: {
-              code: 'REQUEST_IN_PROGRESS',
-              message: 'A request with this Idempotency-Key is currently in progress.',
-              details: null
-            }
-          });
-          return;
-        }
-        res.status(existing.responseCode ?? 200).json(existing.responseBody);
-        return;
-      }
-
-      inMemoryStore.set(mapKey, {
-        requestHash,
-        status: 'IN_PROGRESS',
-        responseCode: null,
-        responseBody: null,
-        expiresAtMs: now + 24 * 60 * 60 * 1000
-      });
-
-      const originalJson = res.json.bind(res);
-      let finalized = false;
-      res.json = ((body: unknown) => {
-        if (!finalized) {
-          finalized = true;
-          if (res.statusCode < 500) {
-            inMemoryStore.set(mapKey, {
-              requestHash,
-              status: 'COMPLETED',
-              responseCode: res.statusCode,
-              responseBody: body,
-              expiresAtMs: Date.now() + 24 * 60 * 60 * 1000
-            });
-          } else {
-            inMemoryStore.delete(mapKey);
-          }
-        }
-        return originalJson(body);
-      }) as Response['json'];
-
-      res.on('close', () => {
-        if (!finalized) {
-          inMemoryStore.delete(mapKey);
-        }
-      });
-
-      next();
+      handleInMemoryIdempotency(res, next, { idempotencyKey, scope, requestHash });
       return;
     }
 
@@ -233,6 +260,16 @@ export function createIdempotencyMiddleware(scopePrefix?: string): RequestHandle
 
       next();
     } catch (err) {
+      if (isPgConnectionError(err)) {
+        if (!pgUnavailableFallback) {
+          pgUnavailableFallback = true;
+          console.warn(
+            '[Idempotency] PostgreSQL unavailable, falling back to in-memory idempotency store.'
+          );
+        }
+        handleInMemoryIdempotency(res, next, { idempotencyKey, scope, requestHash });
+        return;
+      }
       next(err);
     }
   };

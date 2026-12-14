@@ -91,6 +91,7 @@ export function ClarifyEditorTab({
   const [copiedHistoryToken, setCopiedHistoryToken] = useState<string | null>(null);
 
   const isLocked = project.status === 'locked' || Boolean(project.briefData.isLocked);
+  const isViewer = project.currentUserRole === 'viewer';
   const activeLink = project.activeClarityLink;
 
   const refreshHistory = useCallback(async () => {
@@ -333,7 +334,7 @@ export function ClarifyEditorTab({
             Review one decision at a time with source evidence, propose a draft, or publish a Clarity Link.
           </p>
         </div>
-        {!isLocked && questions.length > 0 ? (
+        {!isLocked && !isViewer && questions.length > 0 ? (
           <Button
             variant="appPrimary"
             size="md"
@@ -691,7 +692,7 @@ export function ClarifyEditorTab({
                     ) : null}
 
                     <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                      {item.status === 'ACTIVE' ? (
+                      {!isViewer && item.status === 'ACTIVE' ? (
                         <>
                           <button
                             type="button"

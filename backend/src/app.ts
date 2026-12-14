@@ -2,6 +2,7 @@ import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express, { type Express, type RequestHandler } from 'express';
 import { env } from './config/env.js';
+import { attachIdentity } from './middleware/auth.middleware.js';
 import { AppError, errorHandler } from './middleware/errorHandler.js';
 import { createAttachmentsRouter } from './routes/attachments.routes.js';
 import { createAuthRouter } from './routes/auth.routes.js';
@@ -69,6 +70,7 @@ export function createApp(deps: AppDependencies = {}): Express {
   );
   app.use(cookieParser());
   app.use(express.json({ limit: '1mb' }));
+  app.use(attachIdentity(deps.userRepo));
 
   const healthHandler = (_req: express.Request, res: express.Response) => {
     res.status(200).json({

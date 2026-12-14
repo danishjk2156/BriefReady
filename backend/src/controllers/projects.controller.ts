@@ -119,12 +119,16 @@ export function createProjectsController(deps: ProjectsControllerDeps) {
 
     getProject: async (req: Request, res: Response): Promise<void> => {
       const projectId = String(req.params.projectId ?? '');
-      const record = await deps.projectRepo.getProjectWithOwner(projectId);
+      const access = req.projectAccess;
+      const record = access?.record ?? (await deps.projectRepo.getProjectWithOwner(projectId));
       if (!record) {
         throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
       }
-      assertSessionOwner(req, record.sessionId, record.userId, record.collaboratorUserIds);
-      res.status(200).json(record.project);
+      if (!access) {
+        assertSessionOwner(req, record.sessionId, record.userId, record.collaboratorUserIds);
+      }
+      const role = access?.role === 'guest_owner' ? 'owner' : (access?.role ?? 'owner');
+      res.status(200).json({ ...record.project, currentUserRole: role });
     },
 
     patchProject: async (req: Request, res: Response): Promise<void> => {
@@ -231,6 +235,10 @@ export function createProjectsController(deps: ProjectsControllerDeps) {
             type: result.artifactType,
             questionIds: result.questionIds,
             intent: result.intent,
+            ...(result.route ? { route: result.route } : {}),
+            ...(typeof result.routeConfidence === 'number'
+              ? { routeConfidence: result.routeConfidence }
+              : {}),
             didUpdateBrief: result.didUpdateBrief,
             classification: result.classification,
             scopeCheck: result.scopeCheck,
@@ -558,7 +566,9 @@ export function createProjectsController(deps: ProjectsControllerDeps) {
       if (!deps.projectRepo.createCollaboratorInvite) {
         throw new AppError(501, 'NOT_IMPLEMENTED', 'Collaborator invites not supported.');
       }
-      const invite = await deps.projectRepo.createCollaboratorInvite(projectId, owner, 7);
+      const rawRole = (req.body as { role?: unknown } | undefined)?.role;
+      const role: 'editor' | 'viewer' = rawRole === 'viewer' ? 'viewer' : 'editor';
+      const invite = await deps.projectRepo.createCollaboratorInvite(projectId, owner, 7, role);
       res.status(201).json(invite);
     },
 

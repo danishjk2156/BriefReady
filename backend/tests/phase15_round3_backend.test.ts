@@ -216,4 +216,50 @@ describe('Phase 15: Round 3 backend features (versions, change orders, auth + mi
     expect(meRes.status).toBe(200);
     expect(meRes.body.user.name).toBe('Danish');
   });
+
+  it('isolates projects across logout and switching to a different account in the same browser', async () => {
+    const projectRepo = new InMemoryProjectRepository();
+    const userRepo = new InMemoryUserRepository();
+    const app = createApp({ projectRepo, userRepo, streamingRunner: createStubRunner() });
+
+    const browser = request.agent(app);
+
+    // 1. User A registers and creates a project in Browser Session S
+    const regA = await browser.post('/api/auth/register').send({
+      email: 'usera@briefready.dev',
+      password: 'password123',
+      name: 'User A'
+    });
+    expect(regA.status).toBe(201);
+
+    const createA = await browser.post('/api/projects').send({ title: 'User A Secret Brief' });
+    expect(createA.status).toBe(201);
+
+    const listA = await browser.get('/api/projects');
+    expect(listA.status).toBe(200);
+    expect(listA.body.projects).toHaveLength(1);
+    expect(listA.body.projects[0].title).toBe('User A Secret Brief');
+
+    // 2. User A logs out -> GET /api/projects returns [] and clears session transport
+    const logoutRes = await browser.post('/api/auth/logout');
+    expect(logoutRes.status).toBe(200);
+    expect(logoutRes.headers['x-briefready-auth']).toBe('');
+    expect(logoutRes.headers['x-briefready-session']).toBe('');
+
+    const listAfterLogout = await browser.get('/api/projects');
+    expect(listAfterLogout.status).toBe(200);
+    expect(listAfterLogout.body.projects).toEqual([]);
+
+    // 3. User B registers on the same browser -> GET /api/projects returns []
+    const regB = await browser.post('/api/auth/register').send({
+      email: 'userb@briefready.dev',
+      password: 'password123',
+      name: 'User B'
+    });
+    expect(regB.status).toBe(201);
+
+    const listB = await browser.get('/api/projects');
+    expect(listB.status).toBe(200);
+    expect(listB.body.projects).toEqual([]);
+  });
 });

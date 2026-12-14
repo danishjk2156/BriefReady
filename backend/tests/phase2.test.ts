@@ -4,6 +4,12 @@ import { createApp } from '../src/app.js';
 import { AdaptionResponsesClient } from '../src/services/adaptionClient.js';
 import { SarvamSpeechClient } from '../src/services/sarvamSpeech.service.js';
 
+async function createSessionAgent(app: ReturnType<typeof createApp>) {
+  const agent = request.agent(app);
+  await agent.post('/api/projects').send({ title: 'Session Init' });
+  return agent;
+}
+
 describe('Phase 2 — Sarvam AI STT (/api/speech/transcribe)', () => {
   it('forwards audio + allowed locale (en-IN | ta-IN | hi-IN) to Sarvam saaras:v4 and returns transcript + detectedLanguage', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
@@ -25,8 +31,9 @@ describe('Phase 2 — Sarvam AI STT (/api/speech/transcribe)', () => {
     });
 
     const app = createApp({ speechProvider: speechClient });
+    const agent = await createSessionAgent(app);
 
-    const res = await request(app)
+    const res = await agent
       .post('/api/speech/transcribe')
       .field('languageCode', 'ta-IN')
       .attach('audio', Buffer.from('fake-audio-bytes'), {
@@ -59,8 +66,9 @@ describe('Phase 2 — Sarvam AI STT (/api/speech/transcribe)', () => {
       durationInspector: async () => 75
     });
     const app = createApp({ speechProvider: speechClient });
+    const agent = await createSessionAgent(app);
 
-    const badLocale = await request(app)
+    const badLocale = await agent
       .post('/api/speech/transcribe')
       .field('languageCode', 'fr-FR')
       .attach('audio', Buffer.from('fake-audio'), {
@@ -70,7 +78,7 @@ describe('Phase 2 — Sarvam AI STT (/api/speech/transcribe)', () => {
     expect(badLocale.status).toBe(400);
     expect(badLocale.body.error.code).toBe('VALIDATION_ERROR');
 
-    const tooLong = await request(app)
+    const tooLong = await agent
       .post('/api/speech/transcribe')
       .field('languageCode', 'hi-IN')
       .attach('audio', Buffer.from('fake-audio'), {
@@ -106,8 +114,9 @@ describe('Phase 2 — Attachment Extraction (/api/attachments/extract)', () => {
         visionOcr: adaptionVision
       }
     });
+    const agent = await createSessionAgent(app);
 
-    const txtRes = await request(app)
+    const txtRes = await agent
       .post('/api/attachments/extract')
       .attach('file', Buffer.from('  Client notes in plain text  '), {
         filename: 'notes.txt',
@@ -119,7 +128,7 @@ describe('Phase 2 — Attachment Extraction (/api/attachments/extract)', () => {
       sourceType: 'txt'
     });
 
-    const pdfRes = await request(app)
+    const pdfRes = await agent
       .post('/api/attachments/extract')
       .attach('file', Buffer.from('%PDF-1.4 fake'), {
         filename: 'brief.pdf',
@@ -131,7 +140,7 @@ describe('Phase 2 — Attachment Extraction (/api/attachments/extract)', () => {
       sourceType: 'pdf'
     });
 
-    const docxRes = await request(app)
+    const docxRes = await agent
       .post('/api/attachments/extract')
       .attach('file', Buffer.from('PK fake docx'), {
         filename: 'scope.docx',
@@ -144,7 +153,7 @@ describe('Phase 2 — Attachment Extraction (/api/attachments/extract)', () => {
       sourceType: 'docx'
     });
 
-    const imgRes = await request(app)
+    const imgRes = await agent
       .post('/api/attachments/extract')
       .attach('file', Buffer.from('fake-png-bytes'), {
         filename: 'screenshot.png',
@@ -168,8 +177,9 @@ describe('Phase 2 — Attachment Extraction (/api/attachments/extract)', () => {
 
   it('supports up to 3 files (multi), rejects 4 files, and rejects unsupported types', async () => {
     const app = createApp();
+    const agent = await createSessionAgent(app);
 
-    const multiRes = await request(app)
+    const multiRes = await agent
       .post('/api/attachments/extract')
       .attach('files', Buffer.from('First'), 'one.txt')
       .attach('files', Buffer.from('Second'), 'two.txt');
@@ -178,7 +188,7 @@ describe('Phase 2 — Attachment Extraction (/api/attachments/extract)', () => {
     expect(multiRes.body.extractedText).toContain('First');
     expect(multiRes.body.extractedText).toContain('Second');
 
-    const fourFilesRes = await request(app)
+    const fourFilesRes = await agent
       .post('/api/attachments/extract')
       .attach('files', Buffer.from('1'), '1.txt')
       .attach('files', Buffer.from('2'), '2.txt')
@@ -187,7 +197,7 @@ describe('Phase 2 — Attachment Extraction (/api/attachments/extract)', () => {
     expect(fourFilesRes.status).toBe(400);
     expect(fourFilesRes.body.error.code).toBe('TOO_MANY_FILES');
 
-    const badExtRes = await request(app)
+    const badExtRes = await agent
       .post('/api/attachments/extract')
       .attach('file', Buffer.from('MZ'), 'malware.exe');
     expect(badExtRes.status).toBe(400);

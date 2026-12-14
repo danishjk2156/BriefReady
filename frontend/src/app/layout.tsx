@@ -6,6 +6,7 @@ import {
   Noto_Sans_Devanagari,
   Noto_Sans_Tamil,
 } from 'next/font/google';
+import { AuthProvider } from '@/components/auth/AuthProvider';
 import { AppShell } from '@/components/ui/AppShell';
 import { ThemeProvider } from '@/components/ui/ThemeProvider';
 import { ToastProvider } from '@/components/ui/Toast';
@@ -74,7 +75,9 @@ export default function RootLayout({
       <body className="font-sans antialiased">
         <ThemeProvider>
           <ToastProvider>
-            <AppShell>{children}</AppShell>
+            <AuthProvider>
+              <AppShell>{children}</AppShell>
+            </AuthProvider>
           </ToastProvider>
         </ThemeProvider>
       </body>

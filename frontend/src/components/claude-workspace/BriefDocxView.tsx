@@ -138,7 +138,7 @@ export function BriefDocxView({
             </p>
           </section>
 
-          <section>
+          <section data-tour="confirmed-quote" data-explain="confirmed-scope">
             <h2 className="font-editorial text-xl font-medium text-[var(--text-primary)] mb-3">
               2. Confirmed Scope
             </h2>
@@ -230,7 +230,7 @@ export function BriefDocxView({
             )}
           </section>
 
-          <section>
+          <section data-explain="exclusions">
             <h2 className="font-editorial text-xl font-medium text-[var(--text-primary)] mb-3">
               4. Explicit Exclusions
             </h2>
@@ -248,7 +248,7 @@ export function BriefDocxView({
           </section>
 
           {formatted.remainingOpenDecisions.length > 0 ? (
-            <section>
+            <section data-tour="open-decisions" data-explain="open-decisions">
               <h2 className="font-editorial text-xl font-medium text-[var(--text-primary)] mb-3">
                 5. Remaining Open Decisions
               </h2>
@@ -305,7 +305,7 @@ export function BriefDocxView({
       </section>
 
       {/* 2. Confirmed Scope */}
-      <section className="mt-8">
+      <section data-tour="confirmed-quote" data-explain="confirmed-scope" className="mt-8">
         <h2 className="font-editorial text-xl font-medium text-[var(--text-primary)] mb-3">
           2. Confirmed Scope
         </h2>
@@ -438,7 +438,7 @@ export function BriefDocxView({
       ) : null}
 
       {/* 3. Open Decisions */}
-      <section className="mt-8">
+      <section data-tour="open-decisions" data-explain="open-decisions" className="mt-8">
         <h2 className="font-editorial text-xl font-medium text-[var(--text-primary)] mb-3">
           3. Open Decisions
         </h2>

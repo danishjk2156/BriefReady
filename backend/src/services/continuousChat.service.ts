@@ -56,6 +56,13 @@ import {
   type UrlReaderOptions,
   type UrlReferenceArtifact
 } from './urlReader.service.js';
+import {
+  GREETING_ACK_REGEX,
+  routeWorkspaceMessage,
+  type ChatIntent,
+  type SemanticChatRoute
+} from './intentRouter.service.js';
+export type { ChatIntent, SemanticChatRoute };
 
 export const draftPatchOutputSchema = z.object({
   classification: z.enum([
@@ -525,27 +532,6 @@ function enforceReferenceBoundariesAndDeduplicate(
   };
 }
 
-export type ChatIntent = 'chat_qa' | 'brief_update' | 'scope_guard';
-
-const GREETING_ACK_REGEX =
-  /^(?:(?:hi+|hello+|hey+|helo+)(?:\s+there)?|yo|sup|hiya|good\s+(?:morning|afternoon|evening)|thanks?(?:\s+you)?|thx|ok(?:ay)?|got\s+it|cool|great|awesome|sounds\s+good|sure|nice|bye|goodbye)[!.?,\s]*$/i;
-
-const META_ABOUT_APP_REGEX =
-  /^(?:how\s+does\s+(?:this|briefready)\s+work|what\s+(?:can|does)\s+(?:this|briefready|you)\s+do|who\s+are\s+you|help)\b[?!.\s]*$/i;
-
-const WHATSAPP_EMAIL_PASTE_REGEX =
-  /\[\d{1,2}:\d{2}(?:\s*(?:AM|PM))?\]|\d{1,2}\/\d{1,2}\/\d{2,4},?\s+\d{1,2}:\d{2}|\b\d{1,2}:\d{2}\s*(?:AM|PM)\s*[-–]\s*[^:\n]+:|^(?:from|to|subject|sent|dear|hi\s+[a-z]+,|client\s*:|customer\s*:)/im;
-
-const QA_QUESTION_START_REGEX =
-  /^(?:what(?:'s|\s+is|\s+are|\s+did|\s+was|\s+should)?|why(?:'s|\s+is|\s+are)?|how(?:\s+should|\s+do|\s+can|\s+much|\s+many)?|who|when|which|where|is\s+there|are\s+there|do\s+we|did\s+we|can\s+you|could\s+you|would\s+you|please\s+(?:summarize|explain|list|tell|show|help)|summarize|explain|list\s+the|tell\s+me|show\s+me|help\s+me)\b/i;
-
-const BRIEF_EDIT_COMMAND_REGEX =
-  /^(?:please\s+)?(?:exclude|remove|delete|drop|add|set|shift|move|change|update|rename)\b/i;
-
-const INTENT_CLASSIFIER_SCHEMA = z.object({
-  intent: z.enum(['chat_qa', 'brief_update', 'scope_guard'])
-});
-
 export async function classifyMessageIntent(input: {
   content: string;
   project: WorkspaceProject;
@@ -555,124 +541,8 @@ export async function classifyMessageIntent(input: {
   useLlm?: boolean;
   recentMessages?: WorkspaceMessage[];
 }): Promise<ChatIntent> {
-  const { content, project, sourceType, applyChangeOrder, runner, useLlm } = input;
-  const isLocked = project.status === 'locked' || Boolean(project.briefData.isLocked);
-
-  if (applyChangeOrder) {
-    return isLocked ? 'scope_guard' : 'brief_update';
-  }
-  if (sourceType === 'ocr' || sourceType === 'dictate') {
-    return isLocked ? 'scope_guard' : 'brief_update';
-  }
-
-  const trimmed = content.trim();
-  if (GREETING_ACK_REGEX.test(trimmed)) {
-    return 'chat_qa';
-  }
-
-  if (
-    !isLocked &&
-    /\b(?:generate|create|make|send|build|prepare|publish)\b.*\bclarity\s*link\b|\bclarity\s*link\b.*\b(?:above|accept|criteria|question|blocker)/i.test(
-      trimmed
-    )
-  ) {
-    return 'chat_qa';
-  }
-
-  // Empty project: default every non-greeting / non-meta-question message to initial_audit (brief_update)
-  // so short/vague client requests ("make a website", "make a beautiful website", "build an app")
-  // immediately populate Confirmed Scope + Open Decisions instead of falling into chat_qa.
-  if (project.briefData.items.length === 0) {
-    if (META_ABOUT_APP_REGEX.test(trimmed)) {
-      return 'chat_qa';
-    }
-    return isLocked ? 'scope_guard' : 'brief_update';
-  }
-
-  const SCOPE_ASSUMPTION_OR_ADDITION_RE =
-    /\b(assume|assuming|included|part of|also add|already building|right\?|throw in|while you're|can we add|could you also|would also like|use\s+(?:react|next|vue|angular|svelte|node|express|django|flask|rails|laravel|python|php|postgres|mysql|mongo|aws|tailwind|wordpress|shopify|webflow)|tech\s*stack|stack\b|framework\b|host(?:ing)?\s+on\b|add(?:ing)?\s+(?:a|an|the)?\s*(?:sso|audit|blog|checkout|payment|login|auth|dark mode|cms|analytics|mobile app|loyalty))\b/i;
-  const READ_ONLY_META_QUESTION_RE =
-    /^(?:what|which|summarize|list|show|tell me)\b.*\b(exclud|excluded|missing|unclear|risks?|brief|baseline|status|blocker)\b/i;
-
-  if (
-    isLocked &&
-    SCOPE_ASSUMPTION_OR_ADDITION_RE.test(trimmed) &&
-    !READ_ONLY_META_QUESTION_RE.test(trimmed)
-  ) {
-    return 'scope_guard';
-  }
-
-  if (
-    !isLocked &&
-    /\b(?:generate|create|make|send|build|prepare|publish)\b.*\bclarity\s*link\b|\bclarity\s*link\b.*\b(?:above|accept|criteria|question|blocker)/i.test(
-      trimmed
-    )
-  ) {
-    return 'chat_qa';
-  }
-
-  if (WHATSAPP_EMAIL_PASTE_REGEX.test(trimmed)) {
-    return isLocked ? 'scope_guard' : 'brief_update';
-  }
-
-  if (BRIEF_EDIT_COMMAND_REGEX.test(trimmed) && !trimmed.endsWith('?')) {
-    return isLocked ? 'scope_guard' : 'brief_update';
-  }
-
-  const looksLikeQuestion =
-    QA_QUESTION_START_REGEX.test(trimmed) ||
-    (trimmed.endsWith('?') && trimmed.length < 180 && !/\b(?:can you also|please add|we also need)\b/i.test(trimmed));
-
-  if (
-    /^(?:from\s+)?v\d+\s+(?:to|->|-|and)\s+v\d+\b[?.!\s]*$/i.test(trimmed) ||
-    /\b(?:show|compare|check|see)\s+(?:the\s+)?(?:diff|changes|versions?)\b/i.test(trimmed)
-  ) {
-    return 'chat_qa';
-  }
-
-  if (looksLikeQuestion) {
-    return 'chat_qa';
-  }
-
-  if ((useLlm ?? Boolean(env.ADAPTION_API_KEY)) && trimmed.length < 240) {
-    try {
-      const recentContext = (input.recentMessages ?? [])
-        .slice(-2)
-        .map((m) => `${m.role}: ${m.content.slice(0, 200)}`)
-        .join('\n');
-      const raw = await runner.generateText({
-        model: env.ADAPTION_MODEL,
-        temperature: 0,
-        reasoningEffort: 'none',
-        systemInstruction: `Classify the user's message in a scoping workspace (project status: ${
-          isLocked ? 'locked' : 'draft'
-        }).
-Return JSON ONLY: {"intent":"chat_qa"|"brief_update"|"scope_guard"}.
-- "chat_qa": greetings, small talk, questions/advice about the brief (e.g. "what's missing?", "summarize risks", "what did we exclude?", "how should I reply?"), version diff/history queries ("show diff", "from v1 to v9"), or short follow-ups to the previous assistant reply.
-- "brief_update": pasted client requirements/emails/WhatsApp messages or instructions to edit the draft brief.
-- "scope_guard": ONLY when project status is locked AND the message is a pasted client request/change ask or new feature/scope addition.`,
-        input: recentContext ? `Recent context:\n${recentContext}\n\nNew message: ${trimmed}` : trimmed,
-        textFormat: { type: 'json_object' }
-      });
-      const cleaned = raw
-        .trim()
-        .replace(/^```(?:json)?\s*\r?\n([\s\S]*?)\r?\n```$/i, '$1')
-        .trim();
-      const parsed = INTENT_CLASSIFIER_SCHEMA.safeParse(JSON.parse(cleaned));
-      if (parsed.success) {
-        if (parsed.data.intent === 'scope_guard' && !isLocked) return 'brief_update';
-        if (parsed.data.intent === 'brief_update' && isLocked) return 'scope_guard';
-        return parsed.data.intent;
-      }
-    } catch {
-      // Fall through to deterministic heuristic
-    }
-  }
-
-  if (trimmed.length < 18 && !/\d/.test(trimmed)) {
-    return 'chat_qa';
-  }
-  return isLocked ? 'scope_guard' : 'brief_update';
+  const decision = await routeWorkspaceMessage(input);
+  return decision.intent;
 }
 
 function buildDeterministicQaReply(content: string, project: WorkspaceProject): string {
@@ -742,8 +612,9 @@ async function answerBriefQa(input: {
   recentMessages: WorkspaceMessage[];
   runner: StreamingTextRunner;
   useLlm?: boolean;
+  route?: SemanticChatRoute;
 }): Promise<string> {
-  const { content, project, recentMessages, runner, useLlm } = input;
+  const { content, project, recentMessages, runner, useLlm, route } = input;
   const trimmed = content.trim();
   if (GREETING_ACK_REGEX.test(trimmed)) {
     return buildDeterministicQaReply(trimmed, project);
@@ -774,13 +645,20 @@ async function answerBriefQa(input: {
       recentTurns: recentMessages.slice(-8).map((m) => ({ role: m.role, content: m.content.slice(0, 400) }))
     };
 
+    const systemInstruction =
+      route === 'chitchat_or_help' && bd.items.length === 0
+        ? `You are BriefReady's helpful, concise scoping assistant.
+The user's brief is currently empty. Reply naturally and concisely to their conversational question, app-usage question, or freelancing advice request, and gently invite them to paste a client message or project goal whenever they are ready to build the brief.
+STRICT ZERO-FABRICATION RULE: Never invent project deliverables, budgets, or dates.`
+        : `You are BriefReady's concise scoping assistant.
+Answer the user's question conversationally using ONLY the provided project brief data.
+STRICT ZERO-FABRICATION RULE: Never invent deliverables, budgets, dates, or assumptions not present in the brief context. Clearly state what is still "To be confirmed" when relevant. Keep your reply concise and practical.`;
+
     const reply = await runner.generateText({
       model: env.ADAPTION_MODEL,
       temperature: 0.2,
       reasoningEffort: 'none',
-      systemInstruction: `You are BriefReady's concise scoping assistant.
-Answer the user's question conversationally using ONLY the provided project brief data.
-STRICT ZERO-FABRICATION RULE: Never invent deliverables, budgets, dates, or assumptions not present in the brief context. Clearly state what is still "To be confirmed" when relevant. Keep your reply concise and practical.`,
+      systemInstruction,
       input: JSON.stringify({ question: trimmed, projectContext: context })
     });
     const cleaned = reply.trim();
@@ -793,6 +671,8 @@ STRICT ZERO-FABRICATION RULE: Never invent deliverables, budgets, dates, or assu
 export interface ContinuousChatResult {
   mode: 'initial_audit' | 'draft_patch' | 'locked_scope_guard' | 'chat_qa';
   intent: ChatIntent;
+  route?: SemanticChatRoute;
+  routeConfidence?: number;
   didUpdateBrief: boolean;
   assistantContent: string;
   classification:
@@ -1022,8 +902,8 @@ export async function processWorkspaceChatMessage(input: {
   const nfcContent = content.normalize('NFC').trim();
   const now = new Date().toISOString();
 
-  // Intent Router: chat_qa vs brief_update vs scope_guard
-  const intent = await classifyMessageIntent({
+  // Semantic Intent Router: chitchat_or_help | brief_qa | clarity_action | brief_intake | brief_edit | scope_guard
+  const decision = await routeWorkspaceMessage({
     content: nfcContent,
     project,
     sourceType,
@@ -1032,76 +912,77 @@ export async function processWorkspaceChatMessage(input: {
     useLlm,
     recentMessages
   });
+  const isLocked = project.status === 'locked' || Boolean(project.briefData.isLocked);
 
-  if (intent === 'chat_qa') {
-    const isClarityDraftRequest =
-      project.status !== 'locked' &&
-      /\b(?:generate|create|make|send|build|prepare|publish)\b.*\bclarity\s*link\b|\bclarity\s*link\b.*\b(?:above|accept|criteria|question|blocker)/i.test(
-        nfcContent
-      );
+  const dispatched: ContinuousChatResult = await (async (): Promise<ContinuousChatResult> => {
+    if (decision.route === 'clarity_action' && !isLocked) {
+    const existingQuestions = [...project.briefData.questions];
+    const hasUnverifiableDone = (project.briefData.collisions ?? []).some(
+      (c) => c.status === 'open' && c.type === 'UNVERIFIABLE_DONE'
+    );
+    let nextBriefData = project.briefData;
+    let added = false;
 
-    if (isClarityDraftRequest) {
-      const existingQuestions = [...project.briefData.questions];
-      const hasUnverifiableDone = (project.briefData.collisions ?? []).some(
-        (c) => c.status === 'open' && c.type === 'UNVERIFIABLE_DONE'
-      );
-      let nextBriefData = project.briefData;
-      let added = false;
-
-      if (
-        (hasUnverifiableDone || /\bacceptance\s*criteria\b/i.test(nfcContent)) &&
-        !existingQuestions.some((q) => q.id.startsWith('q_ac_') || /acceptance criteria/i.test(q.question))
-      ) {
-        const firstDeliv =
-          project.briefData.items.find((i) => i.category === 'DELIVERABLE') ??
-          project.briefData.items[0];
-        const acQuestion: ClarifyingQuestion = {
-          id: 'q_ac_done',
-          itemId: firstDeliv?.id ?? 'itm_ac_done',
-          priority: 'HIGH',
-          question: 'Which concrete pass/fail acceptance criteria and named approver will sign off on delivery?',
-          quotedContext: firstDeliv?.verbatimQuote ?? null,
-          inputType: 'option_pills',
-          options: [
-            'Staging demo + mobile check signed off by Client Lead within 3 days',
-            'Lighthouse >= 90 & zero console errors verified by Project Owner'
-          ],
-          whyItMatters: 'Prevents subjective disputes about when the project is complete.'
-        };
-        existingQuestions.unshift(acQuestion);
-        nextBriefData = { ...project.briefData, questions: existingQuestions };
-        added = true;
-      }
-
-      const questionIds = existingQuestions.map((q) => q.id);
-      return {
-        mode: 'chat_qa',
-        intent: 'chat_qa',
-        didUpdateBrief: added,
-        assistantContent:
-          questionIds.length > 0
-            ? `Staged ${questionIds.length} clarifying question${questionIds.length === 1 ? '' : 's'} for your next Clarity Link. Open the Questions tab to review the options and publish.`
-            : 'All dimensions are currently confirmed. Add a custom question in the Questions tab if you want client sign-off on a specific item.',
-        classification: 'chat_qa',
-        changedIds: [],
-        nextBriefData,
-        incrementVersion: added,
-        newProvenance: [],
-        artifactType: 'clarity_draft_ready',
-        questionIds
+    if (
+      (hasUnverifiableDone || /\bacceptance\s*criteria\b/i.test(nfcContent)) &&
+      !existingQuestions.some((q) => q.id.startsWith('q_ac_') || /acceptance criteria/i.test(q.question))
+    ) {
+      const firstDeliv =
+        project.briefData.items.find((i) => i.category === 'DELIVERABLE') ??
+        project.briefData.items[0];
+      const acQuestion: ClarifyingQuestion = {
+        id: 'q_ac_done',
+        itemId: firstDeliv?.id ?? 'itm_ac_done',
+        priority: 'HIGH',
+        question: 'Which concrete pass/fail acceptance criteria and named approver will sign off on delivery?',
+        quotedContext: firstDeliv?.verbatimQuote ?? null,
+        inputType: 'option_pills',
+        options: [
+          'Staging demo + mobile check signed off by Client Lead within 3 days',
+          'Lighthouse >= 90 & zero console errors verified by Project Owner'
+        ],
+        whyItMatters: 'Prevents subjective disputes about when the project is complete.'
       };
+      existingQuestions.unshift(acQuestion);
+      nextBriefData = { ...project.briefData, questions: existingQuestions };
+      added = true;
     }
 
+    const questionIds = existingQuestions.map((q) => q.id);
+    return {
+      mode: 'chat_qa',
+      intent: decision.intent,
+      route: decision.route,
+      routeConfidence: decision.confidence,
+      didUpdateBrief: added,
+      assistantContent:
+        questionIds.length > 0
+          ? `Staged ${questionIds.length} clarifying question${questionIds.length === 1 ? '' : 's'} for your next Clarity Link. Open the Questions tab to review the options and publish.`
+          : 'All dimensions are currently confirmed. Add a custom question in the Questions tab if you want client sign-off on a specific item.',
+      classification: 'chat_qa',
+      changedIds: [],
+      nextBriefData,
+      incrementVersion: added,
+      newProvenance: [],
+      artifactType: 'clarity_draft_ready',
+      questionIds
+    };
+  }
+
+  if (decision.route === 'chitchat_or_help' || decision.route === 'brief_qa') {
     const assistantContent = await answerBriefQa({
       content: nfcContent,
       project,
       recentMessages,
       runner,
-      useLlm
+      useLlm,
+      route: decision.route
     });
     return {
       mode: 'chat_qa',
-      intent: 'chat_qa',
+      intent: decision.intent,
+      route: decision.route,
+      routeConfidence: decision.confidence,
       didUpdateBrief: false,
       assistantContent,
       classification: 'chat_qa',
@@ -1113,7 +994,7 @@ export async function processWorkspaceChatMessage(input: {
   }
 
   // MODE C: Baseline is Locked -> Scope Creep Guard inline in chat
-  if (intent === 'scope_guard' || project.status === 'locked' || project.briefData.isLocked) {
+  if (decision.route === 'scope_guard' || isLocked) {
     const baselinePayload = project.lockedSnapshot ?? project.briefData;
     const baselineBrief: BriefDetail = {
       id: project.id,
@@ -1287,6 +1168,30 @@ export async function processWorkspaceChatMessage(input: {
       runner,
       { urlReferenceOptions: input.urlReferenceOptions }
     );
+
+    if (audit.verified.items.length === 0 && urlArtifacts.length === 0) {
+      const qaReply = await answerBriefQa({
+        content: nfcContent,
+        project,
+        recentMessages,
+        runner,
+        useLlm
+      });
+      return {
+        assistantContent: qaReply,
+        mode: 'chat_qa',
+        intent: 'chat_qa',
+        didUpdateBrief: false,
+        classification: 'chat_qa',
+        nextTitle: project.title,
+        nextRawMessage: project.rawMessage,
+        nextOutputLanguage: outLang,
+        nextBriefData: project.briefData,
+        incrementVersion: false,
+        changedIds: [],
+        newProvenance: []
+      };
+    }
 
     const baseBriefData = auditPayloadSchema.parse({
       projectType: audit.projectType,
@@ -1991,5 +1896,12 @@ RULES:
     incrementVersion: hasMutations || urlArtifacts.length > 0,
     newProvenance: newProv,
     ...(urlArtifacts[0] ? { urlReference: urlArtifacts[0] } : {})
+  };
+  })();
+
+  return {
+    ...dispatched,
+    route: decision.route,
+    routeConfidence: decision.confidence
   };
 }

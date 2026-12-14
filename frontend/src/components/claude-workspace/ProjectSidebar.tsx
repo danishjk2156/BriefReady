@@ -30,6 +30,7 @@ export interface ProjectSidebarProps {
   authUser?: AuthUser | null;
   onOpenAuthModal?: () => void;
   onSignOut?: () => Promise<void> | void;
+  onSignOutAll?: () => Promise<void> | void;
   onSelectChat: (chatId: string) => void;
   onCopyChatLink?: (chatId: string) => void;
   onCreateChat: (title: string) => Promise<void>;
@@ -38,6 +39,7 @@ export interface ProjectSidebarProps {
   onSelectProject: (projectId: string) => void;
   onRenameProject: (projectId: string, nextTitle: string) => Promise<void>;
   onDeleteProject: (projectId: string) => Promise<void>;
+  footerTopSlot?: React.ReactNode;
 }
 
 export function ProjectSidebar({
@@ -48,6 +50,7 @@ export function ProjectSidebar({
   authUser,
   onOpenAuthModal,
   onSignOut,
+  onSignOutAll,
   onSelectChat,
   onCopyChatLink,
   onCreateChat,
@@ -56,6 +59,7 @@ export function ProjectSidebar({
   onSelectProject,
   onRenameProject,
   onDeleteProject,
+  footerTopSlot,
 }: ProjectSidebarProps) {
   const [newChatMode, setNewChatMode] = useState(false);
   const [chatTitleDraft, setChatTitleDraft] = useState('');
@@ -277,6 +281,7 @@ export function ProjectSidebar({
                   <div className="ml-2.5 space-y-1 border-l border-[var(--border)] pl-2.5 py-1">
                     <button
                       type="button"
+                      data-explain="live-brief-link"
                       onClick={onOpenLiveBrief}
                       className="flex w-full items-center justify-between gap-2 rounded-[6px] px-2 py-1 text-left font-sans text-xs font-medium text-[var(--brand)] transition-colors hover:bg-[var(--brand-soft)]"
                     >
@@ -422,31 +427,54 @@ export function ProjectSidebar({
         ) : null}
       </div>
 
+      {footerTopSlot ? (
+        <div className="border-t border-[var(--border)] px-2.5 py-2">{footerTopSlot}</div>
+      ) : null}
+
       {/* Cross-Device Account Strip */}
       {onOpenAuthModal ? (
         <div className="border-t border-[var(--border)] px-3 py-2">
           {authUser ? (
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className="truncate font-sans text-xs font-medium text-[var(--text-primary)]">
-                  {authUser.name}
-                </p>
-                <p className="truncate font-mono text-[10px] text-[var(--text-muted)]">
-                  {authUser.email}
-                </p>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="truncate font-sans text-xs font-medium text-[var(--text-primary)]">
+                    {authUser.name}
+                  </p>
+                  <p className="truncate font-mono text-[10px] text-[var(--text-muted)]">
+                    {authUser.email}
+                  </p>
+                </div>
+                {onSignOut ? (
+                  <button
+                    type="button"
+                    onClick={() => void onSignOut()}
+                    title="Sign out"
+                    aria-label="Sign out"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-[6px] border border-[var(--border)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                  >
+                    <LogOut className="h-3 w-3" aria-hidden="true" />
+                    <span>Sign out</span>
+                  </button>
+                ) : null}
               </div>
-              {onSignOut ? (
-                <button
-                  type="button"
-                  onClick={() => void onSignOut()}
-                  title="Sign out"
-                  aria-label="Sign out"
-                  className="inline-flex shrink-0 items-center gap-1 rounded-[6px] border border-[var(--border)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+              <div className="flex items-center justify-between gap-2 pt-0.5 text-[10.5px]">
+                <a
+                  href="/login?next=%2Fworkspace"
+                  className="text-[var(--text-muted)] hover:text-[var(--brand)] hover:underline"
                 >
-                  <LogOut className="h-3 w-3" aria-hidden="true" />
-                  <span>Sign out</span>
-                </button>
-              ) : null}
+                  Change Password / Sessions
+                </a>
+                {onSignOutAll ? (
+                  <button
+                    type="button"
+                    onClick={() => void onSignOutAll()}
+                    className="text-[var(--text-muted)] hover:text-[var(--danger)] hover:underline"
+                  >
+                    Sign out all devices
+                  </button>
+                ) : null}
+              </div>
             </div>
           ) : (
             <button

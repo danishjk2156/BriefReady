@@ -34,7 +34,6 @@ import type {
 import { BriefDocxView } from './BriefDocxView';
 import { ClarifyEditorTab } from './ClarifyEditorTab';
 import { CollaboratorsPopover } from './CollaboratorsPopover';
-import { deriveActiveBeaconId, GuidanceBeacon } from './GuidanceBeacon';
 import { VersionDiffDrawer } from './VersionDiffDrawer';
 
 export type SlideOverTab = 'brief' | 'clarify' | 'atlas';
@@ -90,6 +89,7 @@ export interface BriefSlideOverPanelProps {
   currentUserId?: string | null;
   collaboratorsRevision?: number;
   onOpenAuthModal?: () => void;
+  onPreviewClient?: (token: string) => void;
 }
 
 export function BriefSlideOverPanel({
@@ -115,6 +115,7 @@ export function BriefSlideOverPanel({
   currentUserId,
   collaboratorsRevision = 0,
   onOpenAuthModal,
+  onPreviewClient,
 }: BriefSlideOverPanelProps) {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [panelWidthPx, setPanelWidthPx] = useState<number>(DEFAULT_WIDTH_PX);
@@ -124,7 +125,6 @@ export function BriefSlideOverPanel({
   const [isEditing, setIsEditing] = useState(true);
   const [showMetaPopover, setShowMetaPopover] = useState(false);
   const [copiedClarityUrl, setCopiedClarityUrl] = useState(false);
-  const [inlinePublishError, setInlinePublishError] = useState<string | null>(null);
   const panelRef = useRef<HTMLElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const dragStateRef = useRef<{ startX: number; startWidth: number; opening: boolean } | null>(null);
@@ -234,10 +234,12 @@ export function BriefSlideOverPanel({
   };
 
   const isLocked = project.status === 'locked' || Boolean(project.briefData.isLocked);
+  const userRole = project.currentUserRole ?? 'owner';
+  const isViewer = userRole === 'viewer';
+  const isOwner = userRole === 'owner';
   const hasBriefItems = project.briefData.items.length > 0;
   const metrics = computeWorkspaceMetrics(project);
-  const openCount = metrics.unclearItems + metrics.missingItems || metrics.openQuestionsCount;
-  const activeBeacon = deriveActiveBeaconId(project);
+  const openItemsCount = project.briefData.items.filter((i) => i.tier !== 'CONFIRMED').length;
   const atlasGraph = useMemo(
     () => briefToAtlas(workspaceProjectToBriefDetail(project)),
     [project]
@@ -256,38 +258,11 @@ export function BriefSlideOverPanel({
       ? project.activeClarityLink
       : null;
 
-  const handleQuickPublishClarity = async () => {
-    setInlinePublishError(null);
-    const baseQuestions: ClientQuestion[] =
-      project.briefData.questions.length > 0
-        ? project.briefData.questions
-        : project.briefData.items
-            .filter((item) => item.tier !== 'CONFIRMED')
-            .slice(0, 6)
-            .map((item, idx) => ({
-              id: `q_auto_${idx + 1}`,
-              itemId: item.id,
-              priority: 'HIGH' as const,
-              question: `Please confirm details for: ${item.label}`,
-              quotedContext: item.verbatimQuote ?? null,
-              inputType: 'text' as const,
-              options: undefined,
-              whyItMatters: 'Required to confirm scope without guessing.',
-            }));
-
-    if (baseQuestions.length === 0) {
-      setInlinePublishError('No open questions available to publish yet.');
-      return;
-    }
-    try {
-      const link = await onPublishClarity(baseQuestions);
-      if (!link) {
-        setInlinePublishError('Could not publish Clarity Link. Try reviewing questions in the Questions tab.');
-      }
-    } catch (err) {
-      setInlinePublishError(err instanceof Error ? err.message : 'Could not publish Clarity Link.');
-    }
-  };
+  const primaryNextAction: 'clarify' | 'lock' | 'download' = isLocked
+    ? 'download'
+    : openItemsCount > 0 && project.activeClarityLink?.status !== 'SUBMITTED'
+      ? 'clarify'
+      : 'lock';
 
   const handleCopyQuickClarityUrl = async () => {
     if (!activeClarityLink) return;
@@ -380,7 +355,6 @@ export function BriefSlideOverPanel({
 
           const tabPad = isUltraCompact ? 'px-1.5 py-1' : 'px-2 py-1';
           const rawQCount = metrics.openQuestionsCount;
-          const openItemsCount = project.briefData.items.filter((i) => i.tier !== 'CONFIRMED').length;
           const cappedQuestionLabel =
             effectiveWidth < 360 && rawQCount > 9
               ? 'Questions (9+)'
@@ -415,6 +389,8 @@ export function BriefSlideOverPanel({
                   <button
                     type="button"
                     role="tab"
+                    data-tour="clarify-tab"
+                    data-explain="clarity-link"
                     aria-selected={activeTab === 'clarify'}
                     onClick={() => onTabChange('clarify')}
                     className={`shrink-0 whitespace-nowrap rounded-md ${tabPad} font-sans text-xs font-medium tabular-nums transition-colors ${
@@ -426,14 +402,6 @@ export function BriefSlideOverPanel({
                     {cappedQuestionLabel}
                   </button>
                 </ActionPopover>
-                <GuidanceBeacon
-                  id="review_questions"
-                  activeBeacon={activeBeacon}
-                  title={`BriefReady held back ${openItemsCount} vague ${openItemsCount === 1 ? 'detail' : 'details'}.`}
-                  description="Open Questions to publish a zero-login Clarity Link for your client."
-                  primaryActionLabel="Open Questions"
-                  onPrimaryAction={() => onTabChange('clarify')}
-                />
               </div>
               {hasBriefItems ? (
                 <ActionPopover
@@ -443,6 +411,8 @@ export function BriefSlideOverPanel({
                   <button
                     type="button"
                     role="tab"
+                    data-tour="scope-atlas-tab"
+                    data-explain="scope-atlas"
                     aria-selected={activeTab === 'atlas'}
                     onClick={() => onTabChange('atlas')}
                     className={`shrink-0 whitespace-nowrap rounded-md ${tabPad} font-sans text-xs font-medium transition-colors ${
@@ -459,7 +429,7 @@ export function BriefSlideOverPanel({
           );
 
           const readinessPopover = (
-            <div ref={popoverRef} className="relative shrink-0">
+            <div ref={popoverRef} data-explain="readiness" className="relative shrink-0">
               <ActionPopover
                 title="Scope Readiness"
                 description="Shows how much of this brief is backed by quotes vs. still vague."
@@ -584,6 +554,7 @@ export function BriefSlideOverPanel({
                   >
                     <button
                       type="button"
+                      data-explain="version-history"
                       onClick={() => setIsHistoryOpen(true)}
                       aria-label="Open version history"
                       title="Version history & visual diff"
@@ -648,38 +619,46 @@ export function BriefSlideOverPanel({
           );
         })()}
 
-        {/* Direct Publish Clarity Link Action Bar (above scrollable brief) */}
-        {activeTab === 'brief' && !isLocked && hasBriefItems && (openCount > 0 || activeClarityLink) ? (
+        {/* Active Clarity Link Bar (above scrollable brief when link is live) */}
+        {activeTab === 'brief' && !isLocked && hasBriefItems && activeClarityLink ? (
           <div className="shrink-0 border-b border-[var(--border)] bg-[var(--bg-surface)] px-4 py-2.5">
-            {activeClarityLink ? (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-2">
-                  <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--brand)]" aria-hidden="true" />
-                  <span className="shrink-0 font-sans text-xs font-medium text-[var(--text-primary)]">
-                    Clarity Link live
-                  </span>
-                  <span className="truncate font-mono text-[11px] text-[var(--text-muted)]">
-                    {activeClarityLink.url}
-                  </span>
-                </div>
-                <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--brand)]" aria-hidden="true" />
+                <span className="shrink-0 font-sans text-xs font-medium text-[var(--text-primary)]">
+                  Clarity Link live
+                </span>
+                <span className="truncate font-mono text-[11px] text-[var(--text-muted)]">
+                  {activeClarityLink.url}
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyQuickClarityUrl()}
+                  className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 font-sans text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--brand)]"
+                >
+                  {copiedClarityUrl ? (
+                    <>
+                      <Check className="h-3 w-3 text-[var(--brand)]" aria-hidden="true" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3 w-3" aria-hidden="true" />
+                      <span>Copy Link</span>
+                    </>
+                  )}
+                </button>
+                {onPreviewClient ? (
                   <button
                     type="button"
-                    onClick={() => void handleCopyQuickClarityUrl()}
-                    className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--border)] bg-[var(--bg-canvas)] px-2.5 font-sans text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--brand)]"
+                    onClick={() => onPreviewClient(activeClarityLink.token)}
+                    className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md bg-[var(--brand)] px-2.5 font-sans text-xs font-semibold text-[var(--on-brand)] transition-colors hover:bg-[var(--brand-hover)]"
                   >
-                    {copiedClarityUrl ? (
-                      <>
-                        <Check className="h-3 w-3 text-[var(--brand)]" aria-hidden="true" />
-                        <span>Copied</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3 w-3" aria-hidden="true" />
-                        <span>Copy Link</span>
-                      </>
-                    )}
+                    <span>Preview as Client</span>
                   </button>
+                ) : (
                   <a
                     href={activeClarityLink.url}
                     target="_blank"
@@ -689,42 +668,9 @@ export function BriefSlideOverPanel({
                     <span>Preview as Client</span>
                     <ExternalLink className="h-3 w-3" aria-hidden="true" />
                   </a>
-                </div>
+                )}
               </div>
-            ) : (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-sans text-xs font-medium text-[var(--text-secondary)]">
-                  {openCount} open gap{openCount === 1 ? '' : 's'} need client input
-                </span>
-                <div className="flex shrink-0 items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onTabChange('clarify')}
-                    className="font-sans text-xs font-medium text-[var(--text-muted)] underline-offset-2 hover:text-[var(--text-primary)] hover:underline"
-                  >
-                    Edit questions
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleQuickPublishClarity()}
-                    disabled={isPublishingClarity}
-                    className="inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md bg-[var(--brand)] px-2.5 font-sans text-xs font-semibold text-[var(--on-brand)] transition-colors hover:bg-[var(--brand-hover)] disabled:opacity-60"
-                  >
-                    {isPublishingClarity ? (
-                      <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Link2 className="h-3 w-3" aria-hidden="true" />
-                    )}
-                    <span>{isPublishingClarity ? 'Publishing…' : 'Publish Clarity Link'}</span>
-                  </button>
-                </div>
-              </div>
-            )}
-            {inlinePublishError ? (
-              <p role="alert" className="mt-1.5 font-sans text-xs text-[var(--danger)]">
-                {inlinePublishError}
-              </p>
-            ) : null}
+            </div>
           </div>
         ) : null}
 
@@ -765,15 +711,22 @@ export function BriefSlideOverPanel({
                     </button>
                   </div>
                 ) : (
-                  <BriefDocxView
-                    project={project}
-                    changedIds={changedIds}
-                    isEditing={isEditing}
-                    onSaveItemEdit={(id, val) => onSaveItemEdit(id, val, 'CLIENT_CONFIRMED')}
-                    onDeleteItem={onDeleteItem}
-                    onAddExclusion={onAddExclusion}
-                    onRemoveExclusion={onRemoveExclusion}
-                  />
+                  <>
+                    {isViewer ? (
+                      <div className="mb-3 rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 font-sans text-xs text-[var(--text-secondary)]">
+                        View-only access — editing, Clarity Link publishing, and locking are disabled.
+                      </div>
+                    ) : null}
+                    <BriefDocxView
+                      project={project}
+                      changedIds={changedIds}
+                      isEditing={isEditing && !isViewer}
+                      onSaveItemEdit={(id, val) => onSaveItemEdit(id, val, 'CLIENT_CONFIRMED')}
+                      onDeleteItem={onDeleteItem}
+                      onAddExclusion={onAddExclusion}
+                      onRemoveExclusion={onRemoveExclusion}
+                    />
+                  </>
                 )
               ) : activeTab === 'clarify' ? (
                 <div className="p-4 sm:p-5">
@@ -822,52 +775,73 @@ export function BriefSlideOverPanel({
                   type="button"
                   disabled={isDownloadingDocx}
                   onClick={() => void onDownloadDocx()}
-                  className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 font-sans text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)] disabled:opacity-50"
+                  className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 font-sans text-xs font-medium transition-colors disabled:opacity-50 ${
+                    primaryNextAction === 'download'
+                      ? 'bg-[var(--brand)] text-[var(--on-brand)] hover:bg-[var(--brand-hover)]'
+                      : 'text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
+                  }`}
                 >
-                  <Download className="h-3.5 w-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
+                  <Download
+                    className={`h-3.5 w-3.5 ${
+                      primaryNextAction === 'download' ? 'text-[var(--on-brand)]' : 'text-[var(--text-secondary)]'
+                    }`}
+                    aria-hidden="true"
+                  />
                   <span>Download .docx</span>
                 </button>
               </ActionPopover>
 
               <span className="h-4 w-px bg-[var(--border)]" aria-hidden="true" />
 
-              <div className="relative inline-flex">
-                <ActionPopover
-                  title="Freeze & Activate Scope Guard"
-                  description="Locks agreed scope and turns chat into Scope Creep Guard."
-                  hint="New client asks get checked against locked proof."
-                >
-                  <button
-                    type="button"
-                    disabled={isLocked || project.briefData.items.length === 0}
-                    onClick={onOpenLockDialog}
-                    className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 font-sans text-xs font-medium transition-colors disabled:opacity-45 ${
-                      isLocked
+              <ActionPopover
+                title="Freeze & Activate Scope Guard"
+                description="Locks agreed scope and turns chat into Scope Creep Guard."
+                hint="New client asks get checked against locked proof."
+              >
+                <button
+                  type="button"
+                  data-tour="lock-cta"
+                  data-explain="scope-guard"
+                  disabled={isLocked || !isOwner || project.briefData.items.length === 0}
+                  title={!isOwner ? 'Only the project owner can perform this action' : undefined}
+                  onClick={onOpenLockDialog}
+                  className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 font-sans text-xs font-medium transition-colors disabled:opacity-45 ${
+                    primaryNextAction === 'lock'
+                      ? 'bg-[var(--brand)] text-[var(--on-brand)] hover:bg-[var(--brand-hover)]'
+                      : isLocked
                         ? 'text-[var(--brand)]'
                         : 'text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
-                    }`}
-                  >
-                    <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{isLocked ? 'Locked' : 'Lock Baseline'}</span>
-                  </button>
-                </ActionPopover>
-                <GuidanceBeacon
-                  id="lock_baseline"
-                  activeBeacon={activeBeacon}
-                  title="Ready to freeze this scope?"
-                  description="Locking snapshots the brief and activates Scope Creep Guard in chat."
-                />
-              </div>
+                  }`}
+                >
+                  <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{isLocked ? 'Locked' : 'Lock & Defend Scope'}</span>
+                </button>
+              </ActionPopover>
 
               <span className="h-4 w-px bg-[var(--border)]" aria-hidden="true" />
 
               <button
                 type="button"
                 onClick={() => onTabChange('clarify')}
-                className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 font-sans text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-subtle)]"
+                className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 font-sans text-xs font-medium transition-colors ${
+                  primaryNextAction === 'clarify'
+                    ? 'bg-[var(--brand)] text-[var(--on-brand)] hover:bg-[var(--brand-hover)]'
+                    : 'text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
+                }`}
               >
-                <MessageSquareWarning className="h-3.5 w-3.5 text-[var(--brand)]" aria-hidden="true" />
-                <span>{metrics.questionTabLabel}</span>
+                <MessageSquareWarning
+                  className={`h-3.5 w-3.5 ${
+                    primaryNextAction === 'clarify' ? 'text-[var(--on-brand)]' : 'text-[var(--brand)]'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>
+                  {primaryNextAction === 'clarify'
+                    ? activeClarityLink
+                      ? 'View Clarity Link'
+                      : `Send Clarity Link (${openItemsCount})`
+                    : metrics.questionTabLabel}
+                </span>
               </button>
 
               <span className="hidden h-4 w-px bg-[var(--border)] sm:inline-block" aria-hidden="true" />

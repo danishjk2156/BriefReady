@@ -11,5 +11,7 @@ coverage/
 *.tsbuildinfo
 .briefready-backend-store.json
 .briefready-projects-store.json
-briefready-production.zip
+.briefready-users-store.json
+.briefready-users-store.json.sessions.json
+*.zip
 .DS_Store

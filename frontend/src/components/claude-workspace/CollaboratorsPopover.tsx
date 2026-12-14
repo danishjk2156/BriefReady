@@ -38,6 +38,7 @@ export function CollaboratorsPopover({
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
+  const [inviteRole, setInviteRole] = useState<'editor' | 'viewer'>('editor');
   const [isGeneratingInvite, setIsGeneratingInvite] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
 
@@ -83,7 +84,7 @@ export function CollaboratorsPopover({
   const handleGenerateInvite = async () => {
     setIsGeneratingInvite(true);
     try {
-      const inv = await apiClient.createCollaboratorInvite(projectId);
+      const inv = await apiClient.createCollaboratorInvite(projectId, inviteRole);
       setInviteUrl(inv.url);
       if (await copyToClipboard(inv.url)) {
         setCopiedInvite(true);
@@ -209,7 +210,7 @@ export function CollaboratorsPopover({
                       </div>
                     </div>
 
-                    {canManage && member.role === 'editor' ? (
+                    {canManage && (member.role === 'editor' || member.role === 'viewer') ? (
                       isConfirming ? (
                         <div className="flex shrink-0 items-center gap-1">
                           <button
@@ -273,19 +274,32 @@ export function CollaboratorsPopover({
               </div>
             ) : null}
 
-            <button
-              type="button"
-              disabled={isGeneratingInvite}
-              onClick={() => void handleGenerateInvite()}
-              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--brand)] hover:text-[var(--brand)] disabled:opacity-50"
-            >
-              {isGeneratingInvite ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <UserPlus className="h-3.5 w-3.5 text-[var(--brand)]" />
-              )}
-              <span>Generate 7-day Invite Link</span>
-            </button>
+            <div className="flex items-center gap-1.5">
+              <select
+                aria-label="Invite role"
+                value={inviteRole}
+                disabled={!canManage}
+                onChange={(e) => setInviteRole(e.target.value === 'viewer' ? 'viewer' : 'editor')}
+                className="h-7 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-2 font-sans text-xs text-[var(--text-primary)] focus:border-[var(--brand)] focus:outline-none disabled:opacity-50"
+              >
+                <option value="editor">Editor</option>
+                <option value="viewer">Viewer</option>
+              </select>
+              <button
+                type="button"
+                disabled={isGeneratingInvite || (!isGuestProject && !canManage)}
+                title={!isGuestProject && !canManage ? 'Only the project owner can perform this action' : undefined}
+                onClick={() => void handleGenerateInvite()}
+                className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--brand)] hover:text-[var(--brand)] disabled:opacity-50"
+              >
+                {isGeneratingInvite ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <UserPlus className="h-3.5 w-3.5 text-[var(--brand)]" />
+                )}
+                <span>Generate 7-day Invite Link</span>
+              </button>
+            </div>
 
             <p className="text-[10px] leading-snug text-[var(--text-muted)]">
               Teammates sign in to edit this workspace. For clients, use Clarity Link.

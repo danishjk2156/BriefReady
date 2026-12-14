@@ -26,8 +26,11 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
   const showToast = useCallback(
     (message: string, variant: ToastVariant = 'info') => {
+      const safeMessage =
+        message.trim() ||
+        (variant === 'error' ? 'Something went wrong. Please try again.' : 'Notice');
       const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-      setToasts((prev) => [...prev.slice(-3), { id, message, variant }]);
+      setToasts((prev) => [...prev.slice(-3), { id, message: safeMessage, variant }]);
       window.setTimeout(() => {
         dismiss(id);
       }, 4000);

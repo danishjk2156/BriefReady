@@ -4,14 +4,35 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 import { AuthModal } from '@/components/auth/AuthModal';
+import { useAuth } from '@/components/auth/AuthProvider';
 import { BriefSlideOverPanel, type SlideOverTab } from '@/components/claude-workspace/BriefSlideOverPanel';
-import { ChatCanvas } from '@/components/claude-workspace/ChatCanvas';
+import { ChatCanvas, SAMPLE_BAKERY_BRIEF } from '@/components/claude-workspace/ChatCanvas';
 import { ProjectSidebar } from '@/components/claude-workspace/ProjectSidebar';
 import { WorkspaceHeader } from '@/components/claude-workspace/WorkspaceHeader';
 import { LockBaselineDialog } from '@/components/journey/LockBaselineDialog';
+import { ClientPhoneSimulator } from '@/components/onboarding/ClientPhoneSimulator';
+import { ExplainScreenOverlay } from '@/components/onboarding/ExplainScreenOverlay';
+import { GuidedTourOverlay } from '@/components/onboarding/GuidedTourOverlay';
+import { OnboardingChecklistWidget } from '@/components/onboarding/OnboardingChecklistWidget';
+import { WelcomeSetupModal } from '@/components/onboarding/WelcomeSetupModal';
 import { useToast } from '@/components/ui/Toast';
 import { useProjectSync } from '@/hooks/useProjectSync';
 import { ApiError, apiClient } from '@/lib/apiClient';
+import {
+  deriveOnboardingProgress,
+  isDemoProject,
+  loadChecklistUiState,
+  loadTourUiState,
+  markDemoProject,
+  SAMPLE_SCOPE_CREEP_ASK,
+  saveChecklistUiState,
+  saveTourUiState,
+  syncMonotonicOnboardingSteps,
+  unmarkDemoProject,
+  type ChecklistUiState,
+  type OnboardingStepId,
+  type TourUiState,
+} from '@/lib/onboardingState';
 import { loadPreferences } from '@/lib/preferences';
 import { isEmptyUntitledDraft } from '@/lib/workspaceMetrics';
 import type {
@@ -33,6 +54,7 @@ export default function ProjectWorkspacePage() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const { showToast } = useToast();
+  const { logout: authLogout, logoutAll: authLogoutAll, refreshUser } = useAuth();
   const routeProjectId = params?.projectId;
 
   const pendingDraftPromiseRef = useRef<Promise<string> | null>(null);
@@ -102,6 +124,12 @@ export default function ProjectWorkspacePage() {
   const [isPublishingClarity, setIsPublishingClarity] = useState(false);
   const [isLockDialogOpen, setIsLockDialogOpen] = useState(false);
   const [isLocking, setIsLocking] = useState(false);
+  const [showWelcomeModal, setShowWelcomeModal] = useState(false);
+  const [checklistUi, setChecklistUi] = useState<ChecklistUiState>(() => loadChecklistUiState());
+  const [tourUi, setTourUi] = useState<TourUiState>(() => loadTourUiState());
+  const [phonePreviewToken, setPhonePreviewToken] = useState<string | null>(null);
+  const [isDemoActive, setIsDemoActive] = useState(false);
+  const [composerFocusTrigger, setComposerFocusTrigger] = useState(0);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [versionConflict, setVersionConflict] = useState<{
@@ -119,6 +147,63 @@ export default function ProjectWorkspacePage() {
       .catch(() => {
         // ignore unauthenticated / offline checks
       });
+  }, []);
+
+  useEffect(() => {
+    if (isLoading || !project) return;
+    setIsDemoActive(isDemoProject(project.id));
+    const prefs = loadPreferences();
+    if (
+      project.briefData.items.length === 0 &&
+      messages.length === 0 &&
+      !prefs.completedAt &&
+      !prefs.skipped
+    ) {
+      setShowWelcomeModal(true);
+    }
+  }, [isLoading, project, messages.length]);
+
+  const openPhonePreview = useCallback((token: string) => {
+    setPhonePreviewToken(token);
+    if (typeof window !== 'undefined' && window.innerWidth < 1440) {
+      setIsSidebarOpen(false);
+    }
+  }, []);
+
+  const onboardingHandlersRef = useRef({
+    onReplay: () => {},
+    onStartDemo: () => {},
+    onToggleExplain: () => {},
+  });
+  onboardingHandlersRef.current = {
+    onReplay: () => {
+      setChecklistUi(loadChecklistUiState());
+      setTourUi(loadTourUiState());
+      if (project && project.briefData.items.length === 0 && messages.length === 0) {
+        setShowWelcomeModal(true);
+      }
+      showToast('Onboarding guide replayed.', 'info');
+    },
+    onStartDemo: () => {
+      void handleStartInteractiveDemo();
+    },
+    onToggleExplain: () => {
+      setTourUi((prev) => saveTourUiState({ explainMode: !prev.explainMode, tourActive: false }));
+    },
+  };
+
+  useEffect(() => {
+    const onReplay = () => onboardingHandlersRef.current.onReplay();
+    const onStartDemo = () => onboardingHandlersRef.current.onStartDemo();
+    const onToggleExplain = () => onboardingHandlersRef.current.onToggleExplain();
+    window.addEventListener('briefready:replay-onboarding', onReplay);
+    window.addEventListener('briefready:start-demo', onStartDemo);
+    window.addEventListener('briefready:toggle-explain', onToggleExplain);
+    return () => {
+      window.removeEventListener('briefready:replay-onboarding', onReplay);
+      window.removeEventListener('briefready:start-demo', onStartDemo);
+      window.removeEventListener('briefready:toggle-explain', onToggleExplain);
+    };
   }, []);
 
   const flashChanged = useCallback((ids: string[]) => {
@@ -542,8 +627,14 @@ export default function ProjectWorkspacePage() {
           onClose={() => setIsAuthModalOpen(false)}
           onAuthenticated={async (user) => {
             setAuthUser(user);
+            void refreshUser();
+            const list = await apiClient.listProjects().catch(() => []);
+            setProjects(list);
+            if (!list.some((p) => p.id === routeProjectId)) {
+              router.replace('/workspace');
+              return;
+            }
             await mutate();
-            await refreshProjectsList();
           }}
         />
       </div>
@@ -553,6 +644,38 @@ export default function ProjectWorkspacePage() {
   const openCriticalCount = (project.briefData.collisions ?? []).filter(
     (c) => c.status === 'open' && c.severity === 'CRITICAL'
   ).length;
+  const _progress = syncMonotonicOnboardingSteps(project);
+  void _progress;
+
+  const handleStartInteractiveDemo = async (language?: ClarityLanguage, startTour = true) => {
+    if (!project || !activeChatId) return;
+    markDemoProject(project.id);
+    setIsDemoActive(true);
+    setShowWelcomeModal(false);
+    setChecklistUi(saveChecklistUiState({ dismissed: false, collapsed: true }));
+    if (startTour) {
+      setTourUi(saveTourUiState({ tourActive: true, tourStepIndex: project.briefData.items.length > 0 ? 1 : 0, explainMode: false }));
+    }
+    if (language && language !== project.outputLanguage) {
+      await apiClient.patchProject(project.id, { outputLanguage: language }).catch(() => undefined);
+    }
+    if (project.briefData.items.length === 0) {
+      await handleSendMessage({ content: SAMPLE_BAKERY_BRIEF, sourceType: 'paste' });
+    }
+  };
+
+  const handleOnboardingStepAction = (stepId: OnboardingStepId) => {
+    if (stepId === 'audit') {
+      setComposerFocusTrigger((n) => n + 1);
+    } else if (stepId === 'clarity') {
+      setPanelTab('clarify');
+      setIsBriefOpen(true);
+    } else if (stepId === 'lock') {
+      setIsLockDialogOpen(true);
+    } else if (stepId === 'guard') {
+      void handleSendMessage({ content: SAMPLE_SCOPE_CREEP_ASK, sourceType: 'paste' });
+    }
+  };
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-[var(--bg-canvas)]">
@@ -563,7 +686,26 @@ export default function ProjectWorkspacePage() {
         isBriefOpen={isBriefOpen}
         onToggleBrief={() => setIsBriefOpen((v) => !v)}
         onRenameProject={(title) => applyInlinePatch({ title }, 'Project renamed.')}
+        isExplainMode={tourUi.explainMode}
       />
+
+      {tourUi.explainMode ? (
+        <div className="flex h-9 shrink-0 items-center justify-between gap-3 border-b border-[var(--brand)]/30 bg-[var(--brand-soft)]/60 px-4 text-xs">
+          <div className="flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-[var(--brand)]" aria-hidden="true" />
+            <span className="font-sans font-medium text-[var(--text-primary)]">
+              Explain Mode · Hover or click any <span className="font-mono font-bold text-[var(--brand)]">?</span> pin
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setTourUi(saveTourUiState({ explainMode: false }))}
+            className="rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--brand)] hover:text-[var(--on-brand)]"
+          >
+            Exit (Esc)
+          </button>
+        </div>
+      ) : null}
 
       {versionConflict ? (
         <div
@@ -592,6 +734,50 @@ export default function ProjectWorkspacePage() {
         </div>
       ) : null}
 
+      {isDemoActive ? (
+        <div className="flex h-9 shrink-0 items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--bg-subtle)]/50 px-4 text-xs">
+          <span className="truncate font-sans font-medium text-[var(--text-primary)]">
+            Interactive Demo · Crumb &amp; Co. Bakery
+          </span>
+          <div className="flex shrink-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setTourUi(
+                  saveTourUiState({
+                    tourActive: true,
+                    tourStepIndex: project.briefData.items.length > 0 ? 1 : 0,
+                    explainMode: false,
+                  })
+                );
+              }}
+              className="font-sans font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--brand)]"
+            >
+              Replay tour
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await apiClient.deleteProject(project.id);
+                  unmarkDemoProject(project.id);
+                  setProjects((prev) => prev.filter((p) => p.id !== project.id));
+                  router.replace('/workspace/new');
+                } catch (err) {
+                  showToast(
+                    err instanceof Error ? err.message : 'Could not delete demo project.',
+                    'error'
+                  );
+                }
+              }}
+              className="font-sans font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--danger)]"
+            >
+              Delete demo &amp; start fresh
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <ProjectSidebar
           isOpen={isSidebarOpen}
@@ -601,10 +787,18 @@ export default function ProjectWorkspacePage() {
           authUser={authUser}
           onOpenAuthModal={() => setIsAuthModalOpen(true)}
           onSignOut={async () => {
-            await apiClient.logout();
+            await authLogout();
+            setProjects([]);
             setAuthUser(null);
             showToast('Signed out.', 'success');
-            await refreshProjectsList();
+            router.replace('/workspace');
+          }}
+          onSignOutAll={async () => {
+            await authLogoutAll();
+            setProjects([]);
+            setAuthUser(null);
+            showToast('Signed out of all devices.', 'success');
+            router.replace('/workspace');
           }}
           onSelectChat={handleSelectChat}
           onCopyChatLink={(cid) => void handleCopyChatLink(cid)}
@@ -642,6 +836,29 @@ export default function ProjectWorkspacePage() {
               }
             }
           }}
+          footerTopSlot={
+            <OnboardingChecklistWidget
+              project={project}
+              collapsed={checklistUi.collapsed}
+              dismissed={checklistUi.dismissed}
+              docked={true}
+              onToggleCollapse={() =>
+                setChecklistUi(saveChecklistUiState({ collapsed: !checklistUi.collapsed }))
+              }
+              onDismiss={() => setChecklistUi(saveChecklistUiState({ dismissed: true }))}
+              onActionStep={handleOnboardingStepAction}
+              onStartFreshProject={() => void handleCreateProject()}
+              onStartGuidedTour={() =>
+                setTourUi(
+                  saveTourUiState({
+                    tourActive: true,
+                    tourStepIndex: project.briefData.items.length > 0 ? 1 : 0,
+                    explainMode: false,
+                  })
+                )
+              }
+            />
+          }
         />
 
         <ChatCanvas
@@ -661,6 +878,32 @@ export default function ProjectWorkspacePage() {
             setPanelTab(tab);
             setIsBriefOpen(true);
           }}
+          onStartInteractiveDemo={() => void handleStartInteractiveDemo()}
+          composerFocusTrigger={composerFocusTrigger}
+        />
+
+        <ClientPhoneSimulator
+          isOpen={Boolean(phonePreviewToken)}
+          token={phonePreviewToken}
+          isSubmitted={project.activeClarityLink?.status === 'SUBMITTED'}
+          onClose={() => {
+            setPhonePreviewToken(null);
+            if (tourUi.tourActive && tourUi.tourStepIndex === 3) {
+              setPanelTab('atlas');
+              setIsBriefOpen(true);
+              setTourUi(saveTourUiState({ tourStepIndex: 4 }));
+            }
+          }}
+          onContinueTour={
+            tourUi.tourActive && tourUi.tourStepIndex === 3
+              ? () => {
+                  setPhonePreviewToken(null);
+                  setPanelTab('atlas');
+                  setIsBriefOpen(true);
+                  setTourUi(saveTourUiState({ tourStepIndex: 4 }));
+                }
+              : undefined
+          }
         />
 
         <BriefSlideOverPanel
@@ -679,6 +922,7 @@ export default function ProjectWorkspacePage() {
           currentUserId={authUser?.id ?? null}
           collaboratorsRevision={collaboratorsRevision}
           onOpenAuthModal={() => setIsAuthModalOpen(true)}
+          onPreviewClient={(token) => openPhonePreview(token)}
           onVersionRestored={async (restored) => {
             await mutate(restored, { revalidate: true });
             lastKnownVersionRef.current = restored.version;
@@ -751,6 +995,83 @@ export default function ProjectWorkspacePage() {
         />
       </div>
 
+      {!isSidebarOpen ? (
+        <OnboardingChecklistWidget
+          project={project}
+          collapsed={checklistUi.collapsed}
+          dismissed={checklistUi.dismissed}
+          docked={false}
+          onToggleCollapse={() =>
+            setChecklistUi(saveChecklistUiState({ collapsed: !checklistUi.collapsed }))
+          }
+          onDismiss={() => setChecklistUi(saveChecklistUiState({ dismissed: true }))}
+          onActionStep={handleOnboardingStepAction}
+          onStartFreshProject={() => void handleCreateProject()}
+          onStartGuidedTour={() =>
+            setTourUi(
+              saveTourUiState({
+                tourActive: true,
+                tourStepIndex: project.briefData.items.length > 0 ? 1 : 0,
+                explainMode: false,
+              })
+            )
+          }
+        />
+      ) : null}
+
+      <GuidedTourOverlay
+        isOpen={tourUi.tourActive}
+        suspended={Boolean(phonePreviewToken)}
+        stepIndex={tourUi.tourStepIndex}
+        hasItems={project.briefData.items.length > 0}
+        isLocked={project.status === 'locked' || Boolean(project.briefData.isLocked)}
+        isSending={isSending}
+        onStepChange={(nextIndex) => setTourUi(saveTourUiState({ tourStepIndex: nextIndex }))}
+        onClose={() => setTourUi(saveTourUiState({ tourActive: false }))}
+        onEnsurePanelTab={(tab, open) => {
+          setPanelTab(tab);
+          setIsBriefOpen(open);
+        }}
+        onRunSampleDemo={async () => {
+          markDemoProject(project.id);
+          setIsDemoActive(true);
+          await handleSendMessage({ content: SAMPLE_BAKERY_BRIEF, sourceType: 'paste' });
+        }}
+        onPublishAndPreviewClient={async () => {
+          if (project.activeClarityLink?.token) {
+            openPhonePreview(project.activeClarityLink.token);
+            return;
+          }
+          const created = await handlePublishClarity(project.briefData.questions ?? []);
+          if (created?.token) {
+            openPhonePreview(created.token);
+          }
+        }}
+        onOpenLockDialog={() => setIsLockDialogOpen(true)}
+        onSendSampleScopeCreep={async () => {
+          await handleSendMessage({ content: SAMPLE_SCOPE_CREEP_ASK, sourceType: 'paste' });
+        }}
+      />
+
+      <ExplainScreenOverlay
+        isOpen={tourUi.explainMode}
+        onClose={() => setTourUi(saveTourUiState({ explainMode: false }))}
+      />
+
+      <WelcomeSetupModal
+        isOpen={showWelcomeModal}
+        initialLanguage={project.outputLanguage}
+        onSkip={() => setShowWelcomeModal(false)}
+        onStartDemo={({ language }) => void handleStartInteractiveDemo(language)}
+        onStartOwnProject={({ language }) => {
+          setShowWelcomeModal(false);
+          if (language !== project.outputLanguage) {
+            void apiClient.patchProject(project.id, { outputLanguage: language }).catch(() => undefined);
+          }
+          setComposerFocusTrigger((n) => n + 1);
+        }}
+      />
+
       <LockBaselineDialog
         isOpen={isLockDialogOpen}
         isLocking={isLocking}
@@ -765,8 +1086,14 @@ export default function ProjectWorkspacePage() {
         onClose={() => setIsAuthModalOpen(false)}
         onAuthenticated={async (user) => {
           setAuthUser(user);
+          void refreshUser();
+          const list = await apiClient.listProjects().catch(() => []);
+          setProjects(list);
+          if (!list.some((p) => p.id === routeProjectId)) {
+            router.replace('/workspace');
+            return;
+          }
           await mutate();
-          await refreshProjectsList();
         }}
       />
     </div>

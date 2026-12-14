@@ -78,6 +78,10 @@ export const messageArtifactMetaSchema = z
     type: z.enum(['clarity_draft_ready']).optional(),
     questionIds: z.array(z.string()).optional(),
     intent: z.enum(['chat_qa', 'brief_update', 'scope_guard']).optional(),
+    route: z
+      .enum(['chitchat_or_help', 'brief_qa', 'clarity_action', 'brief_intake', 'brief_edit', 'scope_guard'])
+      .optional(),
+    routeConfidence: z.number().min(0).max(1).optional(),
     didUpdateBrief: z.boolean().optional(),
     classification: z.enum(['initial_request', 'client_followup', 'freelancer_edit', 'exclusion_note', 'reminder', 'scope_creep', 'chat_qa']).optional(),
     scopeCheck: scopeCheckResultSchema.optional(),
@@ -134,6 +138,7 @@ export interface ProjectSummary {
   id: string;
   title: string;
   status: 'draft' | 'locked';
+  role?: 'owner' | 'editor' | 'viewer';
   version: number;
   outputLanguage: 'en' | 'ta' | 'hi';
   readinessScore: number;
@@ -252,7 +257,7 @@ export interface ProjectCollaborator {
   userId: string;
   name: string;
   email: string;
-  role: 'owner' | 'editor';
+  role: 'owner' | 'editor' | 'viewer';
   joinedAt: string;
 }
 

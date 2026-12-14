@@ -14,6 +14,8 @@ import {
   Lock,
   Paperclip,
   ShieldAlert,
+  Sparkles,
+  Upload,
   X,
 } from 'lucide-react';
 import { ChangeOrderReplyCard } from '@/components/guard/ChangeOrderReplyCard';
@@ -23,11 +25,6 @@ import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/Toast';
 import { apiClient } from '@/lib/apiClient';
 import { compressImage } from '@/lib/compressImage';
-import {
-  deriveActiveBeaconId,
-  GuidanceBeacon,
-  SAMPLE_SCOPE_CREEP_ASK,
-} from './GuidanceBeacon';
 import type {
   ClarityLanguage,
   MessageAttachmentMeta,
@@ -240,6 +237,8 @@ export interface ChatCanvasProps {
   onOpenArtifactChip: (changedIds?: string[]) => void;
   onOpenTab?: (tab: 'brief' | 'clarify' | 'atlas') => void;
   onCopyChatLink?: (chatId: string) => void;
+  onStartInteractiveDemo?: () => void;
+  composerFocusTrigger?: number;
 }
 
 export function ChatCanvas({
@@ -252,6 +251,8 @@ export function ChatCanvas({
   onOpenArtifactChip,
   onOpenTab,
   onCopyChatLink,
+  onStartInteractiveDemo,
+  composerFocusTrigger = 0,
 }: ChatCanvasProps) {
   const { showToast } = useToast();
   const [draft, setDraft] = useState('');
@@ -265,7 +266,14 @@ export function ChatCanvas({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    if (composerFocusTrigger > 0) {
+      textareaRef.current?.focus();
+    }
+  }, [composerFocusTrigger]);
+
   const isLocked = project.status === 'locked' || Boolean(project.briefData.isLocked);
+  const isViewer = project.currentUserRole === 'viewer';
 
   const focusComposer = () => {
     textareaRef.current?.focus();
@@ -492,7 +500,7 @@ export function ChatCanvas({
 
   const isEmpty = messages.length === 0 && !isSending;
   const activeStage = PROGRESS_STAGES[stageIdx] ?? PROGRESS_STAGES[0];
-  const busy = isSending || isExtractingAttachments;
+  const busy = isSending || isExtractingAttachments || isViewer;
 
   const composerCapsule = (
     <div className="space-y-2.5">
@@ -510,6 +518,8 @@ export function ChatCanvas({
       />
 
       <div
+        data-tour="composer"
+        data-explain={isLocked ? 'scope-guard' : undefined}
         onDragOver={(e) => {
           e.preventDefault();
           if (!busy) setIsDraggingOver(true);
@@ -523,7 +533,11 @@ export function ChatCanvas({
           }
         }}
         className={`rounded-3xl border bg-[var(--bg-surface)] px-4 py-3 shadow-[0_6px_24px_rgba(36,26,23,0.06)] transition-colors focus-within:border-[var(--brand)] ${
-          isDraggingOver ? 'border-[var(--brand)] bg-[var(--brand-soft)]/30' : 'border-[var(--border-strong)]'
+          isDraggingOver
+            ? 'border-[var(--brand)] bg-[var(--brand-soft)]/30'
+            : isLocked
+              ? 'border-[var(--brand)]/45'
+              : 'border-[var(--border-strong)]'
         }`}
       >
         {pendingAttachments.length > 0 ? (
@@ -582,11 +596,13 @@ export function ChatCanvas({
             }
           }}
           placeholder={
-            isLocked
-              ? 'Baseline locked — paste any new client message or screenshot to run ScopeGuard…'
-              : project.briefData.items.length === 0
-                ? 'Paste a client request, email, WhatsApp message, or Ctrl+V a screenshot…'
-                : 'Send a follow-up, paste a screenshot (Ctrl+V), or instruct a brief edit…'
+            isViewer
+              ? 'View-only access — messaging is disabled'
+              : isLocked
+                ? 'Paste any new client ask to check for scope creep…'
+                : project.briefData.items.length === 0
+                  ? 'Paste a client request, email, WhatsApp message, or Ctrl+V a screenshot…'
+                  : 'Send a follow-up, paste a screenshot (Ctrl+V), or instruct a brief edit…'
           }
           className="w-full resize-none bg-transparent px-1 py-1 font-sans text-[14px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none disabled:opacity-60"
         />
@@ -641,7 +657,7 @@ export function ChatCanvas({
 
           <div className="flex items-center gap-2.5">
             {isLocked ? (
-              <span className="hidden items-center gap-1 font-sans text-[11px] font-medium text-[var(--brand)] sm:inline-flex">
+              <span className="inline-flex items-center gap-1 font-sans text-[11px] font-medium text-[var(--brand)]">
                 <Lock className="h-3 w-3" aria-hidden="true" />
                 ScopeGuard
               </span>
@@ -676,36 +692,72 @@ export function ChatCanvas({
         <div className="mx-auto my-auto w-full max-w-2xl space-y-6">
           <div className="space-y-1.5 text-center">
             <h2 className="font-editorial text-[28px] font-medium tracking-[-0.02em] text-[var(--text-primary)] sm:text-[34px]">
-              Drop the messy client chat. Separate facts from guesses.
+              Turn messy client messages into locked scope.
             </h2>
-            <p className="font-sans text-[13.5px] text-[var(--text-secondary)]">
-              Confirmed scope gets quoted verbatim. Vague gaps become a client sign-off link.
+            <p className="font-sans text-xs text-[var(--text-muted)]">
+              Paste client chat  →  Client signs gaps  →  Lock &amp; block scope creep
             </p>
           </div>
 
           {composerCapsule}
 
-          <div className="flex flex-wrap items-center justify-center gap-2">
+          <div className="mx-auto w-full max-w-md divide-y divide-[var(--border)]/50">
             <button
               type="button"
+              disabled={busy}
               onClick={() => {
-                setDraft(SAMPLE_BAKERY_BRIEF);
+                if (onStartInteractiveDemo) {
+                  onStartInteractiveDemo();
+                } else {
+                  void onSendMessage({ content: SAMPLE_BAKERY_BRIEF, sourceType: 'paste' });
+                }
+              }}
+              className="group flex w-full items-center justify-between py-2.5 text-left font-sans text-xs font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] disabled:opacity-50"
+            >
+              <span className="flex items-center gap-2.5">
+                <Sparkles className="h-3.5 w-3.5 text-[var(--brand)]" aria-hidden="true" />
+                <span>Try the 60-second bakery demo</span>
+              </span>
+              <ArrowUpRight
+                className="h-3.5 w-3.5 text-[var(--text-muted)] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[var(--brand)]"
+                aria-hidden="true"
+              />
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setDraft(
+                  'Make a clean SaaS landing page inspired by https://stripe.com with pricing and FAQ.'
+                );
                 setSourceType('paste');
                 focusComposer();
               }}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-1.5 font-sans text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--brand)] hover:text-[var(--brand)]"
+              className="group flex w-full items-center justify-between py-2.5 text-left font-sans text-xs font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] disabled:opacity-50"
             >
-              <span>Fill sample bakery brief</span>
-              <ArrowUpRight className="h-3 w-3 text-[var(--text-muted)]" aria-hidden="true" />
+              <span className="flex items-center gap-2.5">
+                <Globe className="h-3.5 w-3.5 text-[var(--text-muted)] group-hover:text-[var(--brand)]" aria-hidden="true" />
+                <span>Test website reference reading</span>
+              </span>
+              <ArrowUpRight
+                className="h-3.5 w-3.5 text-[var(--text-muted)] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[var(--brand)]"
+                aria-hidden="true"
+              />
             </button>
-
             <button
               type="button"
+              disabled={busy}
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-1.5 font-sans text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--brand)] hover:text-[var(--text-primary)]"
+              className="group flex w-full items-center justify-between py-2.5 text-left font-sans text-xs font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] disabled:opacity-50"
             >
-              <ImageIcon className="h-3 w-3" aria-hidden="true" />
-              <span>Attach reference screenshot</span>
+              <span className="flex items-center gap-2.5">
+                <Upload className="h-3.5 w-3.5 text-[var(--text-muted)] group-hover:text-[var(--brand)]" aria-hidden="true" />
+                <span>Upload a client screenshot or doc</span>
+              </span>
+              <ArrowUpRight
+                className="h-3.5 w-3.5 text-[var(--text-muted)] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[var(--brand)]"
+                aria-hidden="true"
+              />
             </button>
           </div>
         </div>
@@ -942,20 +994,22 @@ export function ChatCanvas({
                         />
                       ))}
                     </div>
-                    <ChangeOrderReplyCard
-                      initialReply={scopeCheck.changeOrderReply}
-                      tone={scopeCheck.tone}
-                      optionsReply={scopeCheck.optionsReply}
-                      projectId={project.id}
-                      canCreateLink={
-                        (project.status === 'locked' || Boolean(project.briefData.isLocked)) &&
-                        (scopeCheck.summary.outOfScopeCount > 0 || scopeCheck.summary.greyAreaCount > 0)
-                      }
-                      defaultSummary={scopeCheck.diffs
-                        .filter((d) => d.verdict === 'OUT_OF_SCOPE' || d.verdict === 'GREY_AREA')
-                        .map((d) => d.requestedText)
-                        .join('; ')}
-                    />
+                    <div data-explain="change-order-link">
+                      <ChangeOrderReplyCard
+                        initialReply={scopeCheck.changeOrderReply}
+                        tone={scopeCheck.tone}
+                        optionsReply={scopeCheck.optionsReply}
+                        projectId={project.id}
+                        canCreateLink={
+                          (project.status === 'locked' || Boolean(project.briefData.isLocked)) &&
+                          (scopeCheck.summary.outOfScopeCount > 0 || scopeCheck.summary.greyAreaCount > 0)
+                        }
+                        defaultSummary={scopeCheck.diffs
+                          .filter((d) => d.verdict === 'OUT_OF_SCOPE' || d.verdict === 'GREY_AREA')
+                          .map((d) => d.requestedText)
+                          .join('; ')}
+                      />
+                    </div>
                   </div>
                 ) : null}
               </div>
@@ -993,19 +1047,11 @@ export function ChatCanvas({
       {/* Bottom Floating Capsule Composer */}
       <div className="shrink-0 bg-[var(--bg-canvas)] px-4 pb-5 pt-2 sm:px-8">
         <div className="relative mx-auto max-w-2xl">
-          <GuidanceBeacon
-            id="test_scope_guard"
-            activeBeacon={deriveActiveBeaconId(project)}
-            title="Scope Creep Guard is active."
-            description="Paste any mid-project client ask to diff it against your locked brief."
-            primaryActionLabel="Fill sample scope-creep ask"
-            onPrimaryAction={() => {
-              setDraft(SAMPLE_SCOPE_CREEP_ASK);
-              setSourceType('paste');
-              focusComposer();
-            }}
-            className="right-3 -top-1"
-          />
+          {isViewer ? (
+            <div className="mb-2 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-2 text-center font-sans text-xs text-[var(--text-secondary)]">
+              View-only access — you can read this workspace and download the brief, but cannot send messages or edit scope.
+            </div>
+          ) : null}
           {composerCapsule}
         </div>
       </div>

@@ -59,6 +59,7 @@ function isOwnerMatch(
     if (!userId) return false;
     return record.userId === userId || Boolean(record.collaboratorUserIds?.includes(userId));
   }
+  if (userId) return false;
   return Boolean(sessionId && record.sessionId === sessionId);
 }
 
@@ -302,6 +303,14 @@ export interface ProjectSyncCursor {
   activeClarityCount: number;
 }
 
+export interface ProjectRecord {
+  sessionId: string;
+  userId?: string | null;
+  collaboratorUserIds?: string[];
+  collaboratorRoles?: Record<string, 'editor' | 'viewer'>;
+  project: WorkspaceProject;
+}
+
 export interface ProjectRepository {
   listProjectsBySession(sessionId: string): Promise<ProjectSummary[]>;
   listProjectsByOwner(owner: OwnerInput): Promise<ProjectSummary[]>;
@@ -313,19 +322,14 @@ export interface ProjectRepository {
     outputLanguage?: ClarityLanguage;
     initialChatTitle?: string;
   }): Promise<WorkspaceProject>;
-  getProjectWithOwner(
-    projectId: string
-  ): Promise<{
-    sessionId: string;
-    userId?: string | null;
-    collaboratorUserIds?: string[];
-    project: WorkspaceProject;
-  } | null>;
+  getProject(projectId: string): Promise<ProjectRecord | null>;
+  getProjectWithOwner(projectId: string): Promise<ProjectRecord | null>;
   createCollaboratorInvite?(
     projectId: string,
     owner: OwnerInput,
-    ttlDays?: number
-  ): Promise<{ token: string; url: string; expiresAt: string }>;
+    ttlDays?: number,
+    role?: 'editor' | 'viewer'
+  ): Promise<{ token: string; url: string; expiresAt: string; role: 'editor' | 'viewer' }>;
   joinProjectByInviteToken?(token: string, userId: string): Promise<WorkspaceProject>;
   listProjectCollaborators?(
     projectId: string,
@@ -774,6 +778,7 @@ interface StoredProjectRecord {
   sessionId: string;
   userId?: string | null;
   collaboratorUserIds?: string[];
+  collaboratorRoles?: Record<string, 'editor' | 'viewer'>;
   title: string;
   status: 'draft' | 'locked';
   version: number;
@@ -805,6 +810,7 @@ interface StoredCollaboratorInvite {
   token: string;
   projectId: string;
   createdBy: string | null;
+  role?: 'editor' | 'viewer';
   expiresAt: string;
 }
 
@@ -913,10 +919,18 @@ export class InMemoryProjectRepository implements ProjectRepository {
   }
 
   public async listProjectsByOwner(owner: OwnerInput): Promise<ProjectSummary[]> {
+    const { userId } = normalizeOwner(owner);
     return Object.values(this.store.projects)
       .filter((p) => isOwnerMatch(p, owner))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-      .map((p) => summarizeProject(this.assemble(p)));
+      .map((p) => {
+        const summary = summarizeProject(this.assemble(p));
+        const role: 'owner' | 'editor' | 'viewer' =
+          !p.userId || (userId && p.userId === userId)
+            ? 'owner'
+            : (userId && p.collaboratorRoles?.[userId]) || 'editor';
+        return { ...summary, role };
+      });
   }
 
   public async migrateGuestProjectsToUser(sessionId: string, userId: string): Promise<number> {
@@ -971,20 +985,18 @@ export class InMemoryProjectRepository implements ProjectRepository {
     return this.assemble(record);
   }
 
-  public async getProjectWithOwner(
-    projectId: string
-  ): Promise<{
-    sessionId: string;
-    userId?: string | null;
-    collaboratorUserIds?: string[];
-    project: WorkspaceProject;
-  } | null> {
+  public async getProject(projectId: string): Promise<ProjectRecord | null> {
+    return this.getProjectWithOwner(projectId);
+  }
+
+  public async getProjectWithOwner(projectId: string): Promise<ProjectRecord | null> {
     const record = this.store.projects[projectId];
     if (!record) return null;
     return {
       sessionId: record.sessionId,
       userId: record.userId ?? null,
       collaboratorUserIds: record.collaboratorUserIds ?? [],
+      collaboratorRoles: record.collaboratorRoles ?? {},
       project: this.assemble(record)
     };
   }
@@ -992,8 +1004,9 @@ export class InMemoryProjectRepository implements ProjectRepository {
   public async createCollaboratorInvite(
     projectId: string,
     owner: OwnerInput,
-    ttlDays = 7
-  ): Promise<{ token: string; url: string; expiresAt: string }> {
+    ttlDays = 7,
+    role: 'editor' | 'viewer' = 'editor'
+  ): Promise<{ token: string; url: string; expiresAt: string; role: 'editor' | 'viewer' }> {
     const existing = this.store.projects[projectId];
     if (!existing) throw new AppError(404, 'PROJECT_NOT_FOUND', `Project '${projectId}' not found.`);
     if (!isOwnerMatch(existing, owner)) {
@@ -1007,13 +1020,15 @@ export class InMemoryProjectRepository implements ProjectRepository {
       token,
       projectId,
       createdBy: userId,
+      role,
       expiresAt
     };
     this.persist();
     return {
       token,
       url: `${env.PUBLIC_APP_URL.replace(/\/$/, '')}/workspace/join/${token}`,
-      expiresAt
+      expiresAt,
+      role
     };
   }
 
@@ -1029,16 +1044,23 @@ export class InMemoryProjectRepository implements ProjectRepository {
     if (!project) {
       throw new AppError(404, 'PROJECT_NOT_FOUND', 'Target project no longer exists.');
     }
+    const inviteRole: 'editor' | 'viewer' = invite.role === 'viewer' ? 'viewer' : 'editor';
     project.collaboratorUserIds = project.collaboratorUserIds ?? [];
-    if (!project.collaboratorUserIds.includes(userId) && project.userId !== userId) {
-      project.collaboratorUserIds.push(userId);
-      this.persist();
-      projectSseHub.emitProjectUpdated({
-        event: 'collaborators_updated',
-        projectId: project.id,
-        version: project.version,
-        updatedAt: new Date().toISOString()
-      });
+    project.collaboratorRoles = project.collaboratorRoles ?? {};
+    if (project.userId !== userId) {
+      const isNew = !project.collaboratorUserIds.includes(userId);
+      if (isNew) project.collaboratorUserIds.push(userId);
+      const prevRole = project.collaboratorRoles[userId];
+      project.collaboratorRoles[userId] = inviteRole;
+      if (isNew || prevRole !== inviteRole) {
+        this.persist();
+        projectSseHub.emitProjectUpdated({
+          event: 'collaborators_updated',
+          projectId: project.id,
+          version: project.version,
+          updatedAt: new Date().toISOString()
+        });
+      }
     }
     return this.assemble(project);
   }
@@ -1073,11 +1095,12 @@ export class InMemoryProjectRepository implements ProjectRepository {
     for (const collabId of existing.collaboratorUserIds ?? []) {
       if (collabId === existing.userId) continue;
       const info = resolveUser ? await resolveUser(collabId) : null;
+      const collabRole: 'editor' | 'viewer' = existing.collaboratorRoles?.[collabId] === 'viewer' ? 'viewer' : 'editor';
       collaborators.push({
         userId: collabId,
         name: info?.name ?? 'Collaborator',
         email: info?.email ?? '',
-        role: 'editor',
+        role: collabRole,
         joinedAt: existing.updatedAt
       });
     }
@@ -1102,6 +1125,9 @@ export class InMemoryProjectRepository implements ProjectRepository {
     existing.collaboratorUserIds = (existing.collaboratorUserIds ?? []).filter(
       (id) => id !== targetUserId
     );
+    if (existing.collaboratorRoles) {
+      delete existing.collaboratorRoles[targetUserId];
+    }
     this.persist();
     projectSseHub.emitProjectUpdated({
       event: 'collaborators_updated',
@@ -2226,6 +2252,18 @@ export class PostgresProjectRepository implements ProjectRepository {
             );
             CREATE INDEX IF NOT EXISTS idx_url_reference_cache_expires_at
               ON url_reference_cache (expires_at);
+            ALTER TABLE project_collaborators
+              DROP CONSTRAINT IF EXISTS project_collaborators_role_check;
+            ALTER TABLE project_collaborators
+              ADD CONSTRAINT project_collaborators_role_check
+              CHECK (role IN ('owner', 'editor', 'viewer'));
+            ALTER TABLE project_invites
+              ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'editor';
+            ALTER TABLE project_invites
+              DROP CONSTRAINT IF EXISTS project_invites_role_check;
+            ALTER TABLE project_invites
+              ADD CONSTRAINT project_invites_role_check
+              CHECK (role IN ('editor', 'viewer'));
           `);
         })
         .catch((err) => {
@@ -2406,16 +2444,33 @@ export class PostgresProjectRepository implements ProjectRepository {
           `SELECT DISTINCT p.*
            FROM projects p
            LEFT JOIN project_collaborators pc ON pc.project_id = p.id
-           WHERE p.user_id = $1 OR p.session_id = $2 OR pc.user_id = $1
+           WHERE p.user_id = $1 OR pc.user_id = $1
            ORDER BY p.updated_at DESC`,
-          [userId, sessionId]
+          [userId]
         )
       : await pool.query<PgProjectRow>(
-          'SELECT * FROM projects WHERE session_id = $1 ORDER BY updated_at DESC',
+          'SELECT * FROM projects WHERE session_id = $1 AND user_id IS NULL ORDER BY updated_at DESC',
           [sessionId]
         );
     const assembled = await Promise.all(res.rows.map((r) => this.assembleProject(r)));
-    return assembled.map(summarizeProject);
+    const roleMap = new Map<string, 'owner' | 'editor' | 'viewer'>();
+    if (userId && res.rows.length > 0) {
+      const collabRows = await pool.query<{ project_id: string; role: 'owner' | 'editor' | 'viewer' }>(
+        `SELECT project_id, role FROM project_collaborators WHERE user_id = $1`,
+        [userId]
+      );
+      for (const cr of collabRows.rows) {
+        roleMap.set(cr.project_id, cr.role);
+      }
+    }
+    return assembled.map((proj, idx) => {
+      const row = res.rows[idx]!;
+      const role: 'owner' | 'editor' | 'viewer' =
+        !row.user_id || (userId && row.user_id === userId)
+          ? 'owner'
+          : (roleMap.get(row.id) ?? 'editor');
+      return { ...summarizeProject(proj), role };
+    });
   }
 
   public async migrateGuestProjectsToUser(sessionId: string, userId: string): Promise<number> {
@@ -2464,20 +2519,31 @@ export class PostgresProjectRepository implements ProjectRepository {
     return this.assembleProject(row);
   }
 
-  public async getProjectWithOwner(projectId: string) {
+  public async getProject(projectId: string): Promise<ProjectRecord | null> {
+    return this.getProjectWithOwner(projectId);
+  }
+
+  public async getProjectWithOwner(projectId: string): Promise<ProjectRecord | null> {
     await this.ensureSchema();
     const pool = getPool();
     const res = await pool.query<PgProjectRow>('SELECT * FROM projects WHERE id = $1', [projectId]);
     const row = res.rows[0];
     if (!row) return null;
-    const collabRes = await pool.query<{ user_id: string }>(
-      'SELECT user_id FROM project_collaborators WHERE project_id = $1',
+    const collabRes = await pool.query<{ user_id: string; role: 'owner' | 'editor' | 'viewer' }>(
+      'SELECT user_id, role FROM project_collaborators WHERE project_id = $1',
       [projectId]
     );
+    const collaboratorRoles: Record<string, 'editor' | 'viewer'> = {};
+    for (const c of collabRes.rows) {
+      if (c.role === 'editor' || c.role === 'viewer') {
+        collaboratorRoles[c.user_id] = c.role;
+      }
+    }
     return {
       sessionId: row.session_id,
       userId: row.user_id ?? null,
       collaboratorUserIds: collabRes.rows.map((c) => c.user_id),
+      collaboratorRoles,
       project: await this.assembleProject(row)
     };
   }
@@ -2485,8 +2551,9 @@ export class PostgresProjectRepository implements ProjectRepository {
   public async createCollaboratorInvite(
     projectId: string,
     owner: OwnerInput,
-    ttlDays = 7
-  ): Promise<{ token: string; url: string; expiresAt: string }> {
+    ttlDays = 7,
+    role: 'editor' | 'viewer' = 'editor'
+  ): Promise<{ token: string; url: string; expiresAt: string; role: 'editor' | 'viewer' }> {
     await this.ensureSchema();
     const pool = getPool();
     const pRes = await pool.query<{ session_id: string; user_id: string | null }>(
@@ -2502,21 +2569,22 @@ export class PostgresProjectRepository implements ProjectRepository {
     const expiresAt = new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000);
     const { userId } = normalizeOwner(owner);
     await pool.query(
-      'INSERT INTO project_invites (token, project_id, created_by, expires_at) VALUES ($1, $2, $3, $4)',
-      [token, projectId, userId, expiresAt.toISOString()]
+      'INSERT INTO project_invites (token, project_id, created_by, role, expires_at) VALUES ($1, $2, $3, $4, $5)',
+      [token, projectId, userId, role, expiresAt.toISOString()]
     );
     return {
       token,
       url: `${env.PUBLIC_APP_URL.replace(/\/$/, '')}/workspace/join/${token}`,
-      expiresAt: expiresAt.toISOString()
+      expiresAt: expiresAt.toISOString(),
+      role
     };
   }
 
   public async joinProjectByInviteToken(token: string, userId: string): Promise<WorkspaceProject> {
     await this.ensureSchema();
     const pool = getPool();
-    const invRes = await pool.query<{ project_id: string; expires_at: Date | string }>(
-      'SELECT project_id, expires_at FROM project_invites WHERE token = $1',
+    const invRes = await pool.query<{ project_id: string; role: string | null; expires_at: Date | string }>(
+      'SELECT project_id, role, expires_at FROM project_invites WHERE token = $1',
       [token]
     );
     const invite = invRes.rows[0];
@@ -2531,13 +2599,14 @@ export class PostgresProjectRepository implements ProjectRepository {
     if (!row) {
       throw new AppError(404, 'PROJECT_NOT_FOUND', 'Target project no longer exists.');
     }
+    const inviteRole: 'editor' | 'viewer' = invite.role === 'viewer' ? 'viewer' : 'editor';
     if (row.user_id !== userId) {
       const ins = await pool.query(
         `INSERT INTO project_collaborators (project_id, user_id, role)
-         VALUES ($1, $2, 'editor')
-         ON CONFLICT (project_id, user_id) DO NOTHING
+         VALUES ($1, $2, $3)
+         ON CONFLICT (project_id, user_id) DO UPDATE SET role = EXCLUDED.role
          RETURNING user_id`,
-        [invite.project_id, userId]
+        [invite.project_id, userId, inviteRole]
       );
       if ((ins.rowCount ?? ins.rows.length) > 0) {
         projectSseHub.emitProjectUpdated({
@@ -2583,7 +2652,7 @@ export class PostgresProjectRepository implements ProjectRepository {
         user_id: string;
         name: string;
         email: string;
-        role: 'owner' | 'editor';
+        role: 'owner' | 'editor' | 'viewer';
         created_at: Date | string;
       }>(
         `SELECT pc.user_id, u.name, u.email, pc.role, pc.created_at
@@ -2608,7 +2677,10 @@ export class PostgresProjectRepository implements ProjectRepository {
         userId: r.user_id,
         name: r.name,
         email: r.email,
-        role: (r.role === 'owner' ? 'owner' : 'editor') as 'owner' | 'editor',
+        role: (r.role === 'owner' ? 'owner' : r.role === 'viewer' ? 'viewer' : 'editor') as
+          | 'owner'
+          | 'editor'
+          | 'viewer',
         joinedAt: toIsoString(r.created_at)
       }))
     ];
